@@ -1,0 +1,47 @@
+@import "tailwindcss";
+@plugin "@tailwindcss/typography";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+
+  --color-brand-50: #effcf8;
+  --color-brand-100: #d7f6ec;
+  --color-brand-200: #b1ecda;
+  --color-brand-300: #7ddcc3;
+  --color-brand-400: #46c3a7;
+  --color-brand-500: #23a88d;
+  --color-brand-600: #168873;
+  --color-brand-700: #146d5e;
+  --color-brand-800: #15574c;
+  --color-brand-900: #144840;
+  --color-brand-950: #062a26;
+
+  --color-accent-50: #fffaeb;
+  --color-accent-100: #fef0c7;
+  --color-accent-200: #fde08a;
+  --color-accent-300: #fcca4d;
+  --color-accent-400: #fbb424;
+  --color-accent-500: #f5920b;
+  --color-accent-600: #d96c06;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    @apply bg-slate-50 text-slate-800;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand-500;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: white !important;
+  }
+}

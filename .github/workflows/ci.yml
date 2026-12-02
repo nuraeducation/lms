@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: nura
+          POSTGRES_PASSWORD: nura
+          POSTGRES_DB: nura_lms
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U nura -d nura_lms"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://nura:nura@localhost:5432/nura_lms?schema=public
+      AUTH_SECRET: ci-secret-yang-cukup-panjang-untuk-pengujian-otomatis
+      APP_URL: http://localhost:3000
+      SEED_DEMO: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Migrasi & seed database
+        run: npx prisma migrate deploy && npx prisma db seed
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npx next typegen && npm run typecheck
+      - name: Unit test
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Instal browser Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Uji end-to-end
+        run: npm run test:e2e

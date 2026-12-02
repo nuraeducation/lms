@@ -1,0 +1,46 @@
+# Menjalankan LMS Nura Education beserta PostgreSQL.
+#   1. cp .env.example .env   lalu isi AUTH_SECRET, POSTGRES_PASSWORD, SEED_ADMIN_PASSWORD, APP_URL
+#   2. docker compose up -d --build
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nura
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD wajib diisi di .env}
+      POSTGRES_DB: nura_lms
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nura -d nura_lms"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    image: nura-lms:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://nura:${POSTGRES_PASSWORD}@db:5432/nura_lms?schema=public
+      AUTH_SECRET: ${AUTH_SECRET:?AUTH_SECRET wajib diisi di .env (minimal 32 karakter)}
+      APP_URL: ${APP_URL:-http://localhost:3000}
+      APP_NAME: ${APP_NAME:-Nura Education}
+      APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Jakarta}
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-20}
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@nura.education}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?SEED_ADMIN_PASSWORD wajib diisi di .env}
+      SEED_DEMO: ${SEED_DEMO:-false}
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    volumes:
+      - uploads:/app/storage/uploads
+
+volumes:
+  db-data:
+  uploads:
