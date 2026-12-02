@@ -61,10 +61,19 @@ export const loginSchema = z.object({
   password: z.string().min(1, "Kata sandi wajib diisi."),
 });
 
+const gradeLevel = z
+  .string()
+  .optional()
+  .transform((v) => (v ? v : null))
+  .refine((v) => v === null || ["X", "XI", "XII", "ALUMNI"].includes(v), "Jenjang tidak valid.")
+  .transform((v) => v as "X" | "XI" | "XII" | "ALUMNI" | null);
+
 export const registerSchema = z
   .object({
     name: trimmed(2, 100, "Nama"),
     email: emailSchema,
+    gradeLevel,
+    school: optionalText(150),
     password: passwordSchema,
     confirmPassword: z.string(),
   })
@@ -76,6 +85,8 @@ export const registerSchema = z
 export const profileSchema = z.object({
   name: trimmed(2, 100, "Nama"),
   phone: optionalText(30),
+  gradeLevel,
+  school: optionalText(150),
   bio: optionalText(1000),
 });
 
@@ -104,19 +115,31 @@ export const adminUpdateUserSchema = z.object({
   email: emailSchema,
   role: roleSchema,
   phone: optionalText(30),
+  gradeLevel,
+  school: optionalText(150),
   isActive: checkbox,
 });
 
-export const categorySchema = z.object({
-  name: trimmed(2, 60, "Nama kategori"),
+export const programSchema = z.object({
+  name: trimmed(2, 80, "Nama program"),
+  description: optionalText(500),
+  position: optionalInt(0, 999, "Urutan").transform((v) => v ?? 0),
+});
+
+export const subjectSchema = z.object({
+  name: trimmed(2, 60, "Nama mata pelajaran"),
 });
 
 export const courseSchema = z.object({
   title: trimmed(3, 150, "Judul kursus"),
   summary: trimmed(10, 300, "Ringkasan"),
   description: z.string().max(20000, "Deskripsi terlalu panjang.").default(""),
-  level: z.enum(["BEGINNER", "INTERMEDIATE", "ADVANCED"], { error: "Level tidak valid." }),
-  categoryId: z
+  gradeLevel,
+  programId: z
+    .string()
+    .optional()
+    .transform((v) => (v ? v : null)),
+  subjectId: z
     .string()
     .optional()
     .transform((v) => (v ? v : null)),
@@ -145,10 +168,12 @@ export const quizSchema = z.object({
   maxAttempts: optionalInt(1, 100, "Maksimal percobaan"),
   shuffleQuestions: checkbox,
   showAnswers: checkbox,
+  showRanking: checkbox,
 });
 
 export const questionSchema = z.object({
-  type: z.enum(["SINGLE_CHOICE", "MULTIPLE_CHOICE", "TRUE_FALSE"], { error: "Tipe soal tidak valid." }),
+  type: z.enum(["SINGLE_CHOICE", "MULTIPLE_CHOICE", "TRUE_FALSE", "WEIGHTED"], { error: "Tipe soal tidak valid." }),
+  section: optionalText(60),
   text: trimmed(2, 2000, "Pertanyaan"),
   explanation: optionalText(2000),
   points: requiredInt(1, 100, "Poin"),

@@ -38,6 +38,7 @@ COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 COPY --from=builder /app/src/generated ./src/generated
+COPY --from=builder /app/src/lib/quiz-grading.ts ./src/lib/quiz-grading.ts
 COPY --from=builder /app/public ./public
 # Server Next.js standalone
 COPY --from=builder /app/.next/standalone ./

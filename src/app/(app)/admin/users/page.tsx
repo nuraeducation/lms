@@ -4,7 +4,7 @@ import { Search, UserPlus } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { requireRole } from "@/lib/auth/current-user";
 import { formatDate } from "@/lib/dates";
-import { roleLabel, roleTone } from "@/lib/labels";
+import { gradeLabel, roleLabel, roleTone } from "@/lib/labels";
 import { Card } from "@/components/ui/card";
 import { Avatar, PageHeader, Table, Td, Th } from "@/components/ui/misc";
 import { Badge } from "@/components/ui/badge";
@@ -24,7 +24,13 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/admin
   const page = Math.max(1, Number(sp.page) || 1);
 
   const where: Prisma.UserWhereInput = {
-    ...(q && { OR: [{ name: { contains: q, mode: "insensitive" } }, { email: { contains: q, mode: "insensitive" } }] }),
+    ...(q && {
+      OR: [
+        { name: { contains: q, mode: "insensitive" } },
+        { email: { contains: q, mode: "insensitive" } },
+        { school: { contains: q, mode: "insensitive" } },
+      ],
+    }),
     ...(role && { role }),
   };
   const [users, total] = await Promise.all([
@@ -51,7 +57,7 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/admin
       <form className="mb-4 flex flex-wrap gap-2">
         <div className="relative min-w-60 flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" />
-          <Input name="q" defaultValue={q} placeholder="Cari nama atau email…" className="pl-9" aria-label="Cari pengguna" />
+          <Input name="q" defaultValue={q} placeholder="Cari nama, email, atau sekolah…" className="pl-9" aria-label="Cari pengguna" />
         </div>
         <Select name="role" defaultValue={role ?? ""} className="w-44" aria-label="Filter peran">
           <option value="">Semua peran</option>
@@ -73,6 +79,9 @@ export default async function AdminUsersPage({ searchParams }: PageProps<"/admin
                     <span>
                       <span className="block font-medium text-slate-900 hover:text-brand-700">{u.name}</span>
                       <span className="block text-xs text-slate-500">{u.email}</span>
+                      {(u.gradeLevel || u.school) && (
+                        <span className="block text-xs text-slate-400">{[u.gradeLevel && gradeLabel[u.gradeLevel], u.school].filter(Boolean).join(" · ")}</span>
+                      )}
                     </span>
                   </Link>
                 </Td>

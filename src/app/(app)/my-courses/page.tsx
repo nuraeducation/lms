@@ -16,8 +16,8 @@ export default async function MyCoursesPage() {
     include: {
       course: {
         select: {
-          id: true, slug: true, title: true, summary: true, thumbnailUrl: true, level: true,
-          instructor: { select: { name: true } }, category: { select: { name: true } },
+          id: true, slug: true, title: true, summary: true, thumbnailUrl: true, gradeLevel: true,
+          instructor: { select: { name: true } }, program: { select: { name: true } }, subject: { select: { name: true } },
         },
       },
     },

@@ -8,7 +8,8 @@ import { Markdown } from "@/components/markdown";
 
 type Question = {
   id: string;
-  type: "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "TRUE_FALSE";
+  type: "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "TRUE_FALSE" | "WEIGHTED";
+  section: string | null;
   text: string;
   points: number;
   options: { id: string; text: string }[];
@@ -103,7 +104,10 @@ export function QuizForm({
                 {q.type === "MULTIPLE_CHOICE" && <p className="mt-1 text-xs font-medium text-violet-600">Pilih semua jawaban yang benar</p>}
               </div>
             </div>
-            <span className="shrink-0 text-xs text-slate-400">{q.points} poin</span>
+            <span className="shrink-0 text-right text-xs text-slate-400">
+              {q.section && <span className="mb-1 block rounded bg-sky-50 px-1.5 py-0.5 font-medium text-sky-700">{q.section}</span>}
+              {q.type === "WEIGHTED" ? `maks. ${q.points}` : q.points} poin
+            </span>
           </div>
           <div className="space-y-2 pl-10">
             {q.options.map((o) => (

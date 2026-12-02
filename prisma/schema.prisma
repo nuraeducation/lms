@@ -22,16 +22,20 @@ enum CourseStatus {
   ARCHIVED
 }
 
-enum CourseLevel {
-  BEGINNER
-  INTERMEDIATE
-  ADVANCED
+/// Jenjang peserta / sasaran kursus
+enum GradeLevel {
+  X
+  XI
+  XII
+  ALUMNI
 }
 
 enum QuestionType {
   SINGLE_CHOICE
   MULTIPLE_CHOICE
   TRUE_FALSE
+  /// Setiap pilihan memiliki skor sendiri (mis. TKP pada SKD)
+  WEIGHTED
 }
 
 enum SubmissionStatus {
@@ -40,18 +44,20 @@ enum SubmissionStatus {
 }
 
 model User {
-  id             String    @id @default(cuid())
+  id             String      @id @default(cuid())
   name           String
-  email          String    @unique
+  email          String      @unique
   passwordHash   String
-  role           Role      @default(STUDENT)
+  role           Role        @default(STUDENT)
   phone          String?
+  school         String?
+  gradeLevel     GradeLevel?
   bio            String?
-  isActive       Boolean   @default(true)
-  sessionVersion Int       @default(0)
+  isActive       Boolean     @default(true)
+  sessionVersion Int         @default(0)
   lastLoginAt    DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
 
   coursesTaught     Course[]           @relation("CourseInstructor")
   enrollments       Enrollment[]
@@ -69,7 +75,19 @@ model User {
   @@index([role])
 }
 
-model Category {
+/// Program bimbingan, mis. Kelas Reguler, Persiapan UTBK, Persiapan Sekolah Kedinasan
+model Program {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  position    Int      @default(0)
+  createdAt   DateTime @default(now())
+  courses     Course[]
+}
+
+/// Mata pelajaran / subtes, mis. Matematika, Fisika, Penalaran Umum, TIU
+model Subject {
   id        String   @id @default(cuid())
   name      String   @unique
   slug      String   @unique
@@ -84,13 +102,15 @@ model Course {
   summary       String       @default("")
   description   String       @default("")
   thumbnailUrl  String?
-  level         CourseLevel  @default(BEGINNER)
+  gradeLevel    GradeLevel?
   status        CourseStatus @default(DRAFT)
   enrollmentKey String?
   instructorId  String
   instructor    User         @relation("CourseInstructor", fields: [instructorId], references: [id], onDelete: Restrict)
-  categoryId    String?
-  category      Category?    @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  programId     String?
+  program       Program?     @relation(fields: [programId], references: [id], onDelete: SetNull)
+  subjectId     String?
+  subject       Subject?     @relation(fields: [subjectId], references: [id], onDelete: SetNull)
   publishedAt   DateTime?
   createdAt     DateTime     @default(now())
   updatedAt     DateTime     @updatedAt
@@ -103,6 +123,7 @@ model Course {
 
   @@index([status])
   @@index([instructorId])
+  @@index([programId])
 }
 
 model Module {
@@ -177,6 +198,9 @@ model Quiz {
   maxAttempts      Int?
   shuffleQuestions Boolean  @default(false)
   showAnswers      Boolean  @default(true)
+  showRanking      Boolean  @default(false)
+  /// Nilai minimum per subtes, mis. {"TWK": 65, "TIU": 80, "TKP": 166}
+  sectionMinimums  Json?
   isPublished      Boolean  @default(false)
   position         Int
   createdAt        DateTime @default(now())
@@ -193,6 +217,8 @@ model Question {
   quizId      String
   quiz        Quiz         @relation(fields: [quizId], references: [id], onDelete: Cascade)
   type        QuestionType @default(SINGLE_CHOICE)
+  /// Subtes, mis. "TWK" atau "Penalaran Umum"
+  section     String?
   text        String
   explanation String?
   points      Int          @default(1)
@@ -210,24 +236,28 @@ model QuestionOption {
   question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
   text       String
   isCorrect  Boolean  @default(false)
+  /// Skor pilihan untuk soal bertipe WEIGHTED
+  score      Int      @default(0)
   position   Int
 
   @@index([questionId, position])
 }
 
 model QuizAttempt {
-  id          String    @id @default(cuid())
-  quizId      String
-  quiz        Quiz      @relation(fields: [quizId], references: [id], onDelete: Cascade)
-  userId      String
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  startedAt   DateTime  @default(now())
-  submittedAt DateTime?
-  score       Int       @default(0)
-  maxScore    Int       @default(0)
-  percentage  Float     @default(0)
-  passed      Boolean   @default(false)
-  timedOut    Boolean   @default(false)
+  id            String    @id @default(cuid())
+  quizId        String
+  quiz          Quiz      @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  startedAt     DateTime  @default(now())
+  submittedAt   DateTime?
+  score         Int       @default(0)
+  maxScore      Int       @default(0)
+  percentage    Float     @default(0)
+  passed        Boolean   @default(false)
+  timedOut      Boolean   @default(false)
+  /// Rincian skor per subtes
+  sectionScores Json?
 
   answers AttemptAnswer[]
 

@@ -6,7 +6,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth/current-user";
 import { canManageCourse } from "@/lib/permissions";
 import { mergeModuleItems } from "@/lib/curriculum";
-import { levelLabel } from "@/lib/labels";
+import { gradeLabel } from "@/lib/labels";
 import { enrollCourse } from "@/actions/enrollment";
 import { Badge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
@@ -23,7 +23,8 @@ async function getCourse(slug: string) {
     where: { slug },
     include: {
       instructor: { select: { id: true, name: true, bio: true } },
-      category: true,
+      program: true,
+      subject: true,
       _count: { select: { enrollments: true } },
       modules: {
         orderBy: { position: "asc" },
@@ -65,8 +66,9 @@ export default async function CourseDetailPage({ params }: PageProps<"/courses/[
         <div className="mx-auto grid max-w-7xl gap-10 px-4 py-12 sm:px-6 lg:grid-cols-[1fr_380px] lg:px-8">
           <div>
             <div className="flex flex-wrap gap-2">
-              {course.category && <Badge tone="accent">{course.category.name}</Badge>}
-              <Badge tone="brand">{levelLabel[course.level]}</Badge>
+              {course.program && <Badge tone="accent">{course.program.name}</Badge>}
+              {course.gradeLevel && <Badge tone="brand">{gradeLabel[course.gradeLevel]}</Badge>}
+              {course.subject && <Badge tone="brand">{course.subject.name}</Badge>}
               {course.status !== "PUBLISHED" && <Badge tone="red">Belum terbit (pratinjau pengajar)</Badge>}
             </div>
             <h1 className="mt-4 text-3xl font-bold tracking-tight text-white sm:text-4xl">{course.title}</h1>

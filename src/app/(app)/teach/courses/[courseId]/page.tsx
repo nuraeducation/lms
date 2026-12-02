@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { getTaxonomy } from "@/lib/queries";
 import { requireCourseManager } from "@/lib/permissions";
 import { appConfig } from "@/lib/config";
 import { deleteCourse, updateCourse } from "@/actions/courses";
@@ -15,8 +16,8 @@ export default async function CourseSettingsPage({ params, searchParams }: PageP
   const { courseId } = await params;
   const sp = await searchParams;
   const { course, user } = await requireCourseManager(courseId);
-  const [categories, instructors, enrollmentCount] = await Promise.all([
-    prisma.category.findMany({ orderBy: { name: "asc" } }),
+  const [{ programs, subjects }, instructors, enrollmentCount] = await Promise.all([
+    getTaxonomy(),
     user.role === "ADMIN"
       ? prisma.user.findMany({ where: { role: { in: ["ADMIN", "INSTRUCTOR"] }, isActive: true }, orderBy: { name: "asc" }, select: { id: true, name: true, email: true } })
       : Promise.resolve([]),
@@ -30,7 +31,7 @@ export default async function CourseSettingsPage({ params, searchParams }: PageP
         <CardHeader title="Informasi Kursus" />
         <CardBody>
           <ActionForm action={updateCourse.bind(null, course.id)} className="space-y-5">
-            <CourseFields categories={categories} course={course} />
+            <CourseFields programs={programs} subjects={subjects} course={course} />
             <Field label="Slug URL" htmlFor="slug" hint="Alamat kursus: /courses/slug-anda. Gunakan huruf kecil dan tanda hubung.">
               <Input id="slug" name="slug" defaultValue={course.slug} maxLength={80} />
             </Field>

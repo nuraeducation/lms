@@ -5,14 +5,14 @@ test("pengumuman pengajar & forum diskusi", async ({ page, browser }) => {
   acceptDialogs(page);
   const stamp = Date.now();
   const announcement = `Jadwal kelas daring ${stamp}`;
-  const thread = `Pertanyaan tentang ikhfa ${stamp}`;
+  const thread = `Pertanyaan tentang logaritma ${stamp}`;
 
   await login(page, accounts.instructor.email, accounts.instructor.password);
   await page.goto("/teach");
-  await page.getByRole("link", { name: /Dasar-Dasar Tajwid/ }).click();
+  await page.getByRole("link", { name: /Matematika Kelas X/ }).click();
   await page.getByRole("link", { name: "Pengumuman", exact: true }).click();
   await page.locator("#title").fill(announcement);
-  await page.locator("#body").fill("Kelas daring diadakan **Sabtu pukul 08.00 WIB**.");
+  await page.locator("#body").fill("Pembahasan soal diadakan **Sabtu pukul 08.00 WIB**.");
   await page.getByRole("button", { name: "Publikasikan" }).click();
   await expect(page.getByText(/Pengumuman dipublikasikan ke \d+ peserta/)).toBeVisible();
 
@@ -22,25 +22,25 @@ test("pengumuman pengajar & forum diskusi", async ({ page, browser }) => {
   await login(student, accounts.student.email, accounts.student.password);
   await student.goto("/notifications");
   await expect(student.getByText(`Pengumuman: ${announcement}`)).toBeVisible();
-  await student.goto("/learn/dasar-dasar-tajwid/announcements");
+  await student.goto("/learn/matematika-x-eksponen-logaritma/announcements");
   await expect(student.getByRole("heading", { name: announcement })).toBeVisible();
 
-  await student.goto("/learn/dasar-dasar-tajwid/discussions");
+  await student.goto("/learn/matematika-x-eksponen-logaritma/discussions");
   await student.getByText("+ Mulai diskusi baru").click();
   await student.locator("#title").fill(thread);
-  await student.locator("#body").fill("Apa perbedaan ikhfa dan idgham?");
+  await student.locator("#body").fill("Kapan memakai sifat ganti basis?");
   await student.getByRole("button", { name: "Kirim Diskusi" }).click();
   await expect(student.getByRole("heading", { name: thread })).toBeVisible();
   const threadUrl = student.url();
 
   await page.goto(threadUrl);
-  await page.locator("#reply").fill("Ikhfa dibaca samar, sedangkan idgham dileburkan.");
+  await page.locator("#reply").fill("Gunakan ganti basis ketika basis logaritma berbeda.");
   await page.getByRole("button", { name: "Kirim Balasan" }).click();
-  await expect(page.getByText("Ikhfa dibaca samar, sedangkan idgham dileburkan.")).toBeVisible();
+  await expect(page.getByText("Gunakan ganti basis ketika basis logaritma berbeda.")).toBeVisible();
   await expect(page.locator("#reply")).toHaveValue("");
 
   await student.goto("/notifications");
-  await expect(student.getByText(/membalas "Pertanyaan tentang ikhfa/)).toBeVisible();
+  await expect(student.getByText(`membalas "${thread}"`)).toBeVisible();
   await ctx.close();
 });
 

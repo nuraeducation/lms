@@ -3,7 +3,7 @@ import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireRole } from "@/lib/auth/current-user";
 import { formatDate } from "@/lib/dates";
-import { statusLabel, statusTone } from "@/lib/labels";
+import { gradeLabel, statusLabel, statusTone } from "@/lib/labels";
 import { setCourseStatus } from "@/actions/courses";
 import { Card } from "@/components/ui/card";
 import { PageHeader, Table, Td, Th } from "@/components/ui/misc";
@@ -22,7 +22,8 @@ export default async function AdminCoursesPage({ searchParams }: PageProps<"/adm
     where: status ? { status } : {},
     include: {
       instructor: { select: { name: true } },
-      category: { select: { name: true } },
+      program: { select: { name: true } },
+      subject: { select: { name: true } },
       _count: { select: { enrollments: true, certificates: true } },
     },
     orderBy: { updatedAt: "desc" },
@@ -48,7 +49,9 @@ export default async function AdminCoursesPage({ searchParams }: PageProps<"/adm
               <tr key={c.id} className="hover:bg-slate-50">
                 <Td>
                   <Link href={`/teach/courses/${c.id}/curriculum`} className="font-medium text-slate-900 hover:text-brand-700">{c.title}</Link>
-                  <p className="text-xs text-slate-500">{c.category?.name ?? "Tanpa kategori"}</p>
+                  <p className="text-xs text-slate-500">
+                    {[c.program?.name ?? "Tanpa program", c.gradeLevel && gradeLabel[c.gradeLevel], c.subject?.name].filter(Boolean).join(" · ")}
+                  </p>
                 </Td>
                 <Td>{c.instructor.name}</Td>
                 <Td><Badge tone={statusTone[c.status]}>{statusLabel[c.status]}</Badge></Td>

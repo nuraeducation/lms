@@ -6,6 +6,7 @@ import { useState } from "react";
 import {
   Award,
   Bell,
+  BookMarked,
   BookOpen,
   ChartColumn,
   FolderTree,
@@ -49,7 +50,8 @@ function buildNav(role: Role, unread: number): NavGroup[] {
         { href: "/admin", label: "Ringkasan", icon: Shield, exact: true },
         { href: "/admin/users", label: "Pengguna", icon: Users },
         { href: "/admin/courses", label: "Semua Kursus", icon: GraduationCap },
-        { href: "/admin/categories", label: "Kategori", icon: FolderTree },
+        { href: "/admin/programs", label: "Program", icon: FolderTree },
+        { href: "/admin/subjects", label: "Mata Pelajaran", icon: BookMarked },
       ],
     });
   }

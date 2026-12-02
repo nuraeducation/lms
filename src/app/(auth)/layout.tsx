@@ -9,8 +9,12 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         <div className="relative flex h-full flex-col justify-between p-12">
           <Logo light />
           <div>
-            <p className="text-3xl font-bold leading-snug text-white">&ldquo;Menuntut ilmu adalah cahaya yang menerangi jalan kehidupan.&rdquo;</p>
-            <p className="mt-4 text-brand-200">{appConfig.tagline}</p>
+            <p className="text-3xl font-bold leading-snug text-white">Belajar terarah, dari nilai rapor hingga kampus dan sekolah kedinasan impian.</p>
+            <ul className="mt-6 space-y-2 text-brand-100">
+              <li>✓ Kelas Reguler X, XI, XII — 6 mata pelajaran</li>
+              <li>✓ Persiapan UTBK-SNBT dengan tryout & pembahasan</li>
+              <li>✓ Persiapan Sekolah Kedinasan (SKD: TWK, TIU, TKP)</li>
+            </ul>
           </div>
           <p className="text-xs text-brand-300">© {new Date().getFullYear()} {appConfig.name}</p>
         </div>

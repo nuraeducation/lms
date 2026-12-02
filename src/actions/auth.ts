@@ -45,22 +45,22 @@ export async function register(_prev: ActionState, formData: FormData): Promise<
   }
   const parsed = registerSchema.safeParse(formToObject(formData));
   if (!parsed.success) return zodToState(parsed.error);
-  const { name, email, password } = parsed.data;
+  const { name, email, password, gradeLevel, school } = parsed.data;
 
-  const limit = checkRateLimit(`register:${await clientIp()}`, 10, 60 * 60 * 1000);
+  const limit = checkRateLimit(`register:${await clientIp()}`, appConfig.registrationsPerHourPerIp, 60 * 60 * 1000);
   if (!limit.allowed) return { ok: false, error: "Terlalu banyak pendaftaran dari jaringan ini. Coba lagi nanti." };
 
   const exists = await prisma.user.findUnique({ where: { email } });
   if (exists) return { ok: false, error: "Email sudah terdaftar. Silakan masuk.", fieldErrors: { email: "Email sudah terdaftar." } };
 
   const user = await prisma.user.create({
-    data: { name, email, passwordHash: await hashPassword(password), role: "STUDENT", lastLoginAt: new Date() },
+    data: { name, email, gradeLevel, school, passwordHash: await hashPassword(password), role: "STUDENT", lastLoginAt: new Date() },
   });
   await prisma.notification.create({
     data: {
       userId: user.id,
       title: `Selamat datang di ${appConfig.name}!`,
-      body: "Jelajahi katalog kursus dan mulai belajar hari ini.",
+      body: "Jelajahi program Kelas Reguler, Persiapan UTBK, dan Sekolah Kedinasan di katalog kursus.",
       link: "/courses",
     },
   });

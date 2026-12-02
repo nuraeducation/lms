@@ -1,31 +1,42 @@
 # LMS Nura Education
 
-Learning Management System (LMS) untuk **Nura Education** — platform pembelajaran daring lengkap untuk peserta, pengajar, dan administrator. Antarmuka sepenuhnya berbahasa Indonesia.
+Learning Management System (LMS) untuk **Bimbingan Belajar Nura Education** — platform belajar online untuk siswa, tutor, dan administrator. Antarmuka sepenuhnya berbahasa Indonesia.
+
+## Program yang didukung
+
+| Program | Jenjang | Mata pelajaran / subtes |
+|---|---|---|
+| **Kelas Reguler** | Kelas X, XI, XII | Matematika, Fisika, Kimia, Biologi, Bahasa Inggris, Bahasa Indonesia |
+| **Persiapan UTBK-SNBT** | Kelas XII & alumni | Tes Potensi Skolastik, Literasi Bahasa Indonesia, Literasi Bahasa Inggris, Penalaran Matematika |
+| **Persiapan Sekolah Kedinasan** | Kelas XII & alumni | SKD (TWK, TIU, TKP) |
+
+Program dan mata pelajaran dibuat otomatis saat instalasi dan dapat diubah admin di menu *Administrasi › Program* dan *Mata Pelajaran*. Setiap kursus memiliki **Program**, **Jenjang** (Kelas X/XI/XII/Alumni, atau semua jenjang), dan **Mata Pelajaran** — ketiganya menjadi filter di katalog.
 
 ## Fitur
 
-**Peserta**
-- Registrasi & login, profil, ganti kata sandi
-- Katalog kursus dengan pencarian, filter kategori & level, serta materi pratinjau gratis
+**Siswa**
+- Registrasi (dengan jenjang & asal sekolah) dan login, profil, ganti kata sandi
+- Katalog kursus per program, jenjang, dan mata pelajaran, serta materi pratinjau gratis
 - Pendaftaran kursus (terbuka atau dengan kode pendaftaran)
 - Ruang belajar: daftar isi per modul, materi teks (Markdown), video (YouTube, Vimeo, Google Drive, MP4), lampiran file
-- Kuis pilihan ganda / banyak jawaban / benar-salah, dinilai otomatis, batas waktu, batas percobaan, pembahasan
+- Latihan soal & kuis: pilihan ganda, banyak jawaban, benar-salah — dinilai otomatis, batas waktu, batas percobaan, pembahasan
+- **Tryout UTBK & SKD**: skor per subtes, batas nilai minimum per subtes (passing grade), soal berbobot per pilihan (TKP 1–5), dan peringkat peserta
 - Tugas dengan jawaban teks, tautan, atau unggah file; tenggat & penanda terlambat
 - Progres belajar otomatis, rekap nilai, **sertifikat digital** yang dapat diverifikasi & dicetak
 - Pengumuman, forum diskusi per kursus, dan notifikasi
 
-**Pengajar**
+**Pengajar / Tutor**
 - Membuat & mengelola kursus (draf → terbit → arsip), gambar sampul, kode pendaftaran
 - Penyusun kurikulum: modul, materi, kuis, tugas — urutan dapat diatur
-- Editor soal kuis, hasil kuis per peserta
+- Editor soal kuis & tryout (subtes, skor per pilihan, batas nilai per subtes, peringkat), hasil per peserta
 - Penilaian tugas dengan umpan balik, izin revisi
-- Daftar peserta & progres, pendaftaran peserta manual via email
-- Buku nilai + ekspor CSV, pengumuman ke seluruh peserta
+- Daftar siswa (jenjang & asal sekolah) & progres, pendaftaran siswa manual via email
+- Buku nilai + ekspor CSV (termasuk jenjang & asal sekolah), pengumuman ke seluruh siswa
 
 **Administrator**
 - Dasbor statistik platform
 - Kelola pengguna: tambah, ubah peran, nonaktifkan, atur ulang kata sandi, hapus
-- Kelola semua kursus (termasuk memindahkan kursus ke pengajar lain) dan kategori
+- Kelola semua kursus (termasuk memindahkan kursus ke pengajar lain), program, dan mata pelajaran
 
 **Keamanan**: kata sandi bcrypt, sesi JWT di cookie `httpOnly`, pembatasan percobaan login, sesi otomatis berakhir saat kata sandi diubah/akun dinonaktifkan, validasi seluruh input di server, kontrol akses file unggahan, header keamanan HTTP.
 
@@ -61,7 +72,9 @@ docker compose up -d --build
 
 Saat container aplikasi mulai, ia otomatis menjalankan migrasi database dan membuat akun admin (`SEED_ADMIN_EMAIL`, bawaan `admin@nura.education`). Buka `http://IP-SERVER:3000` dan masuk sebagai admin.
 
-> Ingin data contoh (kursus demo, akun pengajar & peserta)? Set `SEED_DEMO=true` sebelum menjalankan pertama kali.
+Program (Kelas Reguler, Persiapan UTBK-SNBT, Persiapan Sekolah Kedinasan) dan 11 mata pelajaran/subtes juga dibuat otomatis.
+
+> Ingin kelas contoh (Matematika X, Fisika X, Tryout UTBK, Tryout SKD) beserta akun tutor & siswa demo? Set `SEED_DEMO=true` sebelum menjalankan pertama kali.
 
 ### HTTPS dengan reverse proxy
 
@@ -132,8 +145,8 @@ Akun contoh (jika `SEED_DEMO=true`):
 | Peran | Email | Kata sandi |
 |---|---|---|
 | Admin | `admin@nura.education` | nilai `SEED_ADMIN_PASSWORD` (bawaan `Admin123!`) |
-| Pengajar | `pengajar@nura.education` | `Pengajar123!` |
-| Peserta | `siswa@nura.education` | `Siswa123!` |
+| Tutor | `pengajar@nura.education`, `pengajar2@nura.education` | `Pengajar123!` |
+| Siswa | `siswa@nura.education`, `siswa2@…`, `siswa3@…` | `Siswa123!` |
 
 **Ganti atau hapus akun contoh sebelum dipakai untuk umum.**
 
@@ -173,7 +186,8 @@ Pastikan `UPLOAD_DIR` menunjuk ke folder permanen (bukan di dalam `.next`).
 | `APP_URL` | `http://localhost:3000` | URL publik (dipakai di sertifikat & cookie) |
 | `APP_NAME` | `Nura Education` | Nama lembaga |
 | `APP_TIMEZONE` | `Asia/Jakarta` | Zona waktu tampilan & tenggat tugas (mis. `Asia/Makassar`) |
-| `ALLOW_REGISTRATION` | `true` | Izinkan pendaftaran mandiri peserta |
+| `ALLOW_REGISTRATION` | `true` | Izinkan pendaftaran mandiri siswa |
+| `REGISTRATION_LIMIT_PER_HOUR` | `60` | Batas pendaftaran akun per jam dari satu IP (Wi-Fi bimbel/sekolah) |
 | `MAX_UPLOAD_MB` | `20` | Batas ukuran file (maks. efektif 24 MB) |
 | `UPLOAD_DIR` | `./storage/uploads` | Folder penyimpanan file unggahan |
 | `COOKIE_SECURE` | otomatis | `true`/`false`; otomatis `true` bila `APP_URL` https |
@@ -186,10 +200,21 @@ Pastikan `UPLOAD_DIR` menunjuk ke folder permanen (bukan di dalam `.next`).
 
 ## Panduan singkat
 
-1. **Admin** masuk → *Administrasi › Pengguna* → buat akun pengajar (atau ubah peran pengguna yang sudah daftar menjadi *Pengajar*). Atur kategori di *Administrasi › Kategori*.
-2. **Pengajar** → *Kelola Kursus › Buat Kursus* → susun modul & item di tab **Kurikulum** (materi, kuis, tugas). Kuis dan tugas perlu **diterbitkan** satu per satu; lalu klik **Terbitkan** pada kursus.
-3. **Peserta** mendaftar di katalog, belajar di ruang belajar, mengerjakan kuis & tugas. Progres dihitung dari materi yang ditandai selesai, kuis yang lulus, dan tugas yang dikumpulkan. Saat mencapai 100%, sertifikat terbit otomatis.
+1. **Admin** masuk → *Administrasi › Pengguna* → buat akun tutor (atau ubah peran pengguna yang sudah daftar menjadi *Pengajar*). Sesuaikan deskripsi program di *Administrasi › Program* (tampil di beranda).
+2. **Tutor** → *Kelola Kursus › Buat Kursus* → pilih Program, Jenjang, dan Mata Pelajaran → susun bab & item di tab **Kurikulum** (materi, kuis/tryout, tugas). Kuis dan tugas perlu **diterbitkan** satu per satu; lalu klik **Terbitkan** pada kursus.
+   - Agar hanya siswa bimbel yang bisa masuk, isi **Kode pendaftaran** dan bagikan kodenya di kelas.
+3. **Siswa** mendaftar di katalog, belajar, mengerjakan latihan, tryout & tugas. Progres dihitung dari materi yang ditandai selesai, kuis yang lulus, dan tugas yang dikumpulkan. Saat mencapai 100%, sertifikat terbit otomatis.
 4. Lupa kata sandi? Admin mengatur ulang di halaman detail pengguna (belum ada pengiriman email).
+
+### Menyusun tryout
+
+- **Subtes**: isi kolom *Subtes* pada setiap soal (mis. `TWK`, `TIU`, `TKP`, atau `Penalaran Umum`). Hasil tryout menampilkan skor per subtes.
+- **Skor per pilihan (TKP)**: pilih tipe soal *Skor per pilihan*, lalu isi skor 1–5 untuk setiap pilihan.
+- **Passing grade per subtes**: di *Pengaturan Kuis*, isi *Nilai minimum per subtes*, satu baris per subtes, mis. `TWK = 65`, `TIU = 80`, `TKP = 166`. Untuk SKD, isi *Nilai lulus (%)* dengan `0` agar kelulusan hanya ditentukan batas per subtes.
+- **Poin TWK/TIU**: set poin soal menjadi `5` (benar 5, salah 0). Tipe, poin & subtes dipertahankan saat menambah soal berikutnya.
+- Centang **Tampilkan peringkat peserta** agar siswa melihat 10 besar dan peringkatnya sendiri.
+
+> Ketentuan jumlah soal dan passing grade SKD/UTBK dapat berubah setiap tahun — sesuaikan dengan pengumuman resmi terbaru.
 
 ## Struktur proyek
 

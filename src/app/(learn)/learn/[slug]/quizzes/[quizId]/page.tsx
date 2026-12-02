@@ -4,7 +4,7 @@ import { CircleHelp, Clock, RotateCcw, Target } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { loadLearnContext, neighbours } from "@/lib/learn";
 import { formatDateTime } from "@/lib/dates";
-import { isAttemptExpired } from "@/lib/quiz-grading";
+import { isAttemptExpired, rankAttempts, readSectionMinimumList } from "@/lib/quiz-grading";
 import { startQuizAttempt } from "@/actions/learning";
 import { Markdown } from "@/components/markdown";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -32,6 +32,18 @@ export default async function QuizIntroPage({ params, searchParams }: PageProps<
   const remaining = quiz.maxAttempts ? Math.max(0, quiz.maxAttempts - attempts.length) : null;
   const canStart = !!open || remaining === null || remaining > 0;
   const { next } = neighbours(flat, "quiz", quiz.id);
+  const minimums = readSectionMinimumList(quiz.sectionMinimums);
+  const bestAttempt = submitted.reduce<(typeof submitted)[number] | null>((b, a) => (!b || a.percentage > b.percentage ? a : b), null);
+
+  const ranking = quiz.showRanking
+    ? rankAttempts(
+        await prisma.quizAttempt.findMany({
+          where: { quizId, submittedAt: { not: null } },
+          select: { userId: true, score: true, percentage: true, submittedAt: true, maxScore: true, user: { select: { name: true } } },
+        }),
+      )
+    : [];
+  const myRank = ranking.findIndex((r) => r.userId === user.id);
 
   return (
     <div className="space-y-6">
@@ -47,7 +59,11 @@ export default async function QuizIntroPage({ params, searchParams }: PageProps<
         {[
           { icon: CircleHelp, label: "Jumlah soal", value: quiz._count.questions },
           { icon: Clock, label: "Batas waktu", value: quiz.timeLimitMinutes ? `${quiz.timeLimitMinutes} menit` : "Tidak ada" },
-          { icon: Target, label: "Nilai lulus", value: `${quiz.passingScore}` },
+          {
+            icon: Target,
+            label: "Nilai lulus",
+            value: quiz.passingScore === 0 && minimums.length ? "Per subtes" : `${quiz.passingScore}%`,
+          },
           { icon: RotateCcw, label: "Sisa percobaan", value: remaining === null ? "Tak terbatas" : remaining },
         ].map((s) => (
           <div key={s.label} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -58,6 +74,19 @@ export default async function QuizIntroPage({ params, searchParams }: PageProps<
         ))}
       </div>
 
+      {minimums.length > 0 && (
+        <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm shadow-sm">
+          <p className="mb-2 font-semibold text-slate-800">Batas nilai minimum per subtes</p>
+          <div className="flex flex-wrap gap-2">
+            {minimums.map((m) => (
+              <span key={m.section} className="rounded-lg bg-sky-50 px-3 py-1.5 text-sky-800">
+                {m.section}: <strong>{m.minimum}</strong>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
       {quiz.description && (
         <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
           <Markdown>{quiz.description}</Markdown>
@@ -66,7 +95,9 @@ export default async function QuizIntroPage({ params, searchParams }: PageProps<
 
       {best !== null && (
         <Alert tone={passed ? "success" : "warning"}>
-          Nilai terbaik Anda: <strong>{best}</strong> — {passed ? "Anda telah lulus kuis ini." : `belum mencapai nilai lulus ${quiz.passingScore}.`}
+          Nilai terbaik Anda: <strong>{best}</strong>
+          {bestAttempt && ` (skor ${bestAttempt.score}/${bestAttempt.maxScore})`} —{" "}
+          {passed ? "Anda telah lulus kuis ini." : minimums.length ? "belum memenuhi batas nilai yang ditentukan." : `belum mencapai nilai lulus ${quiz.passingScore}%.`}
         </Alert>
       )}
 
@@ -82,6 +113,38 @@ export default async function QuizIntroPage({ params, searchParams }: PageProps<
         )}
         {next && <Link href={next.href} className={buttonClass("outline", "lg")}>Lanjut ke {next.title}</Link>}
       </div>
+
+      {quiz.showRanking && ranking.length > 0 && (
+        <Card>
+          <CardHeader
+            title="Peringkat Peserta"
+            description={myRank >= 0 ? `Peringkat Anda: ${myRank + 1} dari ${ranking.length} peserta` : `${ranking.length} peserta telah mengerjakan`}
+          />
+          <Table>
+            <thead>
+              <tr><Th className="w-16">#</Th><Th>Nama</Th><Th>Skor</Th><Th>Nilai</Th></tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {ranking.slice(0, 10).map((r, i) => (
+                <tr key={r.userId} className={r.userId === user.id ? "bg-brand-50" : undefined}>
+                  <Td className="font-semibold">{i < 3 ? ["🥇", "🥈", "🥉"][i] : i + 1}</Td>
+                  <Td className="font-medium text-slate-900">{r.user.name}{r.userId === user.id && " (Anda)"}</Td>
+                  <Td>{r.score}/{r.maxScore}</Td>
+                  <Td className="font-semibold">{r.percentage}</Td>
+                </tr>
+              ))}
+              {myRank >= 10 && (
+                <tr className="bg-brand-50">
+                  <Td className="font-semibold">{myRank + 1}</Td>
+                  <Td className="font-medium text-slate-900">{ranking[myRank].user.name} (Anda)</Td>
+                  <Td>{ranking[myRank].score}/{ranking[myRank].maxScore}</Td>
+                  <Td className="font-semibold">{ranking[myRank].percentage}</Td>
+                </tr>
+              )}
+            </tbody>
+          </Table>
+        </Card>
+      )}
 
       {submitted.length > 0 && (
         <Card>

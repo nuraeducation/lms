@@ -54,11 +54,11 @@ export default async function CertificatePage({ params }: PageProps<"/certificat
             </div>
           </div>
           <div>
-            <p className="text-sm font-semibold uppercase tracking-[0.35em] text-accent-600">Sertifikat Kelulusan</p>
+            <p className="text-sm font-semibold uppercase tracking-[0.35em] text-accent-600">Sertifikat Penyelesaian</p>
             <p className="mt-4 text-sm text-slate-500">Dengan bangga diberikan kepada</p>
             <p className="mt-2 font-serif text-4xl font-bold text-brand-900 sm:text-5xl">{cert.user.name}</p>
             <div className="mx-auto mt-3 h-0.5 w-64 bg-accent-400" />
-            <p className="mt-5 text-sm text-slate-600">atas keberhasilannya menyelesaikan seluruh rangkaian pembelajaran pada kursus</p>
+            <p className="mt-5 text-sm text-slate-600">atas keberhasilannya menyelesaikan seluruh rangkaian bimbingan pada kursus</p>
             <p className="mt-2 text-2xl font-semibold text-slate-900">{cert.course.title}</p>
           </div>
           <div className="grid w-full grid-cols-3 items-end gap-4 text-sm">

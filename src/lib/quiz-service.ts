@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { checkCourseCompletion } from "@/lib/progress";
-import { gradeQuiz } from "@/lib/quiz-grading";
+import { gradeQuiz, readSectionMinimums } from "@/lib/quiz-grading";
 
 /** Selesaikan percobaan kuis: nilai jawaban & simpan hasil (aman terhadap pengiriman ganda). */
 export async function finalizeAttempt(attemptId: string, answers: Record<string, string[]>, timedOut: boolean) {
@@ -10,7 +10,12 @@ export async function finalizeAttempt(attemptId: string, answers: Record<string,
     include: { quiz: { include: { questions: { include: { options: true } }, module: { select: { courseId: true } } } } },
   });
   if (attempt.submittedAt) return;
-  const result = gradeQuiz(attempt.quiz.questions, timedOut ? {} : answers, attempt.quiz.passingScore);
+  const result = gradeQuiz(
+    attempt.quiz.questions,
+    timedOut ? {} : answers,
+    attempt.quiz.passingScore,
+    readSectionMinimums(attempt.quiz.sectionMinimums),
+  );
 
   const claimed = await prisma.$transaction(async (tx) => {
     const res = await tx.quizAttempt.updateMany({
@@ -22,6 +27,7 @@ export async function finalizeAttempt(attemptId: string, answers: Record<string,
         percentage: result.percentage,
         passed: result.passed,
         timedOut,
+        sectionScores: result.sections.length ? result.sections : undefined,
       },
     });
     if (res.count === 0) return false;

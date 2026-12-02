@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, CheckCircle2, EyeOff, Send, Trash2 } from "lucide-r
 import { prisma } from "@/lib/db";
 import { requireCourseManager } from "@/lib/permissions";
 import { questionTypeLabel } from "@/lib/labels";
+import { formatSectionMinimums, questionMaxPoints } from "@/lib/quiz-grading";
 import { formatDateTime } from "@/lib/dates";
 import { deleteQuestion, moveQuestion, saveQuestion, setQuizPublished, updateQuiz } from "@/actions/curriculum";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -41,7 +42,14 @@ export default async function EditQuizPage({ params, searchParams }: PageProps<"
     cur.passed ||= a.passed;
     byUser.set(a.userId, cur);
   }
-  const totalPoints = quiz.questions.reduce((s, q) => s + q.points, 0);
+  const totalPoints = quiz.questions.reduce((s, q) => s + questionMaxPoints(q), 0);
+  const sectionSummary = new Map<string, { count: number; points: number }>();
+  for (const q of quiz.questions) {
+    if (!q.section) continue;
+    const cur = sectionSummary.get(q.section) ?? { count: 0, points: 0 };
+    sectionSummary.set(q.section, { count: cur.count + 1, points: cur.points + questionMaxPoints(q) });
+  }
+  const sections = [...sectionSummary.keys()];
 
   return (
     <>
@@ -71,7 +79,14 @@ export default async function EditQuizPage({ params, searchParams }: PageProps<"
       <div className="grid gap-6 xl:grid-cols-[1fr_360px]">
         <div className="space-y-6">
           <Card>
-            <CardHeader title={`Soal (${quiz.questions.length})`} description={`Total ${totalPoints} poin`} />
+            <CardHeader
+              title={`Soal (${quiz.questions.length})`}
+              description={
+                sections.length
+                  ? `Total ${totalPoints} poin · ${[...sectionSummary].map(([name, v]) => `${name}: ${v.count} soal (${v.points} poin)`).join(" · ")}`
+                  : `Total ${totalPoints} poin`
+              }
+            />
             <CardBody className="space-y-4">
               {quiz.questions.length === 0 && <p className="text-sm text-slate-500">Belum ada soal. Tambahkan soal pertama di bawah.</p>}
               {quiz.questions.map((q, i) => (
@@ -81,13 +96,20 @@ export default async function EditQuizPage({ params, searchParams }: PageProps<"
                     <div className="min-w-0 flex-1">
                       <Markdown className="prose-sm font-medium">{q.text}</Markdown>
                       <div className="mt-1 flex flex-wrap gap-1.5">
+                        {q.section && <Badge tone="blue">{q.section}</Badge>}
                         <Badge>{questionTypeLabel[q.type]}</Badge>
-                        <Badge tone="purple">{q.points} poin</Badge>
+                        <Badge tone="purple">{q.type === "WEIGHTED" ? `maks. ${questionMaxPoints(q)}` : q.points} poin</Badge>
                       </div>
                       <ul className="mt-3 space-y-1">
                         {q.options.map((o) => (
                           <li key={o.id} className={cn("flex items-center gap-2 text-sm", o.isCorrect ? "font-medium text-emerald-700" : "text-slate-600")}>
-                            {o.isCorrect ? <CheckCircle2 className="size-4" /> : <span className="size-4 rounded-full border border-slate-300" />}
+                            {q.type === "WEIGHTED" ? (
+                              <span className="inline-flex w-8 shrink-0 justify-center rounded bg-slate-100 text-xs font-semibold text-slate-700">{o.score}</span>
+                            ) : o.isCorrect ? (
+                              <CheckCircle2 className="size-4" />
+                            ) : (
+                              <span className="size-4 rounded-full border border-slate-300" />
+                            )}
                             {o.text}
                           </li>
                         ))}
@@ -110,7 +132,8 @@ export default async function EditQuizPage({ params, searchParams }: PageProps<"
                     <div className="p-4 pt-2">
                       <QuestionEditor
                         action={saveQuestion.bind(null, quiz.id, q.id)}
-                        initial={{ type: q.type, text: q.text, explanation: q.explanation, points: q.points, options: q.options }}
+                        sections={sections}
+                        initial={{ type: q.type, section: q.section, text: q.text, explanation: q.explanation, points: q.points, options: q.options }}
                       />
                     </div>
                   </details>
@@ -122,7 +145,7 @@ export default async function EditQuizPage({ params, searchParams }: PageProps<"
           <Card>
             <CardHeader title="Tambah Soal Baru" />
             <CardBody>
-              <QuestionEditor action={saveQuestion.bind(null, quiz.id, null)} submitLabel="Tambah Soal" resetOnSuccess />
+              <QuestionEditor action={saveQuestion.bind(null, quiz.id, null)} sections={sections} submitLabel="Tambah Soal" resetOnSuccess />
             </CardBody>
           </Card>
         </div>
@@ -139,7 +162,7 @@ export default async function EditQuizPage({ params, searchParams }: PageProps<"
                   <Textarea id="description" name="description" rows={3} defaultValue={quiz.description} />
                 </Field>
                 <div className="grid grid-cols-2 gap-3">
-                  <Field label="Nilai lulus (0–100)" htmlFor="passingScore">
+                  <Field label="Nilai lulus (%)" htmlFor="passingScore">
                     <Input id="passingScore" name="passingScore" type="number" min={0} max={100} defaultValue={quiz.passingScore} required />
                   </Field>
                   <Field label="Batas waktu (menit)" htmlFor="timeLimitMinutes" hint="Kosong = tanpa batas">
@@ -151,6 +174,21 @@ export default async function EditQuizPage({ params, searchParams }: PageProps<"
                 </Field>
                 <Checkbox name="shuffleQuestions" defaultChecked={quiz.shuffleQuestions} label="Acak urutan soal" />
                 <Checkbox name="showAnswers" defaultChecked={quiz.showAnswers} label="Tampilkan kunci & pembahasan setelah dikumpulkan" />
+                <Checkbox name="showRanking" defaultChecked={quiz.showRanking} label="Tampilkan peringkat peserta" description="Cocok untuk tryout: peserta melihat 10 besar dan peringkatnya sendiri." />
+                <Field
+                  label="Nilai minimum per subtes (opsional)"
+                  htmlFor="sectionMinimums"
+                  hint="Satu baris per subtes, mis. TWK = 65. Peserta lulus jika nilai keseluruhan DAN setiap subtes memenuhi batas."
+                >
+                  <Textarea
+                    id="sectionMinimums"
+                    name="sectionMinimums"
+                    rows={3}
+                    defaultValue={formatSectionMinimums(quiz.sectionMinimums)}
+                    placeholder={"TWK = 65\nTIU = 80\nTKP = 166"}
+                    className="font-mono"
+                  />
+                </Field>
                 <SubmitButton className="w-full" pendingText="Menyimpan…">Simpan Pengaturan</SubmitButton>
               </ActionForm>
             </CardBody>

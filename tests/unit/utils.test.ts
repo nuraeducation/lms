@@ -26,7 +26,7 @@ describe("getVideoEmbed", () => {
 
 describe("utils", () => {
   it("slugify", () => {
-    expect(slugify("Dasar-Dasar Tajwid: Level 1!")).toBe("dasar-dasar-tajwid-level-1");
+    expect(slugify("Matematika Kelas X: Bab 1!")).toBe("matematika-kelas-x-bab-1");
     expect(slugify("  Bahasa Arab  ")).toBe("bahasa-arab");
     expect(slugify("Ça va très bien")).toBe("ca-va-tres-bien");
   });

@@ -15,6 +15,8 @@ import { refreshAll } from "@/lib/revalidate";
 import { mergeModuleItems, nextPosition, type CurriculumItemKind } from "@/lib/curriculum";
 import { zonedInputToDate } from "@/lib/dates";
 import { notify } from "@/lib/notifications";
+import { parseSectionMinimums } from "@/lib/quiz-grading";
+import { Prisma } from "@/generated/prisma/client";
 import { deleteFileIfUnused, isFilePresent, saveUpload, UploadError } from "@/lib/files";
 
 type Direction = "up" | "down";
@@ -177,7 +179,12 @@ export async function updateQuiz(quizId: string, _prev: ActionState, formData: F
   await requireQuizManager(quizId);
   const parsed = quizSchema.safeParse(formToObject(formData));
   if (!parsed.success) return zodToState(parsed.error);
-  await prisma.quiz.update({ where: { id: quizId }, data: parsed.data });
+  const minimums = parseSectionMinimums(String(formData.get("sectionMinimums") ?? ""));
+  if (minimums.error) return { ok: false, error: minimums.error, fieldErrors: { sectionMinimums: minimums.error } };
+  await prisma.quiz.update({
+    where: { id: quizId },
+    data: { ...parsed.data, sectionMinimums: minimums.value ?? Prisma.DbNull },
+  });
   refreshAll();
   return { ok: true, message: "Pengaturan kuis disimpan." };
 }
@@ -205,16 +212,32 @@ export async function saveQuestion(
 
   const texts = formData.getAll("optionText").map((v) => String(v).trim());
   const ids = formData.getAll("optionId").map((v) => String(v));
+  const scores = formData.getAll("optionScore").map((v) => Number(v));
   const correct = new Set(formData.getAll("correct").map((v) => Number(v)));
-  const options = texts
-    .map((text, i) => ({ id: ids[i] || null, text, isCorrect: correct.has(i) }))
+  let options = texts
+    .map((text, i) => ({ id: ids[i] || null, text, isCorrect: correct.has(i), score: 0 }))
     .filter((o) => o.text.length > 0);
 
   if (options.length < 2) return { ok: false, error: "Minimal harus ada 2 pilihan jawaban." };
   if (options.some((o) => o.text.length > 500)) return { ok: false, error: "Teks pilihan maksimal 500 karakter." };
-  const correctCount = options.filter((o) => o.isCorrect).length;
-  if (correctCount === 0) return { ok: false, error: "Tandai minimal satu jawaban yang benar." };
-  if (type !== "MULTIPLE_CHOICE" && correctCount > 1) return { ok: false, error: "Soal ini hanya boleh memiliki satu jawaban benar." };
+
+  if (type === "WEIGHTED") {
+    // Skor dibaca sesuai urutan baris pilihan (termasuk baris kosong yang sudah disaring).
+    const withScores = texts
+      .map((text, i) => ({ id: ids[i] || null, text, score: scores[i] }))
+      .filter((o) => o.text.length > 0);
+    if (withScores.some((o) => !Number.isInteger(o.score) || o.score < 0 || o.score > 100)) {
+      return { ok: false, error: "Skor setiap pilihan harus bilangan bulat 0–100." };
+    }
+    const max = Math.max(...withScores.map((o) => o.score));
+    if (max <= 0) return { ok: false, error: "Minimal satu pilihan harus memiliki skor lebih dari 0." };
+    options = withScores.map((o) => ({ ...o, isCorrect: o.score === max }));
+    parsed.data.points = max;
+  } else {
+    const correctCount = options.filter((o) => o.isCorrect).length;
+    if (correctCount === 0) return { ok: false, error: "Tandai minimal satu jawaban yang benar." };
+    if (type !== "MULTIPLE_CHOICE" && correctCount > 1) return { ok: false, error: "Soal ini hanya boleh memiliki satu jawaban benar." };
+  }
 
   if (questionId) {
     const existing = await prisma.question.findFirst({ where: { id: questionId, quizId }, include: { options: true } });
@@ -225,8 +248,8 @@ export async function saveQuestion(
       prisma.questionOption.deleteMany({ where: { questionId, id: { notIn: [...keepIds] } } }),
       ...options.map((o, i) =>
         o.id && keepIds.has(o.id)
-          ? prisma.questionOption.update({ where: { id: o.id }, data: { text: o.text, isCorrect: o.isCorrect, position: i + 1 } })
-          : prisma.questionOption.create({ data: { questionId, text: o.text, isCorrect: o.isCorrect, position: i + 1 } }),
+          ? prisma.questionOption.update({ where: { id: o.id }, data: { text: o.text, isCorrect: o.isCorrect, score: o.score, position: i + 1 } })
+          : prisma.questionOption.create({ data: { questionId, text: o.text, isCorrect: o.isCorrect, score: o.score, position: i + 1 } }),
       ),
     ]);
     refreshAll();
@@ -239,7 +262,7 @@ export async function saveQuestion(
       ...parsed.data,
       quizId,
       position: (last?.position ?? 0) + 1,
-      options: { create: options.map((o, i) => ({ text: o.text, isCorrect: o.isCorrect, position: i + 1 })) },
+      options: { create: options.map((o, i) => ({ text: o.text, isCorrect: o.isCorrect, score: o.score, position: i + 1 })) },
     },
   });
   refreshAll();

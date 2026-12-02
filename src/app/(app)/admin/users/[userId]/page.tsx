@@ -4,7 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { requireRole } from "@/lib/auth/current-user";
 import { formatDate, formatDateTime } from "@/lib/dates";
-import { roleLabel, statusLabel, statusTone } from "@/lib/labels";
+import { gradeLabel, roleLabel, statusLabel, statusTone } from "@/lib/labels";
 import { deleteUser, resetUserPassword, updateUser } from "@/actions/admin";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { ActionForm } from "@/components/ui/action-form";
@@ -54,7 +54,14 @@ export default async function EditUserPage({ params, searchParams }: PageProps<"
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Nama" htmlFor="name"><Input id="name" name="name" defaultValue={user.name} required /></Field>
                   <Field label="Email" htmlFor="email"><Input id="email" name="email" type="email" defaultValue={user.email} required /></Field>
-                  <Field label="Telepon" htmlFor="phone"><Input id="phone" name="phone" defaultValue={user.phone ?? ""} /></Field>
+                  <Field label="Telepon / WhatsApp" htmlFor="phone"><Input id="phone" name="phone" defaultValue={user.phone ?? ""} /></Field>
+                  <Field label="Jenjang" htmlFor="gradeLevel">
+                    <Select id="gradeLevel" name="gradeLevel" defaultValue={user.gradeLevel ?? ""}>
+                      <option value="">— Tidak diisi —</option>
+                      {Object.entries(gradeLabel).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                    </Select>
+                  </Field>
+                  <Field label="Asal sekolah" htmlFor="school"><Input id="school" name="school" defaultValue={user.school ?? ""} /></Field>
                   <Field label="Peran" htmlFor="role">
                     <Select id="role" name="role" defaultValue={user.role}>
                       {Object.entries(roleLabel).map(([k, v]) => <option key={k} value={k}>{v}</option>)}

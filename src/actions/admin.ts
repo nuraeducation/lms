@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireRole } from "@/lib/auth/current-user";
 import { hashPassword } from "@/lib/auth/password";
-import { adminCreateUserSchema, adminUpdateUserSchema, categorySchema, passwordSchema } from "@/lib/validation";
+import { adminCreateUserSchema, adminUpdateUserSchema, passwordSchema, programSchema, subjectSchema } from "@/lib/validation";
 import { formToObject, zodToState, type ActionState } from "@/lib/action-state";
 import { refreshAll } from "@/lib/revalidate";
 import { slugify } from "@/lib/utils";
@@ -84,35 +84,68 @@ export async function deleteUser(userId: string, _prev: ActionState, _formData: 
   redirect("/admin/users?deleted=1");
 }
 
-// ---------- Kategori ----------
+// ---------- Program ----------
 
-export async function createCategory(_prev: ActionState, formData: FormData): Promise<ActionState> {
+export async function createProgram(_prev: ActionState, formData: FormData): Promise<ActionState> {
   await requireAdmin();
-  const parsed = categorySchema.safeParse(formToObject(formData));
+  const parsed = programSchema.safeParse(formToObject(formData));
   if (!parsed.success) return zodToState(parsed.error);
   const slug = slugify(parsed.data.name);
-  if (!slug) return { ok: false, error: "Nama kategori tidak valid." };
-  const exists = await prisma.category.findFirst({ where: { OR: [{ name: parsed.data.name }, { slug }] } });
-  if (exists) return { ok: false, error: "Kategori sudah ada." };
-  await prisma.category.create({ data: { name: parsed.data.name, slug } });
+  if (!slug) return { ok: false, error: "Nama program tidak valid." };
+  const exists = await prisma.program.findFirst({ where: { OR: [{ name: parsed.data.name }, { slug }] } });
+  if (exists) return { ok: false, error: "Program sudah ada." };
+  await prisma.program.create({ data: { ...parsed.data, slug } });
   refreshAll();
-  return { ok: true, message: "Kategori ditambahkan." };
+  return { ok: true, message: "Program ditambahkan." };
 }
 
-export async function updateCategory(categoryId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+export async function updateProgram(programId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   await requireAdmin();
-  const parsed = categorySchema.safeParse(formToObject(formData));
+  const parsed = programSchema.safeParse(formToObject(formData));
   if (!parsed.success) return zodToState(parsed.error);
   const slug = slugify(parsed.data.name);
-  const clash = await prisma.category.findFirst({ where: { OR: [{ name: parsed.data.name }, { slug }], NOT: { id: categoryId } } });
-  if (clash) return { ok: false, error: "Nama kategori sudah digunakan." };
-  await prisma.category.update({ where: { id: categoryId }, data: { name: parsed.data.name, slug } });
+  const clash = await prisma.program.findFirst({ where: { OR: [{ name: parsed.data.name }, { slug }], NOT: { id: programId } } });
+  if (clash) return { ok: false, error: "Nama program sudah digunakan." };
+  await prisma.program.update({ where: { id: programId }, data: { ...parsed.data, slug } });
+  refreshAll();
+  return { ok: true, message: "Program disimpan." };
+}
+
+export async function deleteProgram(programId: string) {
+  await requireAdmin();
+  await prisma.program.delete({ where: { id: programId } });
+  refreshAll();
+}
+
+// ---------- Mata pelajaran ----------
+
+export async function createSubject(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  await requireAdmin();
+  const parsed = subjectSchema.safeParse(formToObject(formData));
+  if (!parsed.success) return zodToState(parsed.error);
+  const slug = slugify(parsed.data.name);
+  if (!slug) return { ok: false, error: "Nama mata pelajaran tidak valid." };
+  const exists = await prisma.subject.findFirst({ where: { OR: [{ name: parsed.data.name }, { slug }] } });
+  if (exists) return { ok: false, error: "Mata pelajaran sudah ada." };
+  await prisma.subject.create({ data: { name: parsed.data.name, slug } });
+  refreshAll();
+  return { ok: true, message: "Mata pelajaran ditambahkan." };
+}
+
+export async function updateSubject(subjectId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  await requireAdmin();
+  const parsed = subjectSchema.safeParse(formToObject(formData));
+  if (!parsed.success) return zodToState(parsed.error);
+  const slug = slugify(parsed.data.name);
+  const clash = await prisma.subject.findFirst({ where: { OR: [{ name: parsed.data.name }, { slug }], NOT: { id: subjectId } } });
+  if (clash) return { ok: false, error: "Nama mata pelajaran sudah digunakan." };
+  await prisma.subject.update({ where: { id: subjectId }, data: { name: parsed.data.name, slug } });
   refreshAll();
   return { ok: true };
 }
 
-export async function deleteCategory(categoryId: string) {
+export async function deleteSubject(subjectId: string) {
   await requireAdmin();
-  await prisma.category.delete({ where: { id: categoryId } });
+  await prisma.subject.delete({ where: { id: subjectId } });
   refreshAll();
 }

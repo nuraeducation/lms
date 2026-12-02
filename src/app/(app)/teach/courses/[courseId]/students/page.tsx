@@ -2,6 +2,7 @@ import { Users } from "lucide-react";
 import { requireCourseManager } from "@/lib/permissions";
 import { buildGradebook } from "@/lib/gradebook";
 import { formatDate } from "@/lib/dates";
+import { gradeLabel } from "@/lib/labels";
 import { enrollByEmail, removeEnrollment } from "@/actions/enrollment";
 import { prisma } from "@/lib/db";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -40,6 +41,9 @@ export default async function StudentsPage({ params }: PageProps<"/teach/courses
                       <div>
                         <p className="font-medium text-slate-900">{r.name}</p>
                         <p className="text-xs text-slate-500">{r.email}</p>
+                        {(r.gradeLevel || r.school) && (
+                          <p className="text-xs text-slate-400">{[r.gradeLevel && gradeLabel[r.gradeLevel], r.school].filter(Boolean).join(" · ")}</p>
+                        )}
                       </div>
                     </div>
                   </Td>

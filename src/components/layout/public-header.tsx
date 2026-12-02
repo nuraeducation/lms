@@ -11,8 +11,9 @@ export async function PublicHeader() {
         <Logo />
         <nav className="hidden items-center gap-6 text-sm font-medium text-slate-600 md:flex">
           <Link href="/" className="hover:text-brand-700">Beranda</Link>
+          <Link href="/#program" className="hover:text-brand-700">Program</Link>
           <Link href="/courses" className="hover:text-brand-700">Katalog Kursus</Link>
-          <Link href="/#tentang" className="hover:text-brand-700">Tentang</Link>
+          <Link href="/#keunggulan" className="hover:text-brand-700">Keunggulan</Link>
         </nav>
         <div className="flex items-center gap-2">
           {user ? (

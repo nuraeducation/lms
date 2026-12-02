@@ -2,7 +2,7 @@ import Link from "next/link";
 import { BookOpen, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { ProgressBar } from "@/components/ui/progress";
-import { levelLabel } from "@/lib/labels";
+import { gradeLabel, type GradeKey } from "@/lib/labels";
 import { CourseThumbnail } from "./course-thumbnail";
 
 export type CourseCardData = {
@@ -10,9 +10,10 @@ export type CourseCardData = {
   title: string;
   summary: string;
   thumbnailUrl: string | null;
-  level: keyof typeof levelLabel;
+  gradeLevel: GradeKey | null;
   instructor: { name: string };
-  category: { name: string } | null;
+  program: { name: string } | null;
+  subject: { name: string } | null;
   lessonCount?: number;
   studentCount?: number;
 };
@@ -26,8 +27,9 @@ export function CourseCard({ course, href, progress }: { course: CourseCardData;
       <CourseThumbnail title={course.title} url={course.thumbnailUrl} />
       <div className="flex flex-1 flex-col p-4">
         <div className="mb-2 flex flex-wrap gap-1.5">
-          {course.category && <Badge tone="brand">{course.category.name}</Badge>}
-          <Badge>{levelLabel[course.level]}</Badge>
+          {course.program && <Badge tone="brand">{course.program.name}</Badge>}
+          {course.gradeLevel && <Badge tone="accent">{gradeLabel[course.gradeLevel]}</Badge>}
+          {course.subject && <Badge>{course.subject.name}</Badge>}
         </div>
         <h3 className="line-clamp-2 font-semibold text-slate-900 group-hover:text-brand-700">{course.title}</h3>
         <p className="mt-1 line-clamp-2 text-sm text-slate-500">{course.summary}</p>

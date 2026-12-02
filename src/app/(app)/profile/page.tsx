@@ -2,11 +2,11 @@ import type { Metadata } from "next";
 import { prisma } from "@/lib/db";
 import { requireUser } from "@/lib/auth/current-user";
 import { formatDate } from "@/lib/dates";
-import { roleLabel } from "@/lib/labels";
+import { gradeLabel, roleLabel } from "@/lib/labels";
 import { changePassword, updateProfile } from "@/actions/account";
 import { ActionForm } from "@/components/ui/action-form";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { Field, Input, Textarea } from "@/components/ui/form";
+import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { Avatar, PageHeader } from "@/components/ui/misc";
 import { Badge } from "@/components/ui/badge";
@@ -27,6 +27,9 @@ export default async function ProfilePage() {
             <p className="mt-3 text-lg font-semibold text-slate-900">{user.name}</p>
             <p className="text-sm text-slate-500">{user.email}</p>
             <Badge tone="brand" className="mt-2">{roleLabel[user.role]}</Badge>
+            {(user.gradeLevel || user.school) && (
+              <p className="mt-2 text-sm text-slate-600">{[user.gradeLevel && gradeLabel[user.gradeLevel], user.school].filter(Boolean).join(" · ")}</p>
+            )}
             <p className="mt-4 text-xs text-slate-400">Bergabung sejak {formatDate(user.createdAt)}</p>
           </CardBody>
         </Card>
@@ -41,6 +44,19 @@ export default async function ProfilePage() {
                   </Field>
                   <Field label="Nomor telepon" htmlFor="phone">
                     <Input id="phone" name="phone" defaultValue={user.phone ?? ""} placeholder="08xxxxxxxxxx" />
+                  </Field>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="Jenjang" htmlFor="gradeLevel">
+                    <Select id="gradeLevel" name="gradeLevel" defaultValue={user.gradeLevel ?? ""}>
+                      <option value="">— Tidak diisi —</option>
+                      {Object.entries(gradeLabel).map(([k, v]) => (
+                        <option key={k} value={k}>{v}</option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Asal sekolah" htmlFor="school">
+                    <Input id="school" name="school" defaultValue={user.school ?? ""} maxLength={150} />
                   </Field>
                 </div>
                 <Field label="Email" htmlFor="email" hint="Email hanya dapat diubah oleh administrator.">

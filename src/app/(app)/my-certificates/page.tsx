@@ -29,7 +29,7 @@ export default async function MyCertificatesPage() {
               <div className="flex items-center gap-3 bg-gradient-to-r from-brand-700 to-brand-900 px-5 py-6 text-white">
                 <Award className="size-10 text-accent-300" />
                 <div className="min-w-0">
-                  <p className="text-xs uppercase tracking-wider text-brand-200">Sertifikat Kelulusan</p>
+                  <p className="text-xs uppercase tracking-wider text-brand-200">Sertifikat Penyelesaian</p>
                   <p className="truncate font-semibold">{c.course.title}</p>
                 </div>
               </div>

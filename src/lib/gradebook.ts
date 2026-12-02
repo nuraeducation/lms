@@ -1,11 +1,14 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { calculateProgress } from "@/lib/progress-calc";
+import { gradeLabel, type GradeKey } from "@/lib/labels";
 
 export type GradebookRow = {
   userId: string;
   name: string;
   email: string;
+  gradeLevel: GradeKey | null;
+  school: string | null;
   enrolledAt: Date;
   completedAt: Date | null;
   progress: number;
@@ -31,7 +34,7 @@ export async function buildGradebook(courseId: string) {
 
   const enrollments = await prisma.enrollment.findMany({
     where: { courseId },
-    include: { user: { select: { id: true, name: true, email: true } } },
+    include: { user: { select: { id: true, name: true, email: true, gradeLevel: true, school: true } } },
     orderBy: { user: { name: "asc" } },
   });
   const userIds = enrollments.map((e) => e.userId);
@@ -74,6 +77,8 @@ export async function buildGradebook(courseId: string) {
       userId: uid,
       name: e.user.name,
       email: e.user.email,
+      gradeLevel: e.user.gradeLevel,
+      school: e.user.school,
       enrolledAt: e.enrolledAt,
       completedAt: e.completedAt,
       progress: progress.percent,
@@ -97,6 +102,8 @@ export function gradebookToCsv(data: Awaited<ReturnType<typeof buildGradebook>>)
   const header = [
     "Nama",
     "Email",
+    "Jenjang",
+    "Asal Sekolah",
     "Progres (%)",
     ...data.quizzes.map((q) => `Kuis: ${q.title} (%)`),
     ...data.assignments.map((a) => `Tugas: ${a.title} (/${a.maxPoints})`),
@@ -104,7 +111,11 @@ export function gradebookToCsv(data: Awaited<ReturnType<typeof buildGradebook>>)
   ];
   const lines = [header.map(csvCell).join(",")];
   for (const r of data.rows) {
-    lines.push([r.name, r.email, r.progress, ...r.quizScores, ...r.assignmentScores, r.average].map(csvCell).join(","));
+    lines.push(
+      [r.name, r.email, r.gradeLevel ? gradeLabel[r.gradeLevel] : "", r.school ?? "", r.progress, ...r.quizScores, ...r.assignmentScores, r.average]
+        .map(csvCell)
+        .join(","),
+    );
   }
   return "﻿" + lines.join("\r\n");
 }
