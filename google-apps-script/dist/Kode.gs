@@ -1,0 +1,3440 @@
+/**
+ * Nura LMS v1.0.0 — Google Apps Script
+ * File gabungan dari src/*.js (dibuat oleh tools/build.mjs). Jangan diedit langsung;
+ * ubah file di src/ lalu jalankan ulang build.
+ */
+
+// ===== 00_Config.js =====
+/**
+ * Nura LMS — Google Apps Script
+ * Konfigurasi aplikasi & skema database (setiap tabel = satu tab di Google Spreadsheet).
+ */
+
+var APP = {
+  NAMA_DEFAULT: 'Nura Education',
+  VERSI: '1.0.0',
+  SESI_HARI: 14, // lama sesi login
+  CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
+  CACHE_TABEL_DETIK: 120,
+  MAKS_UNGGAH_MB: 10,
+  PUTARAN_HASH: 200,
+  MAKS_GAGAL_LOGIN: 6,
+  JENDELA_GAGAL_LOGIN_DETIK: 600,
+  TOLERANSI_KUIS_DETIK: 90,
+  MAKS_BARIS_LOG: 5000,
+};
+
+var PERAN = { ADMIN: 'ADMIN', TRAINER: 'TRAINER', SISWA: 'SISWA' };
+
+/**
+ * Skema tabel. `kunci` = kolom identitas; `tipe` = konversi nilai sel:
+ * bool, num, json, list (dipisah koma), date (YYYY-MM-DD), time (HH:MM), ts (ISO timestamp).
+ * Kolom lain disimpan sebagai teks.
+ */
+var SKEMA = {
+  Pengguna: {
+    kunci: 'id',
+    kolom: ['id', 'peran', 'nama', 'username', 'hashSandi', 'garam', 'kelasIds', 'telepon', 'aktif', 'wajibGantiSandi', 'dibuat', 'loginTerakhir'],
+    tipe: { kelasIds: 'list', aktif: 'bool', wajibGantiSandi: 'bool', dibuat: 'ts', loginTerakhir: 'ts' },
+  },
+  Kelas: {
+    kunci: 'id',
+    kolom: ['id', 'nama', 'program', 'jenjang', 'deskripsi', 'trainerIds', 'modeRuang', 'ruangTetapId', 'aktif', 'dibuat'],
+    tipe: { trainerIds: 'list', aktif: 'bool', dibuat: 'ts' },
+  },
+  Ruang: {
+    kunci: 'id',
+    kolom: ['id', 'nama', 'kapasitas', 'lokasi', 'urutan', 'aktif'],
+    tipe: { kapasitas: 'num', urutan: 'num', aktif: 'bool' },
+  },
+  PolaJadwal: {
+    kunci: 'id',
+    kolom: ['id', 'kelasId', 'hari', 'mulai', 'selesai', 'mapel', 'trainerId', 'aktif'],
+    tipe: { hari: 'num', mulai: 'time', selesai: 'time', aktif: 'bool' },
+  },
+  Pertemuan: {
+    kunci: 'id',
+    kolom: ['id', 'slotId', 'kelasId', 'tanggal', 'mulai', 'selesai', 'mapel', 'trainerId', 'ruangId', 'status', 'sumber', 'terkunci', 'catatan', 'jurnal', 'diubahOleh', 'diubah'],
+    tipe: { tanggal: 'date', mulai: 'time', selesai: 'time', terkunci: 'bool', diubah: 'ts' },
+  },
+  Presensi: {
+    kunci: 'id',
+    kolom: ['id', 'pertemuanId', 'siswaId', 'status', 'catatan', 'dicatat'],
+    tipe: { dicatat: 'ts' },
+  },
+  Materi: {
+    kunci: 'id',
+    kolom: ['id', 'kelasId', 'mapel', 'judul', 'deskripsi', 'tipe', 'url', 'fileId', 'namaFile', 'ukuran', 'trainerId', 'terbit', 'dibuat', 'diubah'],
+    tipe: { ukuran: 'num', terbit: 'bool', dibuat: 'ts', diubah: 'ts' },
+  },
+  Evaluasi: {
+    kunci: 'id',
+    kolom: ['id', 'kelasId', 'mapel', 'judul', 'deskripsi', 'tipe', 'mulai', 'tenggat', 'durasiMenit', 'kkm', 'acakSoal', 'tampilkanKunci', 'terbit', 'trainerId', 'dibuat'],
+    tipe: { mulai: 'ts', tenggat: 'ts', durasiMenit: 'num', kkm: 'num', acakSoal: 'bool', tampilkanKunci: 'bool', terbit: 'bool', dibuat: 'ts' },
+  },
+  Soal: {
+    kunci: 'id',
+    kolom: ['id', 'evaluasiId', 'urutan', 'tipe', 'pertanyaan', 'opsi', 'kunci', 'bobot', 'pembahasan'],
+    tipe: { urutan: 'num', opsi: 'json', kunci: 'num', bobot: 'num' },
+  },
+  Jawaban: {
+    kunci: 'id',
+    kolom: ['id', 'evaluasiId', 'siswaId', 'jawaban', 'skorEsai', 'teks', 'url', 'fileId', 'namaFile', 'mulai', 'dikumpulkan', 'terlambat', 'nilaiOtomatis', 'nilaiManual', 'nilaiAkhir', 'status', 'umpanBalik', 'dinilaiOleh', 'dinilai'],
+    tipe: {
+      jawaban: 'json',
+      skorEsai: 'json',
+      mulai: 'ts',
+      dikumpulkan: 'ts',
+      terlambat: 'bool',
+      nilaiOtomatis: 'num',
+      nilaiManual: 'num',
+      nilaiAkhir: 'num',
+      dinilai: 'ts',
+    },
+  },
+  Sesi: {
+    kunci: 'token',
+    kolom: ['token', 'userId', 'dibuat', 'kedaluwarsa'],
+    tipe: { dibuat: 'ts', kedaluwarsa: 'ts' },
+  },
+  Pengaturan: {
+    kunci: 'kunci',
+    kolom: ['kunci', 'nilai', 'keterangan'],
+    tipe: {},
+  },
+  Log: {
+    kunci: 'waktu',
+    kolom: ['waktu', 'userId', 'nama', 'aksi', 'detail'],
+    tipe: { waktu: 'ts' },
+  },
+};
+
+/** Nilai bawaan pengaturan (dapat diubah admin di aplikasi atau langsung di tab Pengaturan). */
+var PENGATURAN_DEFAULT = {
+  namaLembaga: { nilai: 'Nura Education', ket: 'Nama lembaga yang tampil di aplikasi' },
+  mingguKeDepan: { nilai: '4', ket: 'Jumlah minggu jadwal yang dibuat otomatis ke depan (1–12)' },
+  unitRotasi: { nilai: 'MINGGUAN', ket: 'MINGGUAN = ruang berganti tiap minggu; PERTEMUAN = berganti tiap pertemuan' },
+  sinkronOtomatis: { nilai: 'TRUE', ket: 'Perbarui jadwal otomatis setiap kali pola jadwal/ruang diubah' },
+  tandaiSelesaiOtomatis: { nilai: 'TRUE', ket: 'Tandai pertemuan yang sudah lewat sebagai SELESAI setiap hari' },
+  kkmDefault: { nilai: '70', ket: 'Kriteria ketuntasan minimal bawaan untuk evaluasi baru' },
+  otomasiTerakhirMingguan: { nilai: '', ket: 'Diisi otomatis: waktu terakhir otomasi mingguan berjalan' },
+  otomasiTerakhirHarian: { nilai: '', ket: 'Diisi otomatis: waktu terakhir otomasi harian berjalan' },
+};
+
+var EKSTENSI_DIIZINKAN = ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'txt', 'jpg', 'jpeg', 'png', 'gif', 'webp', 'mp3', 'mp4', 'zip'];
+
+// ===== 01_Util.js =====
+/**
+ * Utilitas umum: galat, waktu, ID, hash kata sandi, dan validasi input.
+ */
+
+/** Galat yang pesannya aman ditampilkan ke pengguna. */
+function AppError_(message) {
+  this.name = 'AppError';
+  this.message = message;
+}
+AppError_.prototype = Object.create(Error.prototype);
+AppError_.prototype.constructor = AppError_;
+
+function gagal_(message) {
+  throw new AppError_(message);
+}
+
+function zonaWaktu_() {
+  return Session.getScriptTimeZone() || 'Asia/Jakarta';
+}
+
+function sekarangIso_() {
+  return new Date().toISOString();
+}
+
+function hariIni_() {
+  return Utilities.formatDate(new Date(), zonaWaktu_(), 'yyyy-MM-dd');
+}
+
+function idBaru_(prefix) {
+  return prefix + Utilities.getUuid().replace(/-/g, '').slice(0, 12);
+}
+
+function tokenBaru_() {
+  return (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+}
+
+function bytesKeHex_(bytes) {
+  var out = '';
+  for (var i = 0; i < bytes.length; i++) {
+    var b = bytes[i] < 0 ? bytes[i] + 256 : bytes[i];
+    out += (b < 16 ? '0' : '') + b.toString(16);
+  }
+  return out;
+}
+
+/** Hash kata sandi: SHA-256 berulang dengan garam unik_ per pengguna. */
+function hashSandi_(sandi, garam) {
+  var h = garam + ':' + sandi;
+  for (var i = 0; i < APP.PUTARAN_HASH; i++) {
+    h = bytesKeHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, h + garam, Utilities.Charset.UTF_8));
+  }
+  return h;
+}
+
+/** Bandingkan string dengan waktu konstan. */
+function samaAman_(a, b) {
+  a = String(a);
+  b = String(b);
+  if (a.length !== b.length) return false;
+  var diff = 0;
+  for (var i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+/** Kata sandi acak yang mudah dibaca (tanpa huruf/angka yang mirip). */
+function sandiAcak_(panjang) {
+  var abjad = 'abcdefghjkmnpqrstuvwxyz23456789';
+  var hex = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
+  var out = '';
+  for (var i = 0; out.length < (panjang || 8); i += 2) out += abjad[parseInt(hex.substr(i, 2), 16) % abjad.length];
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Validasi input
+// ---------------------------------------------------------------------------
+
+function vTeks_(v, label, opts) {
+  opts = opts || {};
+  var s = v === undefined || v === null ? '' : String(v).trim();
+  if (!s && opts.wajib) gagal_(label + ' wajib diisi.');
+  var maks = opts.maks || 500;
+  if (s.length > maks) gagal_(label + ' maksimal ' + maks + ' karakter.');
+  return s;
+}
+
+function vAngka_(v, label, opts) {
+  opts = opts || {};
+  if (v === undefined || v === null || v === '') {
+    if (opts.wajib) gagal_(label + ' wajib diisi.');
+    return opts.bawaan !== undefined ? opts.bawaan : null;
+  }
+  var n = Number(v);
+  if (isNaN(n)) gagal_(label + ' harus berupa angka.');
+  if (opts.bulat && Math.floor(n) !== n) gagal_(label + ' harus bilangan bulat.');
+  if (opts.min !== undefined && n < opts.min) gagal_(label + ' minimal ' + opts.min + '.');
+  if (opts.maks !== undefined && n > opts.maks) gagal_(label + ' maksimal ' + opts.maks + '.');
+  return n;
+}
+
+function vPilihan_(v, pilihan, label) {
+  if (pilihan.indexOf(v) < 0) gagal_(label + ' tidak valid.');
+  return v;
+}
+
+function vBool_(v) {
+  return v === true || v === 'true' || v === 'TRUE' || v === 1 || v === '1' || v === 'on';
+}
+
+function vTanggal_(v, label, wajib) {
+  var s = vTeks_(v, label, { wajib: wajib, maks: 10 });
+  if (s && !logicIsDate_(s)) gagal_(label + ' tidak valid (format YYYY-MM-DD).');
+  return s;
+}
+
+function vJam_(v, label, wajib) {
+  var s = vTeks_(v, label, { wajib: wajib, maks: 5 });
+  if (s && !logicIsTime_(s)) gagal_(label + ' tidak valid (format JJ:MM).');
+  return s;
+}
+
+/** Nilai datetime dari input "YYYY-MM-DDTHH:MM" (zona waktu skrip) atau ISO. */
+function vWaktu_(v, label) {
+  var s = vTeks_(v, label, { maks: 40 });
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(s)) return waktuLokalKeIso_(s);
+  var d = new Date(s);
+  if (isNaN(d.getTime())) gagal_(label + ' tidak valid.');
+  return d.toISOString();
+}
+
+/** "2026-12-10T23:59" (zona waktu skrip) -> ISO UTC. */
+function waktuLokalKeIso_(lokal) {
+  var tebakan = new Date(lokal + ':00Z');
+  var tampil = Utilities.formatDate(tebakan, zonaWaktu_(), "yyyy-MM-dd'T'HH:mm");
+  var selisih = new Date(tampil + ':00Z').getTime() - tebakan.getTime();
+  return new Date(tebakan.getTime() - selisih).toISOString();
+}
+
+/** ISO UTC -> "YYYY-MM-DDTHH:MM" pada zona waktu skrip (untuk input datetime-local). */
+function isoKeWaktuLokal_(iso) {
+  if (!iso) return '';
+  return Utilities.formatDate(new Date(iso), zonaWaktu_(), "yyyy-MM-dd'T'HH:mm");
+}
+
+function normalisasiUsername_(v) {
+  var s = vTeks_(v, 'Username', { wajib: true, maks: 60 }).toLowerCase();
+  if (!/^[a-z0-9._@-]{3,60}$/.test(s)) gagal_('Username hanya boleh huruf kecil, angka, titik, garis bawah, @, atau tanda hubung (3–60 karakter).');
+  return s;
+}
+
+function validasiSandi_(sandi) {
+  var s = String(sandi || '');
+  if (s.length < 6) gagal_('Kata sandi minimal 6 karakter.');
+  if (s.length > 100) gagal_('Kata sandi terlalu panjang.');
+  return s;
+}
+
+function indeksBy_(rows, key) {
+  var out = {};
+  rows.forEach(function (r) { out[r[key || 'id']] = r; });
+  return out;
+}
+
+function unik_(arr) {
+  var seen = {};
+  return arr.filter(function (x) {
+    if (!x || seen[x]) return false;
+    seen[x] = true;
+    return true;
+  });
+}
+
+// ===== 02_Logic.js =====
+/**
+ * Logika inti yang murni (tanpa layanan Google), sehingga dapat diuji di luar Apps Script.
+ * - Utilitas tanggal & jam (format "YYYY-MM-DD" dan "HH:MM")
+ * - Pembuatan pertemuan dari pola jadwal mingguan
+ * - Rotasi ruang tanpa bentrok
+ * - Deteksi konflik jadwal
+ * - Penilaian kuis & statistik evaluasi
+ */
+
+// ---------------------------------------------------------------------------
+// Tanggal & jam
+// ---------------------------------------------------------------------------
+
+var HARI = ['', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+var DAY_MS = 24 * 60 * 60 * 1000;
+
+function logicIsDate_(s) {
+  return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(logicDateMs_(s));
+}
+
+function logicIsTime_(s) {
+  return typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+}
+
+function logicDateMs_(s) {
+  var p = s.split('-');
+  return Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+}
+
+function logicMsToDate_(ms) {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/** 1 = Senin ... 7 = Minggu */
+function logicWeekday_(dateStr) {
+  var d = new Date(logicDateMs_(dateStr)).getUTCDay();
+  return d === 0 ? 7 : d;
+}
+
+function logicAddDays_(dateStr, n) {
+  return logicMsToDate_(logicDateMs_(dateStr) + n * DAY_MS);
+}
+
+function logicMondayOf_(dateStr) {
+  return logicAddDays_(dateStr, 1 - logicWeekday_(dateStr));
+}
+
+/** Nomor minggu yang stabil (dihitung dari Senin, 1 Januari 2024) untuk keperluan rotasi. */
+function logicWeekIndex_(dateStr) {
+  return Math.floor((logicDateMs_(logicMondayOf_(dateStr)) - logicDateMs_('2024-01-01')) / (7 * DAY_MS));
+}
+
+function logicTimeToMin_(t) {
+  var p = String(t).split(':');
+  return Number(p[0]) * 60 + Number(p[1]);
+}
+
+function logicOverlaps_(a, b) {
+  return (
+    a.tanggal === b.tanggal &&
+    logicTimeToMin_(a.mulai) < logicTimeToMin_(b.selesai) &&
+    logicTimeToMin_(b.mulai) < logicTimeToMin_(a.selesai)
+  );
+}
+
+function logicDateRange_(startDate, endDate) {
+  var out = [];
+  for (var d = startDate; d <= endDate; d = logicAddDays_(d, 1)) out.push(d);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Pembuatan jadwal & rotasi ruang
+// ---------------------------------------------------------------------------
+
+/**
+ * Menyusun rencana perubahan tabel Pertemuan untuk rentang tanggal.
+ *
+ * @param {Object} p
+ * @param {Array} p.slots     Pola mingguan: {id, kelasId, hari, mulai, selesai, mapel, trainerId, aktif}
+ * @param {Array} p.classes   Kelas: {id, nama, aktif, modeRuang: 'ROTASI'|'TETAP', ruangTetapId, jumlahSiswa}
+ * @param {Array} p.rooms     Ruang: {id, nama, kapasitas, aktif, urutan}
+ * @param {Array} p.existing  Pertemuan yang sudah ada
+ * @param {string} p.startDate, p.endDate  Rentang (YYYY-MM-DD), inklusif
+ * @param {string} p.rotationUnit 'MINGGUAN' (ganti ruang tiap minggu) | 'PERTEMUAN' (tiap pertemuan)
+ * @param {boolean} p.reassign Rotasi ulang ruang untuk pertemuan otomatis yang belum dikunci
+ * @returns {{create: Array, update: Array, remove: Array, unassigned: Array}}
+ */
+function logicPlanSchedule_(p) {
+  var classes = (p.classes || []).filter(function (c) { return c.aktif !== false; });
+  var classById = {};
+  classes.forEach(function (c) { classById[c.id] = c; });
+  var sortedClasses = classes.slice().sort(function (a, b) {
+    return String(a.nama).localeCompare(String(b.nama)) || String(a.id).localeCompare(String(b.id));
+  });
+  var classIndex = {};
+  sortedClasses.forEach(function (c, i) { classIndex[c.id] = i; });
+
+  var slots = (p.slots || []).filter(function (s) {
+    return s.aktif !== false && classById[s.kelasId] && logicIsTime_(s.mulai) && logicIsTime_(s.selesai);
+  });
+  var slotById = {};
+  slots.forEach(function (s) { slotById[s.id] = s; });
+
+  // Urutan slot dalam seminggu per kelas (untuk rotasi per pertemuan).
+  var slotOrdinal = {};
+  var slotsPerClass = {};
+  sortedClasses.forEach(function (c) {
+    var own = slots
+      .filter(function (s) { return s.kelasId === c.id; })
+      .sort(function (a, b) { return a.hari - b.hari || logicTimeToMin_(a.mulai) - logicTimeToMin_(b.mulai); });
+    slotsPerClass[c.id] = own.length;
+    own.forEach(function (s, i) { slotOrdinal[s.id] = i; });
+  });
+
+  var inRange = function (m) { return m.tanggal >= p.startDate && m.tanggal <= p.endDate; };
+  var existing = (p.existing || []).slice();
+  var create = [];
+  var update = [];
+  var remove = [];
+
+  // 1) Sinkronkan pertemuan otomatis yang sudah ada dengan pola terbarunya.
+  existing.forEach(function (m) {
+    if (!inRange(m) || m.terkunci || m.sumber !== 'OTOMATIS' || !m.slotId) return;
+    var s = slotById[m.slotId];
+    if (!s || s.hari !== logicWeekday_(m.tanggal)) {
+      remove.push(m);
+      return;
+    }
+    if (m.mulai !== s.mulai || m.selesai !== s.selesai || m.mapel !== s.mapel || m.trainerId !== s.trainerId) {
+      update.push({ id: m.id, mulai: s.mulai, selesai: s.selesai, mapel: s.mapel, trainerId: s.trainerId });
+    }
+  });
+  var removed = {};
+  remove.forEach(function (m) { removed[m.id] = true; });
+  existing = existing.filter(function (m) { return !removed[m.id]; });
+  var updatedFields = {};
+  update.forEach(function (u) { updatedFields[u.id] = u; });
+  existing = existing.map(function (m) {
+    return updatedFields[m.id] ? Object.assign({}, m, updatedFields[m.id]) : m;
+  });
+
+  // 2) Buat pertemuan baru dari pola mingguan.
+  var have = {};
+  existing.forEach(function (m) { if (m.slotId) have[m.slotId + '|' + m.tanggal] = true; });
+  logicDateRange_(p.startDate, p.endDate).forEach(function (date) {
+    var wd = logicWeekday_(date);
+    slots.forEach(function (s) {
+      if (s.hari !== wd || have[s.id + '|' + date]) return;
+      create.push({
+        slotId: s.id,
+        kelasId: s.kelasId,
+        tanggal: date,
+        mulai: s.mulai,
+        selesai: s.selesai,
+        mapel: s.mapel || '',
+        trainerId: s.trainerId || '',
+        ruangId: '',
+        status: 'TERJADWAL',
+        sumber: 'OTOMATIS',
+        terkunci: false,
+        catatan: '',
+      });
+    });
+  });
+
+  // 3) Tentukan pertemuan yang perlu diberi ruang.
+  var needsRoom = create.slice();
+  var occupying = [];
+  existing.forEach(function (m) {
+    if (m.status === 'BATAL') return;
+    var reassignable = p.reassign && inRange(m) && !m.terkunci && m.sumber === 'OTOMATIS' && m.status !== 'SELESAI';
+    var lostRoom = inRange(m) && !m.terkunci && !m.ruangId && m.status !== 'SELESAI';
+    if (reassignable || lostRoom) needsRoom.push(m);
+    else occupying.push(m);
+  });
+
+  var rooms = (p.rooms || [])
+    .filter(function (r) { return r.aktif !== false; })
+    .sort(function (a, b) { return (Number(a.urutan) || 0) - (Number(b.urutan) || 0) || String(a.nama).localeCompare(String(b.nama)); });
+
+  var assignments = logicAssignRooms_({
+    meetings: needsRoom,
+    occupying: occupying,
+    rooms: rooms,
+    classById: classById,
+    classIndex: classIndex,
+    slotOrdinal: slotOrdinal,
+    slotsPerClass: slotsPerClass,
+    rotationUnit: p.rotationUnit || 'MINGGUAN',
+  });
+
+  var unassigned = [];
+  needsRoom.forEach(function (m) {
+    var roomId = assignments.get(m);
+    var status = roomId ? (m.status === 'KONFLIK' ? 'TERJADWAL' : m.status) : 'KONFLIK';
+    if (!roomId) unassigned.push(m);
+    if (m.id) {
+      if (m.ruangId !== (roomId || '') || m.status !== status) {
+        var u = updatedFields[m.id];
+        if (u) {
+          u.ruangId = roomId || '';
+          u.status = status;
+        } else {
+          update.push({ id: m.id, ruangId: roomId || '', status: status });
+        }
+      }
+    } else {
+      m.ruangId = roomId || '';
+      m.status = status;
+    }
+  });
+
+  return { create: create, update: update, remove: remove, unassigned: unassigned };
+}
+
+/**
+ * Memilih ruang untuk setiap pertemuan secara bergiliran.
+ * Ruang ke-(minggu + urutanKelas) mod jumlahRuang dicoba lebih dulu, lalu ruang berikutnya
+ * sampai ditemukan ruang yang kosong pada jam tersebut dan cukup kapasitasnya.
+ * @returns {Map} pertemuan -> ruangId ('' bila tidak ada ruang tersedia)
+ */
+function logicAssignRooms_(p) {
+  var result = new Map();
+  var busy = {}; // ruangId|tanggal -> [pertemuan]
+  var markBusy = function (roomId, m) {
+    var key = roomId + '|' + m.tanggal;
+    (busy[key] = busy[key] || []).push(m);
+  };
+  var isFree = function (roomId, m) {
+    return !(busy[roomId + '|' + m.tanggal] || []).some(function (o) { return logicOverlaps_(o, m); });
+  };
+  p.occupying.forEach(function (m) { if (m.ruangId) markBusy(m.ruangId, m); });
+
+  var ordered = p.meetings.slice().sort(function (a, b) {
+    return (
+      a.tanggal.localeCompare(b.tanggal) ||
+      logicTimeToMin_(a.mulai) - logicTimeToMin_(b.mulai) ||
+      (p.classIndex[a.kelasId] || 0) - (p.classIndex[b.kelasId] || 0)
+    );
+  });
+
+  ordered.forEach(function (m) {
+    var cls = p.classById[m.kelasId] || {};
+    var size = Number(cls.jumlahSiswa) || 0;
+    var eligible = p.rooms.filter(function (r) { return !Number(r.kapasitas) || Number(r.kapasitas) >= size; });
+    if (eligible.length === 0) eligible = p.rooms.slice();
+    var n = eligible.length;
+    var chosen = '';
+    if (n > 0) {
+      var offset;
+      if (p.rotationUnit === 'PERTEMUAN' && m.slotId && p.slotOrdinal[m.slotId] !== undefined) {
+        offset = logicWeekIndex_(m.tanggal) * (p.slotsPerClass[m.kelasId] || 1) + p.slotOrdinal[m.slotId];
+      } else {
+        offset = logicWeekIndex_(m.tanggal);
+      }
+      offset = (((offset + (p.classIndex[m.kelasId] || 0)) % n) + n) % n;
+      var order = eligible.slice(offset).concat(eligible.slice(0, offset));
+      if (cls.modeRuang === 'TETAP' && cls.ruangTetapId) {
+        var fixed = p.rooms.filter(function (r) { return r.id === cls.ruangTetapId; });
+        order = fixed.concat(order.filter(function (r) { return r.id !== cls.ruangTetapId; }));
+      }
+      for (var i = 0; i < order.length; i++) {
+        if (isFree(order[i].id, m)) {
+          chosen = order[i].id;
+          break;
+        }
+      }
+    }
+    if (chosen) markBusy(chosen, m);
+    result.set(m, chosen);
+  });
+  return result;
+}
+
+/**
+ * Mendeteksi bentrok: ruang dipakai bersamaan, trainer mengajar bersamaan, kelas bentrok,
+ * atau pertemuan tanpa ruang.
+ */
+function logicDetectConflicts_(meetings) {
+  var list = meetings.filter(function (m) { return m.status !== 'BATAL'; });
+  var conflicts = [];
+  var byDate = {};
+  list.forEach(function (m) { (byDate[m.tanggal] = byDate[m.tanggal] || []).push(m); });
+  Object.keys(byDate).forEach(function (date) {
+    var ms = byDate[date];
+    for (var i = 0; i < ms.length; i++) {
+      for (var j = i + 1; j < ms.length; j++) {
+        var a = ms[i];
+        var b = ms[j];
+        if (!logicOverlaps_(a, b)) continue;
+        if (a.ruangId && a.ruangId === b.ruangId) conflicts.push({ jenis: 'RUANG', ids: [a.id, b.id], tanggal: date });
+        if (a.trainerId && a.trainerId === b.trainerId) conflicts.push({ jenis: 'TRAINER', ids: [a.id, b.id], tanggal: date });
+        if (a.kelasId && a.kelasId === b.kelasId) conflicts.push({ jenis: 'KELAS', ids: [a.id, b.id], tanggal: date });
+      }
+    }
+  });
+  list.forEach(function (m) {
+    if (!m.ruangId) conflicts.push({ jenis: 'TANPA_RUANG', ids: [m.id], tanggal: m.tanggal });
+  });
+  return conflicts;
+}
+
+// ---------------------------------------------------------------------------
+// Penilaian evaluasi
+// ---------------------------------------------------------------------------
+
+/**
+ * Menilai jawaban kuis. Soal PG dinilai otomatis; soal ESAI memakai skor dari trainer.
+ * Nilai akhir berskala 0–100 berdasarkan bobot soal.
+ */
+function logicGradeQuiz_(questions, answers, essayScores) {
+  answers = answers || {};
+  essayScores = essayScores || {};
+  var total = 0;
+  var pgPoints = 0;
+  var essayPoints = 0;
+  var essayPending = 0;
+  var details = [];
+  questions.forEach(function (q) {
+    var bobot = Math.max(0, Number(q.bobot) || 0);
+    total += bobot;
+    if (q.tipe === 'ESAI') {
+      var s = essayScores[q.id];
+      var graded = s !== undefined && s !== null && s !== '';
+      var pts = graded ? Math.min(bobot, Math.max(0, Number(s) || 0)) : 0;
+      if (!graded) essayPending++;
+      essayPoints += pts;
+      details.push({ id: q.id, tipe: 'ESAI', poin: pts, dinilai: graded });
+    } else {
+      var a = answers[q.id];
+      var correct = a !== undefined && a !== null && a !== '' && Number(a) === Number(q.kunci);
+      if (correct) pgPoints += bobot;
+      details.push({ id: q.id, tipe: 'PG', poin: correct ? bobot : 0, benar: correct });
+    }
+  });
+  var score = total > 0 ? Math.round(((pgPoints + essayPoints) / total) * 10000) / 100 : 0;
+  return {
+    poinPG: pgPoints,
+    poinEsai: essayPoints,
+    total: total,
+    nilai: score,
+    perluDinilai: essayPending > 0,
+    rincian: details,
+  };
+}
+
+/** Statistik nilai untuk satu evaluasi. */
+function logicStats_(scores, kkm) {
+  var vals = scores.filter(function (v) { return typeof v === 'number' && !isNaN(v); });
+  if (vals.length === 0) return { jumlah: 0, rataRata: null, tertinggi: null, terendah: null, tuntas: 0, persenTuntas: 0 };
+  var sum = vals.reduce(function (a, b) { return a + b; }, 0);
+  var tuntas = vals.filter(function (v) { return v >= kkm; }).length;
+  return {
+    jumlah: vals.length,
+    rataRata: Math.round((sum / vals.length) * 100) / 100,
+    tertinggi: Math.max.apply(null, vals),
+    terendah: Math.min.apply(null, vals),
+    tuntas: tuntas,
+    persenTuntas: Math.round((tuntas / vals.length) * 100),
+  };
+}
+
+/** Analisis butir soal PG: persentase siswa yang menjawab benar & sebaran pilihan. */
+function logicItemAnalysis_(questions, submissions) {
+  return questions
+    .filter(function (q) { return q.tipe !== 'ESAI'; })
+    .map(function (q) {
+      var answered = 0;
+      var correct = 0;
+      var dist = (q.opsi || []).map(function () { return 0; });
+      submissions.forEach(function (s) {
+        var a = (s.jawaban || {})[q.id];
+        if (a === undefined || a === null || a === '') return;
+        answered++;
+        if (Number(a) === Number(q.kunci)) correct++;
+        if (dist[Number(a)] !== undefined) dist[Number(a)]++;
+      });
+      return {
+        id: q.id,
+        pertanyaan: q.pertanyaan,
+        dijawab: answered,
+        benar: correct,
+        persenBenar: submissions.length ? Math.round((correct / submissions.length) * 100) : 0,
+        sebaran: dist,
+      };
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Impor siswa massal
+// ---------------------------------------------------------------------------
+
+/**
+ * Format setiap baris: nama; username; kelas (pisahkan beberapa kelas dengan |); sandi (opsional)
+ * Pemisah boleh titik koma, koma, atau tab.
+ */
+function logicParseImport_(text, classes) {
+  var byName = {};
+  classes.forEach(function (c) { byName[String(c.nama).trim().toLowerCase()] = c.id; });
+  var rows = [];
+  var errors = [];
+  String(text || '')
+    .split(/\r?\n/)
+    .forEach(function (line, i) {
+      if (!line.trim()) return;
+      var sep = line.indexOf('\t') >= 0 ? '\t' : line.indexOf(';') >= 0 ? ';' : ',';
+      var parts = line.split(sep).map(function (x) { return x.trim(); });
+      var nama = parts[0];
+      var username = (parts[1] || '').toLowerCase();
+      if (i === 0 && /^nama$/i.test(nama)) return; // baris judul
+      if (!nama || !username) {
+        errors.push('Baris ' + (i + 1) + ': nama dan username wajib diisi.');
+        return;
+      }
+      var kelasIds = [];
+      var unknown = [];
+      (parts[2] || '').split('|').map(function (x) { return x.trim(); }).filter(Boolean).forEach(function (k) {
+        var id = byName[k.toLowerCase()];
+        if (id) kelasIds.push(id);
+        else unknown.push(k);
+      });
+      if (unknown.length) {
+        errors.push('Baris ' + (i + 1) + ': kelas tidak ditemukan: ' + unknown.join(', '));
+        return;
+      }
+      rows.push({ baris: i + 1, nama: nama, username: username, kelasIds: kelasIds, sandi: parts[3] || '' });
+    });
+  return { rows: rows, errors: errors };
+}
+
+// ---------------------------------------------------------------------------
+// Acak deterministik (urutan soal tetap sama untuk satu siswa saat halaman dimuat ulang)
+// ---------------------------------------------------------------------------
+
+function logicShuffle_(items, seed) {
+  var h = 2166136261;
+  for (var i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  var rand = function () {
+    h += 0x6d2b79f5;
+    var t = h;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  var arr = items.slice();
+  for (var j = arr.length - 1; j > 0; j--) {
+    var k = Math.floor(rand() * (j + 1));
+    var tmp = arr[j];
+    arr[j] = arr[k];
+    arr[k] = tmp;
+  }
+  return arr;
+}
+
+// ===== 03_Db.js =====
+/**
+ * Lapisan akses data di atas Google Sheets.
+ * - Baris 1 setiap tab berisi nama kolom; urutan kolom boleh diubah atau ditambah kolom lain secara manual.
+ * - Pembacaan di-cache per eksekusi dan (untuk permintaan baca) di CacheService selama 2 menit.
+ * - Penulisan selalu membaca ulang dari sheet dan memverifikasi baris sebelum mengubahnya.
+ */
+
+var DB = { ss: null, cache: {}, modeTulis: false };
+
+function dbReset_() {
+  DB.ss = null;
+  DB.cache = {};
+  DB.modeTulis = false;
+}
+
+function dbSpreadsheet_() {
+  if (!DB.ss) {
+    var id = PropertiesService.getScriptProperties().getProperty('DB_ID');
+    DB.ss = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+    if (!DB.ss) gagal_('Database belum disiapkan. Jalankan fungsi setup() dari editor Apps Script.');
+  }
+  return DB.ss;
+}
+
+function dbSheet_(tabel) {
+  var sh = dbSpreadsheet_().getSheetByName(tabel);
+  if (!sh) gagal_('Tab "' + tabel + '" tidak ditemukan. Jalankan setup() untuk memperbaiki database.');
+  return sh;
+}
+
+// ---------------------------------------------------------------------------
+// Konversi nilai sel
+// ---------------------------------------------------------------------------
+
+function dbTipe_(tabel, kolom) {
+  return SKEMA[tabel].tipe[kolom] || 'text';
+}
+
+/** Teks yang bisa diubah otomatis oleh Sheets (angka, tanggal, jam, rumus) diberi awalan apostrof. */
+function dbLindungiTeks_(s) {
+  s = String(s);
+  if (s === '') return '';
+  if (/^[\d=+\-@'.]/.test(s) || /^(true|false)$/i.test(s)) return "'" + s;
+  return s;
+}
+
+function dbSerialisasi_(tabel, kolom, v) {
+  var t = dbTipe_(tabel, kolom);
+  if (v === undefined || v === null) return '';
+  switch (t) {
+    case 'bool':
+      return v === true;
+    case 'num':
+      return v === '' || isNaN(Number(v)) ? '' : Number(v);
+    case 'json':
+      return JSON.stringify(v);
+    case 'list':
+      return dbLindungiTeks_((Array.isArray(v) ? v : String(v).split(',')).filter(Boolean).join(','));
+    default:
+      return dbLindungiTeks_(v);
+  }
+}
+
+function dbDeserialisasi_(tabel, kolom, raw) {
+  var t = dbTipe_(tabel, kolom);
+  var tz = zonaWaktu_();
+  if (raw instanceof Date) {
+    if (t === 'time') return Utilities.formatDate(raw, tz, 'HH:mm');
+    if (t === 'date') return Utilities.formatDate(raw, tz, 'yyyy-MM-dd');
+    return raw.toISOString();
+  }
+  switch (t) {
+    case 'bool':
+      return raw === true || String(raw).toUpperCase() === 'TRUE' || raw === 1 || raw === '1';
+    case 'num':
+      return raw === '' || raw === null || isNaN(Number(raw)) ? null : Number(raw);
+    case 'json':
+      if (raw === '' || raw === null) return null;
+      try {
+        return JSON.parse(raw);
+      } catch (e) {
+        return null;
+      }
+    case 'list':
+      return String(raw || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean);
+    case 'time': {
+      var m = /^(\d{1,2}):(\d{2})/.exec(String(raw));
+      return m ? (m[1].length === 1 ? '0' : '') + m[1] + ':' + m[2] : String(raw || '');
+    }
+    default:
+      return raw === null || raw === undefined ? '' : String(raw);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Baca
+// ---------------------------------------------------------------------------
+
+function dbCacheKey_(tabel) {
+  var cache = CacheService.getScriptCache();
+  var versi = cache.get('v:' + tabel) || '0';
+  return 'tbl:' + tabel + ':' + versi;
+}
+
+function dbBumpVersi_(tabel) {
+  try {
+    CacheService.getScriptCache().put('v:' + tabel, String(Date.now()) + Math.random().toString(36).slice(2, 6), 21600);
+  } catch (e) {
+    // abaikan
+  }
+}
+
+function dbBacaSheet_(tabel) {
+  var sh = dbSheet_(tabel);
+  var values = sh.getDataRange().getValues();
+  var header = (values[0] || []).map(function (h) { return String(h).trim(); });
+  var skema = SKEMA[tabel];
+  var idx = {};
+  skema.kolom.forEach(function (c) { idx[c] = header.indexOf(c); });
+  if (idx[skema.kunci] < 0) gagal_('Kolom "' + skema.kunci + '" tidak ditemukan di tab ' + tabel + '.');
+  var rows = [];
+  for (var r = 1; r < values.length; r++) {
+    var kunci = values[r][idx[skema.kunci]];
+    if (kunci === '' || kunci === null) continue;
+    var obj = { _row: r + 1 };
+    skema.kolom.forEach(function (c) {
+      obj[c] = dbDeserialisasi_(tabel, c, idx[c] >= 0 ? values[r][idx[c]] : '');
+    });
+    rows.push(obj);
+  }
+  return { header: header, rows: rows };
+}
+
+function dbMuat_(tabel) {
+  if (DB.cache[tabel]) return DB.cache[tabel];
+  var data = null;
+  var key = null;
+  if (!DB.modeTulis) {
+    try {
+      key = dbCacheKey_(tabel);
+      var hit = CacheService.getScriptCache().get(key);
+      if (hit) data = JSON.parse(hit);
+    } catch (e) {
+      data = null;
+    }
+  }
+  if (!data) {
+    data = dbBacaSheet_(tabel);
+    if (!DB.modeTulis && key) {
+      try {
+        var json = JSON.stringify(data);
+        if (json.length < 95000) CacheService.getScriptCache().put(key, json, APP.CACHE_TABEL_DETIK);
+      } catch (e) {
+        // tabel terlalu besar untuk cache — tidak masalah
+      }
+    }
+  }
+  DB.cache[tabel] = data;
+  return data;
+}
+
+function dbSalin_(o) {
+  var c = {};
+  for (var k in o) c[k] = Array.isArray(o[k]) ? o[k].slice() : o[k];
+  return c;
+}
+
+/** Semua baris (salinan) dalam tabel. */
+function dbSemua_(tabel) {
+  return dbMuat_(tabel).rows.map(dbSalin_);
+}
+
+function dbCari_(tabel, kunci) {
+  var k = SKEMA[tabel].kunci;
+  var rows = dbMuat_(tabel).rows;
+  for (var i = 0; i < rows.length; i++) if (rows[i][k] === kunci) return dbSalin_(rows[i]);
+  return null;
+}
+
+function dbFilter_(tabel, fn) {
+  return dbSemua_(tabel).filter(fn);
+}
+
+// ---------------------------------------------------------------------------
+// Tulis (panggil hanya di dalam permintaan mode tulis / dengan kunci)
+// ---------------------------------------------------------------------------
+
+function dbPastikanModeTulis_() {
+  if (!DB.modeTulis) {
+    DB.modeTulis = true;
+    DB.cache = {};
+  }
+}
+
+/** Setelah menulis: naikkan versi cache lintas-eksekusi; cache eksekusi dibuang bila perlu. */
+function dbSelesaiTulis_(tabel, buangCache) {
+  if (buangCache) delete DB.cache[tabel];
+  dbBumpVersi_(tabel);
+}
+
+function dbBarisDariObjek_(tabel, header, obj, lama) {
+  var cols = SKEMA[tabel].kolom;
+  return header.map(function (h, i) {
+    if (cols.indexOf(h) >= 0) return dbSerialisasi_(tabel, h, obj[h]);
+    return lama ? lama[i] : '';
+  });
+}
+
+function dbTambahBanyak_(tabel, objs) {
+  if (!objs.length) return [];
+  dbPastikanModeTulis_();
+  var data = dbMuat_(tabel);
+  var sh = dbSheet_(tabel);
+  var rows = objs.map(function (o) { return dbBarisDariObjek_(tabel, data.header, o, null); });
+  var awal = Math.max(sh.getLastRow(), 1) + 1;
+  sh.getRange(awal, 1, rows.length, data.header.length).setValues(rows);
+  objs.forEach(function (o, i) {
+    var c = dbSalin_(o);
+    c._row = awal + i;
+    data.rows.push(c);
+  });
+  dbSelesaiTulis_(tabel, false);
+  return objs;
+}
+
+function dbTambah_(tabel, obj) {
+  dbTambahBanyak_(tabel, [obj]);
+  return obj;
+}
+
+/** Ubah beberapa baris: perubahan = [{kunci..., field: nilai}] */
+function dbUbahBanyak_(tabel, perubahan) {
+  if (!perubahan.length) return 0;
+  dbPastikanModeTulis_();
+  var k = SKEMA[tabel].kunci;
+  var data = dbMuat_(tabel);
+  var byKey = {};
+  data.rows.forEach(function (r) { byKey[r[k]] = r; });
+  var sh = dbSheet_(tabel);
+  var kolomKunci = data.header.indexOf(k) + 1;
+  var n = 0;
+  perubahan.forEach(function (p) {
+    var lama = byKey[p[k]];
+    if (!lama) return;
+    var range = sh.getRange(lama._row, 1, 1, data.header.length);
+    var mentah = range.getValues()[0];
+    if (String(mentah[kolomKunci - 1]) !== String(p[k])) {
+      gagal_('Data berubah saat sedang disimpan. Muat ulang halaman lalu coba lagi.');
+    }
+    var baru = Object.assign({}, lama, p);
+    range.setValues([dbBarisDariObjek_(tabel, data.header, baru, mentah)]);
+    Object.assign(lama, p);
+    n++;
+  });
+  dbSelesaiTulis_(tabel, false);
+  return n;
+}
+
+function dbUbah_(tabel, kunci, patch) {
+  var p = Object.assign({}, patch);
+  p[SKEMA[tabel].kunci] = kunci;
+  return dbUbahBanyak_(tabel, [p]);
+}
+
+/** Hapus baris berdasarkan daftar kunci. Penghapusan banyak baris dilakukan dengan menulis ulang tabel. */
+function dbHapusBanyak_(tabel, kunciList) {
+  if (!kunciList.length) return 0;
+  dbPastikanModeTulis_();
+  var k = SKEMA[tabel].kunci;
+  var target = {};
+  kunciList.forEach(function (x) { target[x] = true; });
+  var sh = dbSheet_(tabel);
+  var values = sh.getDataRange().getValues();
+  var kolomKunci = values[0].map(String).indexOf(k);
+  var hapusBaris = [];
+  for (var r = 1; r < values.length; r++) if (target[values[r][kolomKunci]]) hapusBaris.push(r + 1);
+  if (!hapusBaris.length) return 0;
+  if (hapusBaris.length <= 15) {
+    hapusBaris.sort(function (a, b) { return b - a; }).forEach(function (row) { sh.deleteRow(row); });
+  } else {
+    var sisa = values.slice(1).filter(function (row) { return !target[row[kolomKunci]]; });
+    var lebar = values[0].length;
+    sh.getRange(2, 1, values.length - 1, lebar).clearContent();
+    if (sisa.length) {
+      // Tulis ulang nilai mentah; teks yang rawan dikonversi Sheets diberi apostrof lagi.
+      sh.getRange(2, 1, sisa.length, lebar).setValues(
+        sisa.map(function (row) {
+          return row.map(function (v) { return typeof v === 'string' ? dbLindungiTeks_(v) : v; });
+        }),
+      );
+    }
+  }
+  dbSelesaiTulis_(tabel, true);
+  return hapusBaris.length;
+}
+
+function dbHapus_(tabel, kunci) {
+  return dbHapusBanyak_(tabel, [kunci]);
+}
+
+// ---------------------------------------------------------------------------
+// Pengaturan & log
+// ---------------------------------------------------------------------------
+
+function pengaturanSemua_() {
+  var out = {};
+  Object.keys(PENGATURAN_DEFAULT).forEach(function (k) { out[k] = PENGATURAN_DEFAULT[k].nilai; });
+  dbSemua_('Pengaturan').forEach(function (r) { out[r.kunci] = r.nilai; });
+  return {
+    namaLembaga: out.namaLembaga || APP.NAMA_DEFAULT,
+    mingguKeDepan: Math.min(12, Math.max(1, Number(out.mingguKeDepan) || 4)),
+    unitRotasi: out.unitRotasi === 'PERTEMUAN' ? 'PERTEMUAN' : 'MINGGUAN',
+    sinkronOtomatis: String(out.sinkronOtomatis).toUpperCase() !== 'FALSE',
+    tandaiSelesaiOtomatis: String(out.tandaiSelesaiOtomatis).toUpperCase() !== 'FALSE',
+    kkmDefault: Math.min(100, Math.max(0, Number(out.kkmDefault) || 70)),
+    otomasiTerakhirMingguan: out.otomasiTerakhirMingguan || '',
+    otomasiTerakhirHarian: out.otomasiTerakhirHarian || '',
+  };
+}
+
+function pengaturanSimpan_(perubahan) {
+  var ada = indeksBy_(dbSemua_('Pengaturan'), 'kunci');
+  var baru = [];
+  var ubah = [];
+  Object.keys(perubahan).forEach(function (k) {
+    var nilai = String(perubahan[k]);
+    if (ada[k]) ubah.push({ kunci: k, nilai: nilai });
+    else baru.push({ kunci: k, nilai: nilai, keterangan: PENGATURAN_DEFAULT[k] ? PENGATURAN_DEFAULT[k].ket : '' });
+  });
+  dbUbahBanyak_('Pengaturan', ubah);
+  dbTambahBanyak_('Pengaturan', baru);
+}
+
+function catatLog_(user, aksi, detail) {
+  try {
+    dbTambah_('Log', {
+      waktu: sekarangIso_(),
+      userId: user ? user.id : 'SISTEM',
+      nama: user ? user.nama : 'Otomasi',
+      aksi: aksi,
+      detail: typeof detail === 'string' ? detail : JSON.stringify(detail || ''),
+    });
+  } catch (e) {
+    console.error('Gagal menulis log: ' + e);
+  }
+}
+
+// ===== 04_Auth.js =====
+/**
+ * Autentikasi: akun disimpan di tab Pengguna (bukan akun Google), sehingga siswa cukup memakai
+ * username & kata sandi dari admin. Sesi berupa token acak yang disimpan di tab Sesi.
+ */
+
+function penggunaPublik_(u) {
+  return {
+    id: u.id,
+    peran: u.peran,
+    nama: u.nama,
+    username: u.username,
+    kelasIds: u.kelasIds || [],
+    telepon: u.telepon || '',
+    aktif: u.aktif,
+    wajibGantiSandi: !!u.wajibGantiSandi,
+    dibuat: u.dibuat || '',
+    loginTerakhir: u.loginTerakhir || '',
+  };
+}
+
+function cariPenggunaByUsername_(username) {
+  var rows = dbSemua_('Pengguna');
+  for (var i = 0; i < rows.length; i++) if (String(rows[i].username).toLowerCase() === username) return rows[i];
+  return null;
+}
+
+function authLogin_(payload) {
+  var username = String(payload.username || '').trim().toLowerCase();
+  var sandi = String(payload.sandi || '');
+  if (!username || !sandi) gagal_('Username dan kata sandi wajib diisi.');
+
+  var cache = CacheService.getScriptCache();
+  var kunciGagal = 'gagal:' + username;
+  var jumlahGagal = Number(cache.get(kunciGagal) || 0);
+  if (jumlahGagal >= APP.MAKS_GAGAL_LOGIN) gagal_('Terlalu banyak percobaan masuk. Coba lagi dalam 10 menit.');
+
+  var u = cariPenggunaByUsername_(username);
+  if (!u || !samaAman_(hashSandi_(sandi, u.garam), u.hashSandi)) {
+    cache.put(kunciGagal, String(jumlahGagal + 1), APP.JENDELA_GAGAL_LOGIN_DETIK);
+    gagal_('Username atau kata sandi salah.');
+  }
+  if (!u.aktif) gagal_('Akun Anda dinonaktifkan. Hubungi admin.');
+  cache.remove(kunciGagal);
+
+  var token = tokenBaru_();
+  var kedaluwarsa = new Date(Date.now() + APP.SESI_HARI * 86400000).toISOString();
+  dbTambah_('Sesi', { token: token, userId: u.id, dibuat: sekarangIso_(), kedaluwarsa: kedaluwarsa });
+  dbUbah_('Pengguna', u.id, { loginTerakhir: sekarangIso_() });
+  cache.put('sesi:' + token, u.id, APP.CACHE_SESI_DETIK);
+  return { token: token, user: penggunaPublik_(u) };
+}
+
+/** Kembalikan pengguna aktif pemilik token, atau null. */
+function authPengguna_(token) {
+  if (!token || typeof token !== 'string' || token.length < 32) return null;
+  var cache = CacheService.getScriptCache();
+  var userId = cache.get('sesi:' + token);
+  if (!userId) {
+    var sesi = dbCari_('Sesi', token);
+    if (!sesi || !sesi.kedaluwarsa || new Date(sesi.kedaluwarsa).getTime() < Date.now()) return null;
+    userId = sesi.userId;
+    cache.put('sesi:' + token, userId, APP.CACHE_SESI_DETIK);
+  }
+  var u = dbCari_('Pengguna', userId);
+  if (!u || !u.aktif) return null;
+  return u;
+}
+
+function authLogout_(token) {
+  if (!token) return;
+  CacheService.getScriptCache().remove('sesi:' + token);
+  dbHapus_('Sesi', token);
+}
+
+/** Akhiri semua sesi milik pengguna (kecuali token yang dikecualikan). */
+function authAkhiriSesi_(userId, kecualiToken) {
+  var sesi = dbFilter_('Sesi', function (s) { return s.userId === userId && s.token !== kecualiToken; });
+  if (!sesi.length) return;
+  CacheService.getScriptCache().removeAll(sesi.map(function (s) { return 'sesi:' + s.token; }));
+  dbHapusBanyak_('Sesi', sesi.map(function (s) { return s.token; }));
+}
+
+function authGantiSandi_(ctx) {
+  var p = ctx.payload;
+  var u = dbCari_('Pengguna', ctx.user.id);
+  if (!samaAman_(hashSandi_(String(p.sandiLama || ''), u.garam), u.hashSandi)) gagal_('Kata sandi lama salah.');
+  var baru = validasiSandi_(p.sandiBaru);
+  if (baru !== String(p.konfirmasi || '')) gagal_('Konfirmasi kata sandi tidak cocok.');
+  if (baru === String(p.sandiLama)) gagal_('Kata sandi baru harus berbeda dari kata sandi lama.');
+  var garam = Utilities.getUuid();
+  dbUbah_('Pengguna', u.id, { hashSandi: hashSandi_(baru, garam), garam: garam, wajibGantiSandi: false });
+  authAkhiriSesi_(u.id, ctx.token);
+  catatLog_(ctx.user, 'GANTI_SANDI', '');
+  return { user: penggunaPublik_(dbCari_('Pengguna', u.id)) };
+}
+
+/** Buat atau perbarui kredensial pengguna; mengembalikan kata sandi awal bila dibuat otomatis. */
+function aturSandiPengguna_(user, sandi) {
+  var s = sandi ? validasiSandi_(sandi) : sandiAcak_(8);
+  var garam = Utilities.getUuid();
+  user.garam = garam;
+  user.hashSandi = hashSandi_(s, garam);
+  user.wajibGantiSandi = true;
+  return s;
+}
+
+// ===== 05_Api.js =====
+/**
+ * Pintu masuk tunggal dari browser: google.script.run.api({action, token, payload}).
+ * Setiap aksi memiliki daftar peran yang diizinkan. Aksi penulisan dijalankan dengan LockService
+ * agar aman ketika banyak pengguna menyimpan data bersamaan.
+ */
+
+// Ditulis sebagai teks agar tidak bergantung pada urutan pemuatan file.
+var SEMUA = ['ADMIN', 'TRAINER', 'SISWA'];
+var STAF = ['ADMIN', 'TRAINER'];
+var HANYA_ADMIN = ['ADMIN'];
+
+var RUTE_CACHE = null;
+
+function daftarRute_() {
+  if (RUTE_CACHE) return RUTE_CACHE;
+  RUTE_CACHE = {
+    // Umum
+    'app.info': { publik: true, fn: apiInfo_ },
+    'auth.login': { publik: true, tulis: true, fn: function (ctx) { return authLogin_(ctx.payload); } },
+    'auth.logout': { peran: SEMUA, tulis: true, bolehWajibGanti: true, fn: function (ctx) { authLogout_(ctx.token); return true; } },
+    'auth.saya': { peran: SEMUA, bolehWajibGanti: true, fn: function (ctx) { return { user: penggunaPublik_(ctx.user) }; } },
+    'auth.gantiSandi': { peran: SEMUA, tulis: true, bolehWajibGanti: true, fn: authGantiSandi_ },
+    'profil.simpan': { peran: SEMUA, tulis: true, fn: profilSimpan_ },
+    'kelas.daftar': { peran: SEMUA, fn: kelasDaftarRingkas_ },
+
+    // Siswa
+    'siswa.beranda': { peran: [PERAN.SISWA], fn: siswaBeranda_ },
+    'siswa.materi': { peran: [PERAN.SISWA], fn: siswaMateri_ },
+    'siswa.evaluasi': { peran: [PERAN.SISWA], fn: siswaEvaluasi_ },
+    'siswa.evaluasi.detail': { peran: [PERAN.SISWA], fn: siswaEvaluasiDetail_ },
+    'siswa.evaluasi.mulai': { peran: [PERAN.SISWA], tulis: true, fn: siswaEvaluasiMulai_ },
+    'siswa.evaluasi.kirim': { peran: [PERAN.SISWA], tulis: true, fn: siswaEvaluasiKirim_ },
+    'siswa.nilai': { peran: [PERAN.SISWA], fn: siswaNilai_ },
+    'siswa.jadwal': { peran: [PERAN.SISWA], fn: siswaJadwal_ },
+
+    // Trainer (admin juga boleh, untuk semua kelas)
+    'trainer.beranda': { peran: STAF, fn: trainerBeranda_ },
+    'trainer.kelas': { peran: STAF, fn: trainerKelas_ },
+    'trainer.materi': { peran: STAF, fn: trainerMateri_ },
+    'trainer.materi.simpan': { peran: STAF, tulis: true, fn: trainerMateriSimpan_ },
+    'trainer.materi.hapus': { peran: STAF, tulis: true, fn: trainerMateriHapus_ },
+    'trainer.evaluasi': { peran: STAF, fn: trainerEvaluasi_ },
+    'trainer.evaluasi.detail': { peran: STAF, fn: trainerEvaluasiDetail_ },
+    'trainer.evaluasi.simpan': { peran: STAF, tulis: true, fn: trainerEvaluasiSimpan_ },
+    'trainer.evaluasi.hapus': { peran: STAF, tulis: true, fn: trainerEvaluasiHapus_ },
+    'trainer.evaluasi.hasil': { peran: STAF, fn: trainerEvaluasiHasil_ },
+    'trainer.evaluasi.ekspor': { peran: STAF, tulis: true, fn: trainerEvaluasiEkspor_ },
+    'trainer.jawaban.detail': { peran: STAF, fn: trainerJawabanDetail_ },
+    'trainer.jawaban.nilai': { peran: STAF, tulis: true, fn: trainerJawabanNilai_ },
+    'trainer.jawaban.reset': { peran: STAF, tulis: true, fn: trainerJawabanReset_ },
+    'trainer.jadwal': { peran: STAF, fn: trainerJadwal_ },
+    'trainer.presensi': { peran: STAF, fn: trainerPresensi_ },
+    'trainer.presensi.simpan': { peran: STAF, tulis: true, fn: trainerPresensiSimpan_ },
+    'trainer.rekap': { peran: STAF, fn: trainerRekap_ },
+    'trainer.rekap.ekspor': { peran: STAF, tulis: true, fn: trainerRekapEkspor_ },
+
+    // Admin
+    'admin.beranda': { peran: HANYA_ADMIN, fn: adminBeranda_ },
+    'admin.pengguna': { peran: HANYA_ADMIN, fn: adminPengguna_ },
+    'admin.pengguna.simpan': { peran: HANYA_ADMIN, tulis: true, fn: adminPenggunaSimpan_ },
+    'admin.pengguna.resetSandi': { peran: HANYA_ADMIN, tulis: true, fn: adminPenggunaResetSandi_ },
+    'admin.pengguna.hapus': { peran: HANYA_ADMIN, tulis: true, fn: adminPenggunaHapus_ },
+    'admin.pengguna.impor': { peran: HANYA_ADMIN, tulis: true, fn: adminPenggunaImpor_ },
+    'admin.kelas': { peran: HANYA_ADMIN, fn: adminKelas_ },
+    'admin.kelas.simpan': { peran: HANYA_ADMIN, tulis: true, fn: adminKelasSimpan_ },
+    'admin.kelas.anggota': { peran: HANYA_ADMIN, tulis: true, fn: adminKelasAnggota_ },
+    'admin.kelas.hapus': { peran: HANYA_ADMIN, tulis: true, fn: adminKelasHapus_ },
+    'admin.ruang': { peran: HANYA_ADMIN, fn: adminRuang_ },
+    'admin.ruang.simpan': { peran: HANYA_ADMIN, tulis: true, fn: adminRuangSimpan_ },
+    'admin.ruang.hapus': { peran: HANYA_ADMIN, tulis: true, fn: adminRuangHapus_ },
+    'admin.pola': { peran: HANYA_ADMIN, fn: adminPola_ },
+    'admin.pola.simpan': { peran: HANYA_ADMIN, tulis: true, fn: adminPolaSimpan_ },
+    'admin.pola.hapus': { peran: HANYA_ADMIN, tulis: true, fn: adminPolaHapus_ },
+    'admin.pertemuan': { peran: HANYA_ADMIN, fn: adminPertemuan_ },
+    'admin.pertemuan.simpan': { peran: HANYA_ADMIN, tulis: true, fn: adminPertemuanSimpan_ },
+    'admin.pertemuan.status': { peran: HANYA_ADMIN, tulis: true, fn: adminPertemuanStatus_ },
+    'admin.pertemuan.hapus': { peran: HANYA_ADMIN, tulis: true, fn: adminPertemuanHapus_ },
+    'admin.jadwal.buat': { peran: HANYA_ADMIN, tulis: true, fn: adminJadwalBuat_ },
+    'admin.pengaturan': { peran: HANYA_ADMIN, fn: adminPengaturan_ },
+    'admin.pengaturan.simpan': { peran: HANYA_ADMIN, tulis: true, fn: adminPengaturanSimpan_ },
+    'admin.otomasi.atur': { peran: HANYA_ADMIN, tulis: true, fn: adminOtomasiAtur_ },
+    'admin.otomasi.jalankan': { peran: HANYA_ADMIN, tulis: true, fn: adminOtomasiJalankan_ },
+    'admin.log': { peran: HANYA_ADMIN, fn: adminLog_ },
+  };
+  return RUTE_CACHE;
+}
+
+/** Fungsi yang dipanggil dari browser. Selalu mengembalikan {ok, data} atau {ok:false, error}. */
+function api(req) {
+  dbReset_();
+  try {
+    req = req || {};
+    var rute = daftarRute_()[String(req.action || '')];
+    if (!rute) gagal_('Aksi tidak dikenal.');
+    var ctx = { token: req.token || '', payload: req.payload || {}, user: null };
+    if (!rute.publik) {
+      ctx.user = authPengguna_(ctx.token);
+      if (!ctx.user) return { ok: false, kode: 'AUTH', error: 'Sesi Anda telah berakhir. Silakan masuk kembali.' };
+      if (rute.peran.indexOf(ctx.user.peran) < 0) gagal_('Anda tidak memiliki akses ke fitur ini.');
+      if (ctx.user.wajibGantiSandi && !rute.bolehWajibGanti) {
+        return { ok: false, kode: 'GANTI_SANDI', error: 'Silakan ganti kata sandi Anda terlebih dahulu.' };
+      }
+    }
+    var data = rute.tulis ? denganKunci_(function () { dbPastikanModeTulis_(); return rute.fn(ctx); }) : rute.fn(ctx);
+    return { ok: true, data: jsonAman_(data === undefined ? null : data) };
+  } catch (e) {
+    if (e instanceof AppError_ || (e && e.name === 'AppError')) return { ok: false, error: e.message };
+    var ref = Utilities.getUuid().slice(0, 8);
+    console.error('[' + ref + '] ' + (e && e.stack ? e.stack : e));
+    return { ok: false, error: 'Terjadi kesalahan pada server (kode ' + ref + '). Coba lagi atau hubungi admin.' };
+  } finally {
+    dbReset_();
+  }
+}
+
+function denganKunci_(fn) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(20000)) gagal_('Server sedang sibuk. Silakan coba lagi sebentar lagi.');
+  try {
+    return fn();
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/** google.script.run tidak dapat mengirim objek Date — pastikan semuanya JSON murni. */
+function jsonAman_(data) {
+  return JSON.parse(JSON.stringify(data, function (k, v) { return k === '_row' ? undefined : v; }));
+}
+
+function apiInfo_() {
+  var p = pengaturanSemua_();
+  return { nama: p.namaLembaga, zonaWaktu: zonaWaktu_(), hariIni: hariIni_(), versi: APP.VERSI, maksUnggahMb: APP.MAKS_UNGGAH_MB };
+}
+
+function profilSimpan_(ctx) {
+  var telepon = vTeks_(ctx.payload.telepon, 'Telepon', { maks: 30 });
+  dbUbah_('Pengguna', ctx.user.id, { telepon: telepon });
+  return { user: penggunaPublik_(dbCari_('Pengguna', ctx.user.id)) };
+}
+
+// ---------------------------------------------------------------------------
+// Data acuan & hak akses
+// ---------------------------------------------------------------------------
+
+function petaData_() {
+  return {
+    pengguna: indeksBy_(dbSemua_('Pengguna')),
+    kelas: indeksBy_(dbSemua_('Kelas')),
+    ruang: indeksBy_(dbSemua_('Ruang')),
+  };
+}
+
+function namaDari_(peta, id) {
+  return peta[id] ? peta[id].nama : '';
+}
+
+function siswaDiKelas_(kelasId, termasukNonaktif) {
+  return dbFilter_('Pengguna', function (u) {
+    return u.peran === PERAN.SISWA && (termasukNonaktif || u.aktif) && (u.kelasIds || []).indexOf(kelasId) >= 0;
+  }).sort(function (a, b) { return a.nama.localeCompare(b.nama); });
+}
+
+/** Kelas yang boleh dikelola: admin = semua; trainer = kelas pengampu atau yang ada di pola jadwalnya. */
+function kelasAksesStaf_(user) {
+  var kelas = dbSemua_('Kelas');
+  if (user.peran === PERAN.ADMIN) return kelas.map(function (k) { return k.id; });
+  var ids = kelas.filter(function (k) { return (k.trainerIds || []).indexOf(user.id) >= 0; }).map(function (k) { return k.id; });
+  dbSemua_('PolaJadwal').forEach(function (s) { if (s.trainerId === user.id) ids.push(s.kelasId); });
+  return unik_(ids);
+}
+
+function pastikanAksesKelas_(user, kelasId) {
+  if (!kelasId || kelasAksesStaf_(user).indexOf(kelasId) < 0) gagal_('Anda tidak memiliki akses ke kelas ini.');
+}
+
+function kelasDaftarRingkas_(ctx) {
+  var ids = ctx.user.peran === PERAN.SISWA ? ctx.user.kelasIds || [] : kelasAksesStaf_(ctx.user);
+  return dbSemua_('Kelas')
+    .filter(function (k) { return ids.indexOf(k.id) >= 0; })
+    .map(function (k) { return { id: k.id, nama: k.nama, program: k.program, jenjang: k.jenjang, aktif: k.aktif }; })
+    .sort(function (a, b) { return a.nama.localeCompare(b.nama); });
+}
+
+function formatPertemuan_(m, peta) {
+  return Object.assign({}, m, {
+    hari: HARI[logicWeekday_(m.tanggal)],
+    kelasNama: namaDari_(peta.kelas, m.kelasId),
+    ruangNama: namaDari_(peta.ruang, m.ruangId),
+    trainerNama: namaDari_(peta.pengguna, m.trainerId),
+  });
+}
+
+function urutPertemuan_(a, b) {
+  return a.tanggal.localeCompare(b.tanggal) || a.mulai.localeCompare(b.mulai);
+}
+
+// ---------------------------------------------------------------------------
+// File di Google Drive
+// ---------------------------------------------------------------------------
+
+function folderAplikasi_(sub) {
+  var props = PropertiesService.getScriptProperties();
+  var rootId = props.getProperty('FOLDER_ID');
+  var root = null;
+  if (rootId) {
+    try {
+      root = DriveApp.getFolderById(rootId);
+    } catch (e) {
+      root = null;
+    }
+  }
+  if (!root) {
+    root = DriveApp.createFolder('Nura LMS - File');
+    props.setProperty('FOLDER_ID', root.getId());
+  }
+  if (!sub) return root;
+  var it = root.getFoldersByName(sub);
+  return it.hasNext() ? it.next() : root.createFolder(sub);
+}
+
+/** Simpan unggahan base64 ke Drive. file = {nama, mime, data(base64)} */
+function simpanFile_(file, subfolder) {
+  var nama = vTeks_(file.nama, 'Nama file', { wajib: true, maks: 200 }).replace(/[\\/:*?"<>|]/g, '_');
+  var ext = (nama.split('.').pop() || '').toLowerCase();
+  if (EKSTENSI_DIIZINKAN.indexOf(ext) < 0) gagal_('Tipe file .' + ext + ' tidak diizinkan. Diizinkan: ' + EKSTENSI_DIIZINKAN.join(', '));
+  var data = String(file.data || '');
+  var ukuranPerkiraan = Math.floor((data.length * 3) / 4);
+  if (ukuranPerkiraan > APP.MAKS_UNGGAH_MB * 1024 * 1024) gagal_('Ukuran file melebihi ' + APP.MAKS_UNGGAH_MB + ' MB.');
+  var bytes = Utilities.base64Decode(data);
+  var blob = Utilities.newBlob(bytes, String(file.mime || 'application/octet-stream'), nama);
+  var f = folderAplikasi_(subfolder).createFile(blob);
+  try {
+    // Siswa tidak memakai akun Google, jadi file dibagikan "siapa saja yang memiliki tautan".
+    f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (e) {
+    console.warn('Tidak dapat membagikan file dengan tautan (kebijakan domain?): ' + e);
+  }
+  return { fileId: f.getId(), url: 'https://drive.google.com/file/d/' + f.getId() + '/view', namaFile: nama, ukuran: bytes.length };
+}
+
+function buangFile_(fileId) {
+  if (!fileId) return;
+  try {
+    DriveApp.getFileById(fileId).setTrashed(true);
+  } catch (e) {
+    console.warn('Gagal membuang file ' + fileId + ': ' + e);
+  }
+}
+
+/** Buat Google Spreadsheet baru berisi tabel, bagikan via tautan, kembalikan URL-nya. */
+function eksporKeSheet_(judul, header, rows) {
+  var ss = SpreadsheetApp.create(judul);
+  var sh = ss.getSheets()[0];
+  var data = [header].concat(rows).map(function (r) {
+    return r.map(function (v) { return v === null || v === undefined ? '' : typeof v === 'string' ? dbLindungiTeks_(v) : v; });
+  });
+  sh.getRange(1, 1, data.length, header.length).setValues(data);
+  sh.setFrozenRows(1);
+  sh.getRange(1, 1, 1, header.length).setFontWeight('bold');
+  var file = DriveApp.getFileById(ss.getId());
+  try {
+    file.moveTo(folderAplikasi_('Ekspor'));
+  } catch (e) {
+    console.warn('Gagal memindahkan file ekspor: ' + e);
+  }
+  try {
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (e) {
+    console.warn('Gagal membagikan file ekspor: ' + e);
+  }
+  return { url: ss.getUrl(), nama: judul };
+}
+
+// ===== 06_ApiSiswa.js =====
+/**
+ * Fitur siswa: beranda, materi, evaluasi (kuis & tugas), nilai, dan jadwal.
+ * Siswa hanya dapat melihat data kelas yang diikutinya dan yang sudah diterbitkan.
+ */
+
+// ---------------------------------------------------------------------------
+// Bantuan evaluasi (dipakai siswa & trainer)
+// ---------------------------------------------------------------------------
+
+function soalEvaluasi_(evaluasiId) {
+  return dbFilter_('Soal', function (q) { return q.evaluasiId === evaluasiId; }).sort(function (a, b) {
+    return (a.urutan || 0) - (b.urutan || 0);
+  });
+}
+
+/** Batas waktu pengerjaan kuis untuk satu percobaan (ISO), atau '' bila tanpa batas. */
+function batasWaktuKuis_(ev, jawaban) {
+  var batas = [];
+  if (ev.durasiMenit && jawaban && jawaban.mulai) batas.push(new Date(jawaban.mulai).getTime() + ev.durasiMenit * 60000);
+  if (ev.tenggat) batas.push(new Date(ev.tenggat).getTime());
+  return batas.length ? new Date(Math.min.apply(null, batas)).toISOString() : '';
+}
+
+/** Status evaluasi dari sudut pandang siswa. */
+function statusEvaluasiSiswa_(ev, jawaban) {
+  var now = Date.now();
+  if (jawaban) {
+    if (jawaban.status === 'DINILAI') return 'DINILAI';
+    if (jawaban.status === 'DIKUMPULKAN') return 'DIKUMPULKAN';
+    return 'DIKERJAKAN';
+  }
+  if (ev.mulai && new Date(ev.mulai).getTime() > now) return 'BELUM_DIBUKA';
+  if (ev.tenggat && new Date(ev.tenggat).getTime() < now) return 'DITUTUP';
+  return 'TERBUKA';
+}
+
+/** Hitung ulang nilai kuis berdasarkan soal & skor esai terbaru. */
+function nilaiKuis_(soal, jawaban) {
+  var hasil = logicGradeQuiz_(soal, jawaban.jawaban || {}, jawaban.skorEsai || {});
+  var akhir = jawaban.nilaiManual !== null && jawaban.nilaiManual !== undefined && jawaban.nilaiManual !== '' ? jawaban.nilaiManual : hasil.nilai;
+  return {
+    nilaiOtomatis: hasil.nilai,
+    nilaiAkhir: akhir,
+    status: hasil.perluDinilai && (jawaban.nilaiManual === null || jawaban.nilaiManual === undefined) ? 'DIKUMPULKAN' : 'DINILAI',
+  };
+}
+
+function evaluasiUntukSiswa_(user, id) {
+  var ev = dbCari_('Evaluasi', id);
+  if (!ev || !ev.terbit || (user.kelasIds || []).indexOf(ev.kelasId) < 0) gagal_('Evaluasi tidak ditemukan.');
+  return ev;
+}
+
+function jawabanSiswa_(evaluasiId, siswaId) {
+  var rows = dbFilter_('Jawaban', function (j) { return j.evaluasiId === evaluasiId && j.siswaId === siswaId; });
+  return rows[0] || null;
+}
+
+function soalUntukSiswa_(soal, ev, jawaban, tampilkanKunci) {
+  var list = ev.acakSoal && jawaban ? logicShuffle_(soal, jawaban.id) : soal;
+  return list.map(function (q, i) {
+    var o = { id: q.id, nomor: i + 1, tipe: q.tipe, pertanyaan: q.pertanyaan, opsi: q.opsi || [], bobot: q.bobot };
+    if (tampilkanKunci) {
+      o.kunci = q.kunci;
+      o.pembahasan = q.pembahasan || '';
+    }
+    return o;
+  });
+}
+
+function ringkasJawaban_(j) {
+  if (!j) return null;
+  return {
+    id: j.id,
+    status: j.status,
+    mulai: j.mulai,
+    dikumpulkan: j.dikumpulkan,
+    terlambat: j.terlambat,
+    nilaiAkhir: j.status === 'DINILAI' ? j.nilaiAkhir : null,
+    umpanBalik: j.status === 'DINILAI' ? j.umpanBalik : '',
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Handler siswa
+// ---------------------------------------------------------------------------
+
+function kelasAktifSiswa_(user) {
+  var kelas = indeksBy_(dbSemua_('Kelas'));
+  return (user.kelasIds || []).filter(function (id) { return kelas[id] && kelas[id].aktif; });
+}
+
+function siswaBeranda_(ctx) {
+  var user = ctx.user;
+  var kelasIds = kelasAktifSiswa_(user);
+  var peta = petaData_();
+  var hari = hariIni_();
+  var akhir = logicAddDays_(hari, 6);
+  var jadwal = dbFilter_('Pertemuan', function (m) {
+    return kelasIds.indexOf(m.kelasId) >= 0 && m.tanggal >= hari && m.tanggal <= akhir;
+  })
+    .sort(urutPertemuan_)
+    .map(function (m) { return formatPertemuan_(m, peta); });
+
+  var evaluasi = siswaEvaluasi_(ctx).filter(function (e) {
+    return e.statusSaya === 'TERBUKA' || e.statusSaya === 'DIKERJAKAN';
+  });
+  var materi = siswaMateri_(ctx).slice(0, 6);
+  var nilai = dbFilter_('Jawaban', function (j) { return j.siswaId === user.id && j.status === 'DINILAI'; }).map(function (j) {
+    return j.nilaiAkhir;
+  });
+  return {
+    kelas: kelasIds.map(function (id) { return namaDari_(peta.kelas, id); }),
+    jadwal: jadwal,
+    evaluasi: evaluasi,
+    materi: materi,
+    rataRata: logicStats_(nilai, 0).rataRata,
+  };
+}
+
+function siswaMateri_(ctx) {
+  var kelasIds = kelasAktifSiswa_(ctx.user);
+  var peta = petaData_();
+  return dbFilter_('Materi', function (m) { return m.terbit && kelasIds.indexOf(m.kelasId) >= 0; })
+    .sort(function (a, b) { return String(b.dibuat).localeCompare(String(a.dibuat)); })
+    .map(function (m) {
+      return {
+        id: m.id,
+        kelasId: m.kelasId,
+        kelasNama: namaDari_(peta.kelas, m.kelasId),
+        mapel: m.mapel,
+        judul: m.judul,
+        deskripsi: m.deskripsi,
+        tipe: m.tipe,
+        url: m.url,
+        fileId: m.fileId,
+        namaFile: m.namaFile,
+        ukuran: m.ukuran,
+        trainerNama: namaDari_(peta.pengguna, m.trainerId),
+        dibuat: m.dibuat,
+      };
+    });
+}
+
+function siswaEvaluasi_(ctx) {
+  var user = ctx.user;
+  var kelasIds = kelasAktifSiswa_(user);
+  var peta = petaData_();
+  var milikSaya = indeksBy_(dbFilter_('Jawaban', function (j) { return j.siswaId === user.id; }), 'evaluasiId');
+  var jumlahSoal = {};
+  dbSemua_('Soal').forEach(function (q) { jumlahSoal[q.evaluasiId] = (jumlahSoal[q.evaluasiId] || 0) + 1; });
+  return dbFilter_('Evaluasi', function (e) { return e.terbit && kelasIds.indexOf(e.kelasId) >= 0; })
+    .map(function (e) {
+      var j = milikSaya[e.id] || null;
+      return {
+        id: e.id,
+        judul: e.judul,
+        deskripsi: e.deskripsi,
+        tipe: e.tipe,
+        mapel: e.mapel,
+        kelasNama: namaDari_(peta.kelas, e.kelasId),
+        mulai: e.mulai,
+        tenggat: e.tenggat,
+        durasiMenit: e.durasiMenit,
+        kkm: e.kkm,
+        jumlahSoal: jumlahSoal[e.id] || 0,
+        statusSaya: statusEvaluasiSiswa_(e, j),
+        jawaban: ringkasJawaban_(j),
+      };
+    })
+    .sort(function (a, b) {
+      return String(a.tenggat || '9999').localeCompare(String(b.tenggat || '9999')) || a.judul.localeCompare(b.judul);
+    });
+}
+
+function siswaEvaluasiDetail_(ctx) {
+  var ev = evaluasiUntukSiswa_(ctx.user, ctx.payload.id);
+  var j = jawabanSiswa_(ev.id, ctx.user.id);
+  var status = statusEvaluasiSiswa_(ev, j);
+  var out = {
+    evaluasi: {
+      id: ev.id,
+      judul: ev.judul,
+      deskripsi: ev.deskripsi,
+      tipe: ev.tipe,
+      mapel: ev.mapel,
+      mulai: ev.mulai,
+      tenggat: ev.tenggat,
+      durasiMenit: ev.durasiMenit,
+      kkm: ev.kkm,
+      tampilkanKunci: ev.tampilkanKunci,
+    },
+    statusSaya: status,
+    jawaban: ringkasJawaban_(j),
+    soal: [],
+  };
+  if (ev.tipe === 'KUIS') {
+    var soal = soalEvaluasi_(ev.id);
+    out.jumlahSoal = soal.length;
+    if (status === 'DIKERJAKAN') {
+      out.soal = soalUntukSiswa_(soal, ev, j, false);
+      out.batasWaktu = batasWaktuKuis_(ev, j);
+    } else if ((status === 'DIKUMPULKAN' || status === 'DINILAI') && ev.tampilkanKunci) {
+      out.soal = soalUntukSiswa_(soal, ev, j, true);
+      out.jawabanSaya = j.jawaban || {};
+      out.skorEsai = j.status === 'DINILAI' ? j.skorEsai || {} : {};
+    }
+  } else if (j) {
+    out.jawaban.teks = j.teks;
+    out.jawaban.url = j.url;
+    out.jawaban.namaFile = j.namaFile;
+    out.jawaban.fileUrl = j.fileId ? 'https://drive.google.com/file/d/' + j.fileId + '/view' : '';
+  }
+  return out;
+}
+
+function siswaEvaluasiMulai_(ctx) {
+  var ev = evaluasiUntukSiswa_(ctx.user, ctx.payload.id);
+  if (ev.tipe !== 'KUIS') gagal_('Evaluasi ini berupa tugas, bukan kuis.');
+  var j = jawabanSiswa_(ev.id, ctx.user.id);
+  if (!j) {
+    var status = statusEvaluasiSiswa_(ev, null);
+    if (status === 'BELUM_DIBUKA') gagal_('Kuis belum dibuka.');
+    if (status === 'DITUTUP') gagal_('Kuis sudah ditutup.');
+    if (soalEvaluasi_(ev.id).length === 0) gagal_('Kuis belum memiliki soal.');
+    j = {
+      id: idBaru_('J'),
+      evaluasiId: ev.id,
+      siswaId: ctx.user.id,
+      jawaban: {},
+      skorEsai: {},
+      mulai: sekarangIso_(),
+      status: 'DIKERJAKAN',
+      terlambat: false,
+    };
+    dbTambah_('Jawaban', j);
+  }
+  return siswaEvaluasiDetail_(ctx);
+}
+
+function siswaEvaluasiKirim_(ctx) {
+  var p = ctx.payload;
+  var ev = evaluasiUntukSiswa_(ctx.user, p.id);
+  var j = jawabanSiswa_(ev.id, ctx.user.id);
+  var now = Date.now();
+
+  if (ev.tipe === 'KUIS') {
+    if (!j) gagal_('Mulai kuis terlebih dahulu.');
+    if (j.status !== 'DIKERJAKAN') gagal_('Jawaban kuis sudah dikumpulkan.');
+    var soal = soalEvaluasi_(ev.id);
+    var batas = batasWaktuKuis_(ev, j);
+    var habis = batas && now > new Date(batas).getTime() + APP.TOLERANSI_KUIS_DETIK * 1000;
+    var jawaban = {};
+    if (!habis) {
+      var masuk = p.jawaban || {};
+      soal.forEach(function (q) {
+        var a = masuk[q.id];
+        if (a === undefined || a === null || a === '') return;
+        if (q.tipe === 'ESAI') jawaban[q.id] = vTeks_(a, 'Jawaban esai', { maks: 5000 });
+        else if (Number(a) >= 0 && Number(a) < (q.opsi || []).length) jawaban[q.id] = Number(a);
+      });
+    }
+    var draf = Object.assign({}, j, { jawaban: jawaban, skorEsai: {}, nilaiManual: null });
+    var nilai = nilaiKuis_(soal, draf);
+    dbUbah_('Jawaban', j.id, {
+      jawaban: jawaban,
+      dikumpulkan: sekarangIso_(),
+      terlambat: !!habis,
+      nilaiOtomatis: nilai.nilaiOtomatis,
+      nilaiAkhir: nilai.nilaiAkhir,
+      status: nilai.status,
+    });
+    return { status: nilai.status, nilaiAkhir: nilai.status === 'DINILAI' ? nilai.nilaiAkhir : null, waktuHabis: !!habis };
+  }
+
+  // TUGAS
+  if (j && j.status === 'DINILAI') gagal_('Tugas sudah dinilai dan tidak dapat diubah.');
+  if (ev.mulai && new Date(ev.mulai).getTime() > now) gagal_('Tugas belum dibuka.');
+  var teks = vTeks_(p.teks, 'Jawaban', { maks: 20000 });
+  var url = vTeks_(p.url, 'Tautan', { maks: 1000 });
+  if (url && !/^https?:\/\//i.test(url)) gagal_('Tautan harus diawali http:// atau https://');
+  var berkas = j ? { fileId: j.fileId, namaFile: j.namaFile } : { fileId: '', namaFile: '' };
+  if (p.file && p.file.data) {
+    var simpan = simpanFile_(p.file, 'Tugas Siswa');
+    if (berkas.fileId) buangFile_(berkas.fileId);
+    berkas = { fileId: simpan.fileId, namaFile: simpan.namaFile };
+  }
+  if (!teks && !url && !berkas.fileId) gagal_('Isi jawaban, tautan, atau unggah file terlebih dahulu.');
+  var data = {
+    teks: teks,
+    url: url,
+    fileId: berkas.fileId,
+    namaFile: berkas.namaFile,
+    dikumpulkan: sekarangIso_(),
+    terlambat: !!(ev.tenggat && now > new Date(ev.tenggat).getTime()),
+    status: 'DIKUMPULKAN',
+  };
+  if (j) dbUbah_('Jawaban', j.id, data);
+  else dbTambah_('Jawaban', Object.assign({ id: idBaru_('J'), evaluasiId: ev.id, siswaId: ctx.user.id, mulai: sekarangIso_() }, data));
+  return { status: 'DIKUMPULKAN', terlambat: data.terlambat };
+}
+
+function siswaNilai_(ctx) {
+  var list = siswaEvaluasi_(ctx);
+  var nilai = list
+    .filter(function (e) { return e.jawaban && e.jawaban.nilaiAkhir !== null; })
+    .map(function (e) { return e.jawaban.nilaiAkhir; });
+  return { evaluasi: list, ringkasan: logicStats_(nilai, 0) };
+}
+
+function siswaJadwal_(ctx) {
+  var kelasIds = kelasAktifSiswa_(ctx.user);
+  var peta = petaData_();
+  var hari = hariIni_();
+  var dari = ctx.payload.dari && logicIsDate_(ctx.payload.dari) ? ctx.payload.dari : logicAddDays_(hari, -14);
+  var sampai = ctx.payload.sampai && logicIsDate_(ctx.payload.sampai) ? ctx.payload.sampai : logicAddDays_(hari, 42);
+  var presensi = indeksBy_(dbFilter_('Presensi', function (p) { return p.siswaId === ctx.user.id; }), 'pertemuanId');
+  return dbFilter_('Pertemuan', function (m) {
+    return kelasIds.indexOf(m.kelasId) >= 0 && m.tanggal >= dari && m.tanggal <= sampai;
+  })
+    .sort(urutPertemuan_)
+    .map(function (m) {
+      var f = formatPertemuan_(m, peta);
+      f.presensiSaya = presensi[m.id] ? presensi[m.id].status : '';
+      return f;
+    });
+}
+
+// ===== 07_ApiTrainer.js =====
+/**
+ * Fitur trainer (dan admin): materi, evaluasi & penilaian, jadwal mengajar, presensi, rekap nilai.
+ * Trainer hanya dapat mengelola kelas yang diampunya; admin dapat mengelola semua kelas.
+ */
+
+function trainerBeranda_(ctx) {
+  var user = ctx.user;
+  var peta = petaData_();
+  var kelasIds = kelasAksesStaf_(user);
+  var hari = hariIni_();
+  var akhir = logicAddDays_(hari, 6);
+  var milikSaya = function (m) {
+    return user.peran === PERAN.ADMIN ? true : m.trainerId === user.id;
+  };
+  var jadwal = dbFilter_('Pertemuan', function (m) { return m.tanggal >= hari && m.tanggal <= akhir && milikSaya(m); })
+    .sort(urutPertemuan_)
+    .map(function (m) { return formatPertemuan_(m, peta); });
+
+  var evaluasi = indeksBy_(dbFilter_('Evaluasi', function (e) { return kelasIds.indexOf(e.kelasId) >= 0; }));
+  var perluDinilai = dbFilter_('Jawaban', function (j) { return j.status === 'DIKUMPULKAN' && evaluasi[j.evaluasiId]; })
+    .sort(function (a, b) { return String(a.dikumpulkan).localeCompare(String(b.dikumpulkan)); })
+    .slice(0, 20)
+    .map(function (j) {
+      var e = evaluasi[j.evaluasiId];
+      return {
+        id: j.id,
+        evaluasiId: e.id,
+        evaluasiJudul: e.judul,
+        kelasNama: namaDari_(peta.kelas, e.kelasId),
+        siswaNama: namaDari_(peta.pengguna, j.siswaId),
+        dikumpulkan: j.dikumpulkan,
+        terlambat: j.terlambat,
+      };
+    });
+
+  return {
+    jadwal: jadwal,
+    perluDinilai: perluDinilai,
+    kelas: trainerKelas_(ctx).map(function (k) { return { id: k.id, nama: k.nama, jumlahSiswa: k.siswa.length }; }),
+    jumlahMateri: dbFilter_('Materi', function (m) { return kelasIds.indexOf(m.kelasId) >= 0; }).length,
+    jumlahEvaluasi: Object.keys(evaluasi).length,
+  };
+}
+
+function trainerKelas_(ctx) {
+  var ids = kelasAksesStaf_(ctx.user);
+  return dbFilter_('Kelas', function (k) { return ids.indexOf(k.id) >= 0; })
+    .sort(function (a, b) { return a.nama.localeCompare(b.nama); })
+    .map(function (k) {
+      return {
+        id: k.id,
+        nama: k.nama,
+        program: k.program,
+        jenjang: k.jenjang,
+        aktif: k.aktif,
+        siswa: siswaDiKelas_(k.id).map(function (s) { return { id: s.id, nama: s.nama, username: s.username }; }),
+      };
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Materi
+// ---------------------------------------------------------------------------
+
+function trainerMateri_(ctx) {
+  var ids = kelasAksesStaf_(ctx.user);
+  var peta = petaData_();
+  return dbFilter_('Materi', function (m) { return ids.indexOf(m.kelasId) >= 0; })
+    .sort(function (a, b) { return String(b.dibuat).localeCompare(String(a.dibuat)); })
+    .map(function (m) {
+      return Object.assign(m, { kelasNama: namaDari_(peta.kelas, m.kelasId), trainerNama: namaDari_(peta.pengguna, m.trainerId) });
+    });
+}
+
+function trainerMateriSimpan_(ctx) {
+  var p = ctx.payload;
+  var lama = p.id ? dbCari_('Materi', p.id) : null;
+  if (p.id && !lama) gagal_('Materi tidak ditemukan.');
+  if (lama) pastikanAksesKelas_(ctx.user, lama.kelasId);
+  var kelasId = vTeks_(p.kelasId, 'Kelas', { wajib: true, maks: 40 });
+  pastikanAksesKelas_(ctx.user, kelasId);
+  var tipe = vPilihan_(p.tipe, ['FILE', 'LINK', 'TEKS'], 'Tipe materi');
+  var data = {
+    kelasId: kelasId,
+    mapel: vTeks_(p.mapel, 'Mata pelajaran', { maks: 80 }),
+    judul: vTeks_(p.judul, 'Judul', { wajib: true, maks: 200 }),
+    deskripsi: vTeks_(p.deskripsi, tipe === 'TEKS' ? 'Isi materi' : 'Deskripsi', { wajib: tipe === 'TEKS', maks: 20000 }),
+    tipe: tipe,
+    terbit: vBool_(p.terbit),
+    diubah: sekarangIso_(),
+    url: '',
+    fileId: lama ? lama.fileId : '',
+    namaFile: lama ? lama.namaFile : '',
+    ukuran: lama ? lama.ukuran : null,
+  };
+  if (tipe === 'LINK') {
+    data.url = vTeks_(p.url, 'Tautan', { wajib: true, maks: 1000 });
+    if (!/^https?:\/\//i.test(data.url)) gagal_('Tautan harus diawali http:// atau https://');
+  }
+  if (tipe === 'FILE') {
+    if (p.file && p.file.data) {
+      var f = simpanFile_(p.file, 'Materi');
+      if (data.fileId) buangFile_(data.fileId);
+      data.fileId = f.fileId;
+      data.namaFile = f.namaFile;
+      data.ukuran = f.ukuran;
+    }
+    if (!data.fileId) gagal_('Pilih file yang akan diunggah.');
+    data.url = 'https://drive.google.com/file/d/' + data.fileId + '/view';
+  } else if (data.fileId) {
+    buangFile_(data.fileId);
+    data.fileId = '';
+    data.namaFile = '';
+    data.ukuran = null;
+  }
+
+  if (lama) {
+    dbUbah_('Materi', lama.id, data);
+    catatLog_(ctx.user, 'MATERI_UBAH', data.judul);
+    return { id: lama.id };
+  }
+  var baru = Object.assign({ id: idBaru_('M'), trainerId: ctx.user.id, dibuat: sekarangIso_() }, data);
+  dbTambah_('Materi', baru);
+  catatLog_(ctx.user, 'MATERI_TAMBAH', data.judul);
+  return { id: baru.id };
+}
+
+function trainerMateriHapus_(ctx) {
+  var m = dbCari_('Materi', ctx.payload.id);
+  if (!m) gagal_('Materi tidak ditemukan.');
+  pastikanAksesKelas_(ctx.user, m.kelasId);
+  buangFile_(m.fileId);
+  dbHapus_('Materi', m.id);
+  catatLog_(ctx.user, 'MATERI_HAPUS', m.judul);
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Evaluasi
+// ---------------------------------------------------------------------------
+
+function evaluasiStaf_(user, id) {
+  var ev = dbCari_('Evaluasi', id);
+  if (!ev) gagal_('Evaluasi tidak ditemukan.');
+  pastikanAksesKelas_(user, ev.kelasId);
+  return ev;
+}
+
+function trainerEvaluasi_(ctx) {
+  var ids = kelasAksesStaf_(ctx.user);
+  var peta = petaData_();
+  var jawaban = dbSemua_('Jawaban');
+  var soal = dbSemua_('Soal');
+  var jumlahSiswa = {};
+  dbSemua_('Pengguna').forEach(function (u) {
+    if (u.peran !== PERAN.SISWA || !u.aktif) return;
+    (u.kelasIds || []).forEach(function (k) { jumlahSiswa[k] = (jumlahSiswa[k] || 0) + 1; });
+  });
+  return dbFilter_('Evaluasi', function (e) { return ids.indexOf(e.kelasId) >= 0; })
+    .sort(function (a, b) { return String(b.dibuat).localeCompare(String(a.dibuat)); })
+    .map(function (e) {
+      var js = jawaban.filter(function (j) { return j.evaluasiId === e.id && j.status !== 'DIKERJAKAN'; });
+      var dinilai = js.filter(function (j) { return j.status === 'DINILAI'; });
+      return Object.assign(e, {
+        kelasNama: namaDari_(peta.kelas, e.kelasId),
+        jumlahSoal: soal.filter(function (q) { return q.evaluasiId === e.id; }).length,
+        jumlahSiswa: jumlahSiswa[e.kelasId] || 0,
+        dikumpulkan: js.length,
+        perluDinilai: js.length - dinilai.length,
+        rataRata: logicStats_(dinilai.map(function (j) { return j.nilaiAkhir; }), e.kkm || 0).rataRata,
+      });
+    });
+}
+
+function trainerEvaluasiDetail_(ctx) {
+  var ev = evaluasiStaf_(ctx.user, ctx.payload.id);
+  ev.mulaiLokal = isoKeWaktuLokal_(ev.mulai);
+  ev.tenggatLokal = isoKeWaktuLokal_(ev.tenggat);
+  var adaJawaban = dbFilter_('Jawaban', function (j) { return j.evaluasiId === ev.id; }).length;
+  return { evaluasi: ev, soal: soalEvaluasi_(ev.id), jumlahJawaban: adaJawaban };
+}
+
+function validasiSoal_(q, i) {
+  var label = 'Soal ' + (i + 1);
+  var tipe = vPilihan_(q.tipe, ['PG', 'ESAI'], label + ': tipe');
+  var out = {
+    id: q.id || '',
+    tipe: tipe,
+    pertanyaan: vTeks_(q.pertanyaan, label + ': pertanyaan', { wajib: true, maks: 5000 }),
+    bobot: vAngka_(q.bobot, label + ': bobot', { min: 1, maks: 100, bawaan: 1 }),
+    pembahasan: vTeks_(q.pembahasan, label + ': pembahasan', { maks: 5000 }),
+    opsi: [],
+    kunci: null,
+  };
+  if (tipe === 'PG') {
+    out.opsi = (q.opsi || []).map(function (o) { return vTeks_(o, label + ': pilihan', { maks: 1000 }); }).filter(Boolean);
+    if (out.opsi.length < 2) gagal_(label + ': minimal 2 pilihan jawaban.');
+    if (out.opsi.length > 6) gagal_(label + ': maksimal 6 pilihan jawaban.');
+    out.kunci = vAngka_(q.kunci, label + ': kunci jawaban', { wajib: true, bulat: true, min: 0, maks: out.opsi.length - 1 });
+  }
+  return out;
+}
+
+function trainerEvaluasiSimpan_(ctx) {
+  var p = ctx.payload;
+  var lama = p.id ? dbCari_('Evaluasi', p.id) : null;
+  if (p.id && !lama) gagal_('Evaluasi tidak ditemukan.');
+  if (lama) pastikanAksesKelas_(ctx.user, lama.kelasId);
+  var kelasId = vTeks_(p.kelasId, 'Kelas', { wajib: true, maks: 40 });
+  pastikanAksesKelas_(ctx.user, kelasId);
+  var tipe = vPilihan_(p.tipe, ['KUIS', 'TUGAS'], 'Tipe evaluasi');
+  var data = {
+    kelasId: kelasId,
+    mapel: vTeks_(p.mapel, 'Mata pelajaran', { maks: 80 }),
+    judul: vTeks_(p.judul, 'Judul', { wajib: true, maks: 200 }),
+    deskripsi: vTeks_(p.deskripsi, 'Petunjuk', { maks: 20000 }),
+    tipe: tipe,
+    mulai: vWaktu_(p.mulai, 'Waktu mulai'),
+    tenggat: vWaktu_(p.tenggat, 'Tenggat'),
+    durasiMenit: tipe === 'KUIS' ? vAngka_(p.durasiMenit, 'Durasi', { bulat: true, min: 1, maks: 600 }) : null,
+    kkm: vAngka_(p.kkm, 'KKM', { min: 0, maks: 100, bawaan: pengaturanSemua_().kkmDefault }),
+    acakSoal: vBool_(p.acakSoal),
+    tampilkanKunci: vBool_(p.tampilkanKunci),
+    terbit: vBool_(p.terbit),
+  };
+  if (data.mulai && data.tenggat && data.tenggat <= data.mulai) gagal_('Tenggat harus setelah waktu mulai.');
+  var soal = tipe === 'KUIS' ? (p.soal || []).map(validasiSoal_) : [];
+  if (tipe === 'KUIS' && data.terbit && soal.length === 0) gagal_('Tambahkan minimal satu soal sebelum menerbitkan kuis.');
+  if (soal.length > 200) gagal_('Maksimal 200 soal per kuis.');
+
+  var id;
+  if (lama) {
+    id = lama.id;
+    dbUbah_('Evaluasi', id, data);
+  } else {
+    id = idBaru_('E');
+    dbTambah_('Evaluasi', Object.assign({ id: id, trainerId: ctx.user.id, dibuat: sekarangIso_() }, data));
+  }
+
+  if (tipe === 'KUIS') {
+    var ada = indeksBy_(soalEvaluasi_(id));
+    var tambah = [];
+    var ubah = [];
+    var dipakai = {};
+    soal.forEach(function (q, i) {
+      var row = { evaluasiId: id, urutan: i + 1, tipe: q.tipe, pertanyaan: q.pertanyaan, opsi: q.opsi, kunci: q.kunci, bobot: q.bobot, pembahasan: q.pembahasan };
+      if (q.id && ada[q.id]) {
+        dipakai[q.id] = true;
+        ubah.push(Object.assign({ id: q.id }, row));
+      } else {
+        tambah.push(Object.assign({ id: idBaru_('Q') }, row));
+      }
+    });
+    dbUbahBanyak_('Soal', ubah);
+    dbTambahBanyak_('Soal', tambah);
+    dbHapusBanyak_('Soal', Object.keys(ada).filter(function (k) { return !dipakai[k]; }));
+    nilaiUlangEvaluasi_(id);
+  } else if (lama && lama.tipe === 'KUIS') {
+    dbHapusBanyak_('Soal', soalEvaluasi_(id).map(function (q) { return q.id; }));
+  }
+  catatLog_(ctx.user, lama ? 'EVALUASI_UBAH' : 'EVALUASI_TAMBAH', data.judul);
+  return { id: id };
+}
+
+/** Setelah soal/kunci diubah, nilai semua jawaban yang sudah dikumpulkan dihitung ulang otomatis. */
+function nilaiUlangEvaluasi_(evaluasiId) {
+  var soal = soalEvaluasi_(evaluasiId);
+  var ubah = [];
+  dbFilter_('Jawaban', function (j) { return j.evaluasiId === evaluasiId && j.status !== 'DIKERJAKAN'; }).forEach(function (j) {
+    var n = nilaiKuis_(soal, j);
+    if (n.nilaiOtomatis !== j.nilaiOtomatis || n.nilaiAkhir !== j.nilaiAkhir || n.status !== j.status) {
+      ubah.push({ id: j.id, nilaiOtomatis: n.nilaiOtomatis, nilaiAkhir: n.nilaiAkhir, status: n.status });
+    }
+  });
+  dbUbahBanyak_('Jawaban', ubah);
+  return ubah.length;
+}
+
+function trainerEvaluasiHapus_(ctx) {
+  var ev = evaluasiStaf_(ctx.user, ctx.payload.id);
+  hapusEvaluasiBeserta_([ev.id]);
+  catatLog_(ctx.user, 'EVALUASI_HAPUS', ev.judul);
+  return true;
+}
+
+function hapusEvaluasiBeserta_(ids) {
+  var set = {};
+  ids.forEach(function (id) { set[id] = true; });
+  var jawaban = dbFilter_('Jawaban', function (j) { return set[j.evaluasiId]; });
+  jawaban.forEach(function (j) { buangFile_(j.fileId); });
+  dbHapusBanyak_('Jawaban', jawaban.map(function (j) { return j.id; }));
+  dbHapusBanyak_('Soal', dbFilter_('Soal', function (q) { return set[q.evaluasiId]; }).map(function (q) { return q.id; }));
+  dbHapusBanyak_('Evaluasi', ids);
+}
+
+function trainerEvaluasiHasil_(ctx) {
+  var ev = evaluasiStaf_(ctx.user, ctx.payload.id);
+  var soal = soalEvaluasi_(ev.id);
+  var jawaban = indeksBy_(dbFilter_('Jawaban', function (j) { return j.evaluasiId === ev.id; }), 'siswaId');
+  var siswa = siswaDiKelas_(ev.kelasId);
+  var baris = siswa.map(function (s) {
+    var j = jawaban[s.id];
+    return {
+      siswaId: s.id,
+      nama: s.nama,
+      username: s.username,
+      jawabanId: j ? j.id : '',
+      status: j ? j.status : 'BELUM',
+      dikumpulkan: j ? j.dikumpulkan : '',
+      terlambat: j ? j.terlambat : false,
+      nilaiOtomatis: j ? j.nilaiOtomatis : null,
+      nilaiAkhir: j && j.status === 'DINILAI' ? j.nilaiAkhir : null,
+      tuntas: j && j.status === 'DINILAI' ? j.nilaiAkhir >= (ev.kkm || 0) : null,
+    };
+  });
+  // Siswa yang sudah keluar dari kelas tetapi pernah mengumpulkan tetap ditampilkan.
+  var peta = indeksBy_(dbSemua_('Pengguna'));
+  Object.keys(jawaban).forEach(function (sid) {
+    if (siswa.some(function (s) { return s.id === sid; })) return;
+    var j = jawaban[sid];
+    baris.push({
+      siswaId: sid,
+      nama: (peta[sid] ? peta[sid].nama : 'Pengguna terhapus') + ' (bukan anggota)',
+      username: peta[sid] ? peta[sid].username : '',
+      jawabanId: j.id,
+      status: j.status,
+      dikumpulkan: j.dikumpulkan,
+      terlambat: j.terlambat,
+      nilaiOtomatis: j.nilaiOtomatis,
+      nilaiAkhir: j.status === 'DINILAI' ? j.nilaiAkhir : null,
+      tuntas: j.status === 'DINILAI' ? j.nilaiAkhir >= (ev.kkm || 0) : null,
+    });
+  });
+  var terkumpul = Object.keys(jawaban)
+    .map(function (k) { return jawaban[k]; })
+    .filter(function (j) { return j.status !== 'DIKERJAKAN'; });
+  return {
+    evaluasi: Object.assign(ev, { kelasNama: namaDari_(indeksBy_(dbSemua_('Kelas')), ev.kelasId) }),
+    soal: soal,
+    baris: baris,
+    statistik: logicStats_(
+      baris.filter(function (b) { return b.nilaiAkhir !== null; }).map(function (b) { return b.nilaiAkhir; }),
+      ev.kkm || 0,
+    ),
+    jumlahSiswa: siswa.length,
+    jumlahKumpul: terkumpul.length,
+    analisisButir: ev.tipe === 'KUIS' ? logicItemAnalysis_(soal, terkumpul) : [],
+  };
+}
+
+function trainerJawabanDetail_(ctx) {
+  var j = dbCari_('Jawaban', ctx.payload.id);
+  if (!j) gagal_('Jawaban tidak ditemukan.');
+  var ev = evaluasiStaf_(ctx.user, j.evaluasiId);
+  var siswa = dbCari_('Pengguna', j.siswaId);
+  return {
+    jawaban: Object.assign(j, { fileUrl: j.fileId ? 'https://drive.google.com/file/d/' + j.fileId + '/view' : '' }),
+    siswa: siswa ? { id: siswa.id, nama: siswa.nama, username: siswa.username } : { id: j.siswaId, nama: 'Pengguna terhapus' },
+    evaluasi: ev,
+    soal: ev.tipe === 'KUIS' ? soalEvaluasi_(ev.id) : [],
+  };
+}
+
+function trainerJawabanNilai_(ctx) {
+  var p = ctx.payload;
+  var j = dbCari_('Jawaban', p.id);
+  if (!j) gagal_('Jawaban tidak ditemukan.');
+  var ev = evaluasiStaf_(ctx.user, j.evaluasiId);
+  if (j.status === 'DIKERJAKAN') gagal_('Siswa belum mengumpulkan jawaban.');
+  var nilaiManual = p.nilaiManual === '' || p.nilaiManual === null || p.nilaiManual === undefined ? null : vAngka_(p.nilaiManual, 'Nilai', { min: 0, maks: 100 });
+  var umpanBalik = vTeks_(p.umpanBalik, 'Umpan balik', { maks: 5000 });
+  var data = { umpanBalik: umpanBalik, dinilaiOleh: ctx.user.id, dinilai: sekarangIso_(), nilaiManual: nilaiManual };
+  if (ev.tipe === 'KUIS') {
+    var soal = soalEvaluasi_(ev.id);
+    var skor = {};
+    soal.forEach(function (q) {
+      if (q.tipe !== 'ESAI') return;
+      var v = (p.skorEsai || {})[q.id];
+      if (v === undefined || v === null || v === '') return;
+      skor[q.id] = vAngka_(v, 'Skor esai', { min: 0, maks: q.bobot });
+    });
+    data.skorEsai = skor;
+    var n = nilaiKuis_(soal, Object.assign({}, j, data));
+    data.nilaiOtomatis = n.nilaiOtomatis;
+    data.nilaiAkhir = n.nilaiAkhir;
+    data.status = n.status;
+  } else {
+    if (nilaiManual === null) gagal_('Isi nilai tugas (0–100).');
+    data.nilaiAkhir = nilaiManual;
+    data.status = 'DINILAI';
+  }
+  dbUbah_('Jawaban', j.id, data);
+  catatLog_(ctx.user, 'NILAI', ev.judul + ' — ' + j.siswaId + ': ' + data.nilaiAkhir);
+  return { status: data.status, nilaiAkhir: data.nilaiAkhir };
+}
+
+/** Hapus jawaban agar siswa dapat mengerjakan ulang (penanganan manual). */
+function trainerJawabanReset_(ctx) {
+  var j = dbCari_('Jawaban', ctx.payload.id);
+  if (!j) gagal_('Jawaban tidak ditemukan.');
+  var ev = evaluasiStaf_(ctx.user, j.evaluasiId);
+  buangFile_(j.fileId);
+  dbHapus_('Jawaban', j.id);
+  catatLog_(ctx.user, 'JAWABAN_RESET', ev.judul + ' — ' + j.siswaId);
+  return true;
+}
+
+function trainerEvaluasiEkspor_(ctx) {
+  var h = trainerEvaluasiHasil_(ctx);
+  var ev = h.evaluasi;
+  var soal = h.soal;
+  var jawaban = indeksBy_(dbFilter_('Jawaban', function (j) { return j.evaluasiId === ev.id; }), 'siswaId');
+  var header = ['No', 'Nama', 'Username', 'Status', 'Dikumpulkan', 'Terlambat', 'Nilai', 'Tuntas (KKM ' + (ev.kkm || 0) + ')'];
+  soal.forEach(function (q, i) { header.push('S' + (i + 1) + (q.tipe === 'ESAI' ? ' (esai)' : '')); });
+  header.push('Umpan balik');
+  var rows = h.baris.map(function (b, i) {
+    var j = jawaban[b.siswaId];
+    var r = [i + 1, b.nama, b.username, b.status, b.dikumpulkan ? isoKeWaktuLokal_(b.dikumpulkan).replace('T', ' ') : '', b.terlambat ? 'Ya' : '', b.nilaiAkhir === null ? '' : b.nilaiAkhir, b.tuntas === null ? '' : b.tuntas ? 'Ya' : 'Tidak'];
+    soal.forEach(function (q) {
+      if (!j || j.status === 'DIKERJAKAN') return r.push('');
+      if (q.tipe === 'ESAI') return r.push((j.skorEsai || {})[q.id] !== undefined ? j.skorEsai[q.id] : '');
+      var a = (j.jawaban || {})[q.id];
+      r.push(a === undefined ? '' : Number(a) === Number(q.kunci) ? 1 : 0);
+    });
+    r.push(j ? j.umpanBalik || '' : '');
+    return r;
+  });
+  var hasil = eksporKeSheet_('Nilai ' + ev.judul + ' - ' + ev.kelasNama + ' - ' + hariIni_(), header, rows);
+  catatLog_(ctx.user, 'EKSPOR_NILAI', ev.judul);
+  return hasil;
+}
+
+// ---------------------------------------------------------------------------
+// Jadwal mengajar & presensi
+// ---------------------------------------------------------------------------
+
+function trainerJadwal_(ctx) {
+  var user = ctx.user;
+  var hari = hariIni_();
+  var dari = logicIsDate_(ctx.payload.dari) ? ctx.payload.dari : logicAddDays_(hari, -7);
+  var sampai = logicIsDate_(ctx.payload.sampai) ? ctx.payload.sampai : logicAddDays_(hari, 21);
+  var kelasIds = kelasAksesStaf_(user);
+  var peta = petaData_();
+  var hadir = {};
+  dbSemua_('Presensi').forEach(function (p) { hadir[p.pertemuanId] = (hadir[p.pertemuanId] || 0) + 1; });
+  return dbFilter_('Pertemuan', function (m) {
+    if (m.tanggal < dari || m.tanggal > sampai) return false;
+    return user.peran === PERAN.ADMIN || m.trainerId === user.id || (!m.trainerId && kelasIds.indexOf(m.kelasId) >= 0);
+  })
+    .sort(urutPertemuan_)
+    .map(function (m) {
+      var f = formatPertemuan_(m, peta);
+      f.jumlahPresensi = hadir[m.id] || 0;
+      return f;
+    });
+}
+
+function pertemuanStaf_(user, id) {
+  var m = dbCari_('Pertemuan', id);
+  if (!m) gagal_('Pertemuan tidak ditemukan.');
+  if (user.peran !== PERAN.ADMIN && m.trainerId !== user.id) pastikanAksesKelas_(user, m.kelasId);
+  return m;
+}
+
+function trainerPresensi_(ctx) {
+  var m = pertemuanStaf_(ctx.user, ctx.payload.pertemuanId);
+  var presensi = indeksBy_(dbFilter_('Presensi', function (p) { return p.pertemuanId === m.id; }), 'siswaId');
+  return {
+    pertemuan: formatPertemuan_(m, petaData_()),
+    siswa: siswaDiKelas_(m.kelasId).map(function (s) {
+      var p = presensi[s.id];
+      return { id: s.id, nama: s.nama, username: s.username, status: p ? p.status : '', catatan: p ? p.catatan : '' };
+    }),
+  };
+}
+
+function trainerPresensiSimpan_(ctx) {
+  var p = ctx.payload;
+  var m = pertemuanStaf_(ctx.user, p.pertemuanId);
+  if (m.status === 'BATAL') gagal_('Pertemuan ini dibatalkan.');
+  if (m.tanggal > hariIni_()) gagal_('Presensi hanya dapat diisi pada atau setelah tanggal pertemuan.');
+  var anggota = indeksBy_(siswaDiKelas_(m.kelasId));
+  var ada = indeksBy_(dbFilter_('Presensi', function (x) { return x.pertemuanId === m.id; }), 'siswaId');
+  var tambah = [];
+  var ubah = [];
+  (p.data || []).forEach(function (d) {
+    if (!anggota[d.siswaId]) return;
+    var status = vPilihan_(String(d.status || ''), ['H', 'I', 'S', 'A', ''], 'Status presensi');
+    var catatan = vTeks_(d.catatan, 'Catatan', { maks: 300 });
+    if (ada[d.siswaId]) ubah.push({ id: ada[d.siswaId].id, status: status, catatan: catatan, dicatat: sekarangIso_() });
+    else if (status) tambah.push({ id: idBaru_('P'), pertemuanId: m.id, siswaId: d.siswaId, status: status, catatan: catatan, dicatat: sekarangIso_() });
+  });
+  dbUbahBanyak_('Presensi', ubah);
+  dbTambahBanyak_('Presensi', tambah);
+  dbUbah_('Pertemuan', m.id, {
+    jurnal: vTeks_(p.jurnal, 'Jurnal', { maks: 5000 }),
+    status: m.status === 'TERJADWAL' || m.status === 'KONFLIK' ? 'SELESAI' : m.status,
+  });
+  var kls = dbCari_('Kelas', m.kelasId);
+  catatLog_(ctx.user, 'PRESENSI', m.tanggal + ' ' + (kls ? kls.nama : m.kelasId));
+  return { tersimpan: tambah.length + ubah.length };
+}
+
+// ---------------------------------------------------------------------------
+// Rekap nilai kelas
+// ---------------------------------------------------------------------------
+
+function trainerRekap_(ctx) {
+  var kelasId = vTeks_(ctx.payload.kelasId, 'Kelas', { wajib: true, maks: 40 });
+  pastikanAksesKelas_(ctx.user, kelasId);
+  var kelas = dbCari_('Kelas', kelasId);
+  var evaluasi = dbFilter_('Evaluasi', function (e) { return e.kelasId === kelasId && e.terbit; }).sort(function (a, b) {
+    return String(a.dibuat).localeCompare(String(b.dibuat));
+  });
+  var evIds = indeksBy_(evaluasi);
+  var jawaban = dbFilter_('Jawaban', function (j) { return evIds[j.evaluasiId]; });
+  var pertemuan = dbFilter_('Pertemuan', function (m) { return m.kelasId === kelasId && m.status !== 'BATAL'; });
+  var pIds = indeksBy_(pertemuan);
+  var presensi = dbFilter_('Presensi', function (p) { return pIds[p.pertemuanId]; });
+  var tercatat = unik_(presensi.map(function (p) { return p.pertemuanId; })).length;
+  var baris = siswaDiKelas_(kelasId).map(function (s) {
+    var nilai = evaluasi.map(function (e) {
+      var j = jawaban.filter(function (x) { return x.evaluasiId === e.id && x.siswaId === s.id; })[0];
+      return j && j.status === 'DINILAI' ? j.nilaiAkhir : null;
+    });
+    var milik = presensi.filter(function (p) { return p.siswaId === s.id; });
+    var hadir = milik.filter(function (p) { return p.status === 'H'; }).length;
+    return {
+      siswaId: s.id,
+      nama: s.nama,
+      username: s.username,
+      nilai: nilai,
+      rataRata: logicStats_(nilai.filter(function (v) { return v !== null; }), 0).rataRata,
+      hadir: hadir,
+      izin: milik.filter(function (p) { return p.status === 'I'; }).length,
+      sakit: milik.filter(function (p) { return p.status === 'S'; }).length,
+      alpa: milik.filter(function (p) { return p.status === 'A'; }).length,
+      persenHadir: tercatat ? Math.round((hadir / tercatat) * 100) : null,
+    };
+  });
+  return {
+    kelas: { id: kelas.id, nama: kelas.nama },
+    evaluasi: evaluasi.map(function (e) { return { id: e.id, judul: e.judul, tipe: e.tipe, kkm: e.kkm }; }),
+    baris: baris,
+    pertemuanTercatat: tercatat,
+  };
+}
+
+function trainerRekapEkspor_(ctx) {
+  var r = trainerRekap_(ctx);
+  var header = ['No', 'Nama', 'Username']
+    .concat(r.evaluasi.map(function (e) { return e.judul; }))
+    .concat(['Rata-rata', 'Hadir', 'Izin', 'Sakit', 'Alpa', '% Hadir']);
+  var rows = r.baris.map(function (b, i) {
+    return [i + 1, b.nama, b.username]
+      .concat(b.nilai.map(function (v) { return v === null ? '' : v; }))
+      .concat([b.rataRata === null ? '' : b.rataRata, b.hadir, b.izin, b.sakit, b.alpa, b.persenHadir === null ? '' : b.persenHadir]);
+  });
+  var hasil = eksporKeSheet_('Rekap ' + r.kelas.nama + ' - ' + hariIni_(), header, rows);
+  catatLog_(ctx.user, 'EKSPOR_REKAP', r.kelas.nama);
+  return hasil;
+}
+
+// ===== 08_ApiAdmin.js =====
+/**
+ * Fitur admin: pengguna, kelas, ruang, pola jadwal, pertemuan, pengaturan, otomasi, dan log.
+ */
+
+function adminBeranda_() {
+  var pengguna = dbSemua_('Pengguna');
+  var peta = petaData_();
+  var hari = hariIni_();
+  var senin = logicMondayOf_(hari);
+  var pertemuan = dbSemua_('Pertemuan');
+  var depan = pertemuan.filter(function (m) { return m.tanggal >= hari && m.tanggal <= logicAddDays_(hari, 13); });
+  var konflik = logicDetectConflicts_(depan);
+  var byId = indeksBy_(pertemuan);
+  return {
+    jumlah: {
+      siswa: pengguna.filter(function (u) { return u.peran === PERAN.SISWA && u.aktif; }).length,
+      trainer: pengguna.filter(function (u) { return u.peran === PERAN.TRAINER && u.aktif; }).length,
+      kelas: dbFilter_('Kelas', function (k) { return k.aktif; }).length,
+      ruang: dbFilter_('Ruang', function (r) { return r.aktif; }).length,
+      pertemuanMingguIni: pertemuan.filter(function (m) {
+        return m.tanggal >= senin && m.tanggal <= logicAddDays_(senin, 6) && m.status !== 'BATAL';
+      }).length,
+    },
+    konflik: konflik.slice(0, 30).map(function (c) {
+      return {
+        jenis: c.jenis,
+        tanggal: c.tanggal,
+        pertemuan: c.ids.map(function (id) { return formatPertemuan_(byId[id], peta); }),
+      };
+    }),
+    hariIni: depan
+      .filter(function (m) { return m.tanggal === hari; })
+      .sort(urutPertemuan_)
+      .map(function (m) { return formatPertemuan_(m, peta); }),
+    otomasi: statusOtomasi_(),
+    log: dbSemua_('Log').slice(-8).reverse(),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Pengguna
+// ---------------------------------------------------------------------------
+
+function adminPengguna_(ctx) {
+  var peran = ctx.payload.peran;
+  var kelas = indeksBy_(dbSemua_('Kelas'));
+  var mengampu = {};
+  dbSemua_('Kelas').forEach(function (k) {
+    (k.trainerIds || []).forEach(function (t) { (mengampu[t] = mengampu[t] || []).push(k.nama); });
+  });
+  return dbFilter_('Pengguna', function (u) { return !peran || u.peran === peran; })
+    .sort(function (a, b) { return a.nama.localeCompare(b.nama); })
+    .map(function (u) {
+      var o = penggunaPublik_(u);
+      o.kelasNama = (u.kelasIds || []).map(function (id) { return kelas[id] ? kelas[id].nama : '?'; });
+      o.mengampu = mengampu[u.id] || [];
+      return o;
+    });
+}
+
+function jumlahAdminAktif_(kecualiId) {
+  return dbFilter_('Pengguna', function (u) { return u.peran === PERAN.ADMIN && u.aktif && u.id !== kecualiId; }).length;
+}
+
+function adminPenggunaSimpan_(ctx) {
+  var p = ctx.payload;
+  var lama = p.id ? dbCari_('Pengguna', p.id) : null;
+  if (p.id && !lama) gagal_('Pengguna tidak ditemukan.');
+  var peran = vPilihan_(p.peran, [PERAN.ADMIN, PERAN.TRAINER, PERAN.SISWA], 'Peran');
+  var username = normalisasiUsername_(p.username);
+  var bentrok = cariPenggunaByUsername_(username);
+  if (bentrok && (!lama || bentrok.id !== lama.id)) gagal_('Username "' + username + '" sudah dipakai.');
+  var kelas = indeksBy_(dbSemua_('Kelas'));
+  var kelasIds = peran === PERAN.SISWA ? unik_(p.kelasIds || []).filter(function (id) { return kelas[id]; }) : [];
+  var aktif = p.aktif === undefined ? true : vBool_(p.aktif);
+  var data = {
+    peran: peran,
+    nama: vTeks_(p.nama, 'Nama', { wajib: true, maks: 100 }),
+    username: username,
+    telepon: vTeks_(p.telepon, 'Telepon', { maks: 30 }),
+    kelasIds: kelasIds,
+    aktif: aktif,
+  };
+
+  if (lama) {
+    if (lama.id === ctx.user.id && (peran !== PERAN.ADMIN || !aktif)) gagal_('Anda tidak dapat menurunkan peran atau menonaktifkan akun sendiri.');
+    if (lama.peran === PERAN.ADMIN && (peran !== PERAN.ADMIN || !aktif) && jumlahAdminAktif_(lama.id) === 0) gagal_('Harus ada minimal satu admin aktif.');
+    var sandiBaru = '';
+    if (p.sandi) {
+      sandiBaru = aturSandiPengguna_(data, p.sandi);
+    }
+    dbUbah_('Pengguna', lama.id, data);
+    if (!aktif || sandiBaru) authAkhiriSesi_(lama.id);
+    catatLog_(ctx.user, 'PENGGUNA_UBAH', data.username);
+    return { id: lama.id, sandiAwal: sandiBaru };
+  }
+
+  var baru = Object.assign({ id: idBaru_('U'), dibuat: sekarangIso_(), loginTerakhir: '' }, data);
+  var sandi = aturSandiPengguna_(baru, p.sandi);
+  dbTambah_('Pengguna', baru);
+  catatLog_(ctx.user, 'PENGGUNA_TAMBAH', peran + ' ' + username);
+  return { id: baru.id, sandiAwal: sandi };
+}
+
+function adminPenggunaResetSandi_(ctx) {
+  var u = dbCari_('Pengguna', ctx.payload.id);
+  if (!u) gagal_('Pengguna tidak ditemukan.');
+  var sandi = aturSandiPengguna_(u, '');
+  dbUbah_('Pengguna', u.id, { hashSandi: u.hashSandi, garam: u.garam, wajibGantiSandi: true });
+  authAkhiriSesi_(u.id);
+  catatLog_(ctx.user, 'RESET_SANDI', u.username);
+  return { sandi: sandi, username: u.username };
+}
+
+function adminPenggunaHapus_(ctx) {
+  var u = dbCari_('Pengguna', ctx.payload.id);
+  if (!u) gagal_('Pengguna tidak ditemukan.');
+  if (u.id === ctx.user.id) gagal_('Anda tidak dapat menghapus akun sendiri.');
+  if (u.peran === PERAN.ADMIN && jumlahAdminAktif_(u.id) === 0) gagal_('Harus ada minimal satu admin aktif.');
+  authAkhiriSesi_(u.id);
+  if (!ctx.payload.permanen) {
+    dbUbah_('Pengguna', u.id, { aktif: false });
+    catatLog_(ctx.user, 'PENGGUNA_NONAKTIF', u.username);
+    return { nonaktif: true };
+  }
+  var ringkasan = { jawaban: 0, presensi: 0, pola: 0 };
+  if (u.peran === PERAN.SISWA) {
+    var jw = dbFilter_('Jawaban', function (j) { return j.siswaId === u.id; });
+    jw.forEach(function (j) { buangFile_(j.fileId); });
+    ringkasan.jawaban = dbHapusBanyak_('Jawaban', jw.map(function (j) { return j.id; }));
+    ringkasan.presensi = dbHapusBanyak_('Presensi', dbFilter_('Presensi', function (p) { return p.siswaId === u.id; }).map(function (p) { return p.id; }));
+  } else {
+    dbUbahBanyak_('Kelas', dbFilter_('Kelas', function (k) { return (k.trainerIds || []).indexOf(u.id) >= 0; }).map(function (k) {
+      return { id: k.id, trainerIds: k.trainerIds.filter(function (t) { return t !== u.id; }) };
+    }));
+    var pola = dbFilter_('PolaJadwal', function (s) { return s.trainerId === u.id; });
+    ringkasan.pola = dbUbahBanyak_('PolaJadwal', pola.map(function (s) { return { id: s.id, trainerId: '' }; }));
+    var hari = hariIni_();
+    dbUbahBanyak_('Pertemuan', dbFilter_('Pertemuan', function (m) { return m.trainerId === u.id && m.tanggal >= hari; }).map(function (m) {
+      return { id: m.id, trainerId: '' };
+    }));
+  }
+  dbHapus_('Pengguna', u.id);
+  catatLog_(ctx.user, 'PENGGUNA_HAPUS', u.peran + ' ' + u.username);
+  return { dihapus: true, ringkasan: ringkasan };
+}
+
+function adminPenggunaImpor_(ctx) {
+  var parsed = logicParseImport_(ctx.payload.teks, dbSemua_('Kelas'));
+  var galat = parsed.errors.slice();
+  var dibuat = [];
+  var baru = [];
+  var dipakai = {};
+  dbSemua_('Pengguna').forEach(function (u) { dipakai[u.username] = true; });
+  parsed.rows.forEach(function (r) {
+    try {
+      var username = normalisasiUsername_(r.username);
+      if (dipakai[username]) gagal_('Baris ' + r.baris + ': username "' + username + '" sudah dipakai.');
+      var u = {
+        id: idBaru_('U'),
+        peran: PERAN.SISWA,
+        nama: vTeks_(r.nama, 'Baris ' + r.baris + ': nama', { wajib: true, maks: 100 }),
+        username: username,
+        telepon: '',
+        kelasIds: r.kelasIds,
+        aktif: true,
+        dibuat: sekarangIso_(),
+        loginTerakhir: '',
+      };
+      var sandi = aturSandiPengguna_(u, r.sandi);
+      dipakai[username] = true;
+      baru.push(u);
+      dibuat.push({ nama: u.nama, username: username, sandi: sandi });
+    } catch (e) {
+      if (e instanceof AppError_) galat.push(e.message.indexOf('Baris') === 0 ? e.message : 'Baris ' + r.baris + ': ' + e.message);
+      else throw e;
+    }
+  });
+  dbTambahBanyak_('Pengguna', baru);
+  if (baru.length) catatLog_(ctx.user, 'IMPOR_SISWA', baru.length + ' siswa');
+  return { dibuat: dibuat, galat: galat };
+}
+
+// ---------------------------------------------------------------------------
+// Kelas
+// ---------------------------------------------------------------------------
+
+function adminKelas_() {
+  var peta = petaData_();
+  var jumlah = jumlahSiswaPerKelas_();
+  var pola = dbSemua_('PolaJadwal');
+  return dbSemua_('Kelas')
+    .sort(function (a, b) { return a.nama.localeCompare(b.nama); })
+    .map(function (k) {
+      return Object.assign(k, {
+        jumlahSiswa: jumlah[k.id] || 0,
+        trainerNama: (k.trainerIds || []).map(function (id) { return namaDari_(peta.pengguna, id); }).filter(Boolean),
+        ruangTetapNama: namaDari_(peta.ruang, k.ruangTetapId),
+        jumlahPola: pola.filter(function (s) { return s.kelasId === k.id; }).length,
+      });
+    });
+}
+
+function adminKelasSimpan_(ctx) {
+  var p = ctx.payload;
+  var lama = p.id ? dbCari_('Kelas', p.id) : null;
+  if (p.id && !lama) gagal_('Kelas tidak ditemukan.');
+  var nama = vTeks_(p.nama, 'Nama kelas', { wajib: true, maks: 100 });
+  var bentrok = dbFilter_('Kelas', function (k) { return k.nama.toLowerCase() === nama.toLowerCase() && (!lama || k.id !== lama.id); });
+  if (bentrok.length) gagal_('Nama kelas "' + nama + '" sudah dipakai.');
+  var pengguna = indeksBy_(dbSemua_('Pengguna'));
+  var trainerIds = unik_(p.trainerIds || []).filter(function (id) {
+    return pengguna[id] && (pengguna[id].peran === PERAN.TRAINER || pengguna[id].peran === PERAN.ADMIN);
+  });
+  var modeRuang = vPilihan_(p.modeRuang || 'ROTASI', ['ROTASI', 'TETAP'], 'Mode ruang');
+  var ruangTetapId = modeRuang === 'TETAP' ? vTeks_(p.ruangTetapId, 'Ruang tetap', { wajib: true, maks: 40 }) : '';
+  if (ruangTetapId && !dbCari_('Ruang', ruangTetapId)) gagal_('Ruang tetap tidak ditemukan.');
+  var data = {
+    nama: nama,
+    program: vTeks_(p.program, 'Program', { maks: 100 }),
+    jenjang: vTeks_(p.jenjang, 'Jenjang', { maks: 50 }),
+    deskripsi: vTeks_(p.deskripsi, 'Deskripsi', { maks: 1000 }),
+    trainerIds: trainerIds,
+    modeRuang: modeRuang,
+    ruangTetapId: ruangTetapId,
+    aktif: p.aktif === undefined ? true : vBool_(p.aktif),
+  };
+  var id;
+  if (lama) {
+    id = lama.id;
+    dbUbah_('Kelas', id, data);
+  } else {
+    id = idBaru_('K');
+    dbTambah_('Kelas', Object.assign({ id: id, dibuat: sekarangIso_() }, data));
+  }
+  catatLog_(ctx.user, lama ? 'KELAS_UBAH' : 'KELAS_TAMBAH', nama);
+  var sinkron = lama && (lama.modeRuang !== modeRuang || lama.ruangTetapId !== ruangTetapId || lama.aktif !== data.aktif) ? sinkronJikaOtomatis_(ctx.user) : null;
+  return { id: id, sinkron: sinkron };
+}
+
+function adminKelasAnggota_(ctx) {
+  var kelas = dbCari_('Kelas', ctx.payload.kelasId);
+  if (!kelas) gagal_('Kelas tidak ditemukan.');
+  var pilih = {};
+  (ctx.payload.siswaIds || []).forEach(function (id) { pilih[id] = true; });
+  var ubah = [];
+  dbFilter_('Pengguna', function (u) { return u.peran === PERAN.SISWA; }).forEach(function (u) {
+    var ids = u.kelasIds || [];
+    var punya = ids.indexOf(kelas.id) >= 0;
+    if (pilih[u.id] && !punya) ubah.push({ id: u.id, kelasIds: ids.concat([kelas.id]) });
+    if (!pilih[u.id] && punya) ubah.push({ id: u.id, kelasIds: ids.filter(function (k) { return k !== kelas.id; }) });
+  });
+  dbUbahBanyak_('Pengguna', ubah);
+  catatLog_(ctx.user, 'KELAS_ANGGOTA', kelas.nama + ' (' + ubah.length + ' perubahan)');
+  return { diubah: ubah.length, jumlah: Object.keys(pilih).length };
+}
+
+function adminKelasHapus_(ctx) {
+  var k = dbCari_('Kelas', ctx.payload.id);
+  if (!k) gagal_('Kelas tidak ditemukan.');
+  if (String(ctx.payload.konfirmasi || '').trim() !== k.nama) gagal_('Ketik nama kelas dengan tepat untuk konfirmasi penghapusan.');
+  var r = {};
+  dbUbahBanyak_('Pengguna', dbFilter_('Pengguna', function (u) { return (u.kelasIds || []).indexOf(k.id) >= 0; }).map(function (u) {
+    return { id: u.id, kelasIds: u.kelasIds.filter(function (x) { return x !== k.id; }) };
+  }));
+  var pertemuan = dbFilter_('Pertemuan', function (m) { return m.kelasId === k.id; }).map(function (m) { return m.id; });
+  var pSet = {};
+  pertemuan.forEach(function (id) { pSet[id] = true; });
+  r.presensi = dbHapusBanyak_('Presensi', dbFilter_('Presensi', function (p) { return pSet[p.pertemuanId]; }).map(function (p) { return p.id; }));
+  r.pertemuan = dbHapusBanyak_('Pertemuan', pertemuan);
+  r.pola = dbHapusBanyak_('PolaJadwal', dbFilter_('PolaJadwal', function (s) { return s.kelasId === k.id; }).map(function (s) { return s.id; }));
+  var materi = dbFilter_('Materi', function (m) { return m.kelasId === k.id; });
+  materi.forEach(function (m) { buangFile_(m.fileId); });
+  r.materi = dbHapusBanyak_('Materi', materi.map(function (m) { return m.id; }));
+  var evIds = dbFilter_('Evaluasi', function (e) { return e.kelasId === k.id; }).map(function (e) { return e.id; });
+  r.evaluasi = evIds.length;
+  hapusEvaluasiBeserta_(evIds);
+  dbHapus_('Kelas', k.id);
+  catatLog_(ctx.user, 'KELAS_HAPUS', k.nama + ' ' + JSON.stringify(r));
+  return r;
+}
+
+// ---------------------------------------------------------------------------
+// Ruang
+// ---------------------------------------------------------------------------
+
+function adminRuang_() {
+  var hari = hariIni_();
+  var pakai = {};
+  dbSemua_('Pertemuan').forEach(function (m) {
+    if (m.tanggal >= hari && m.status !== 'BATAL' && m.ruangId) pakai[m.ruangId] = (pakai[m.ruangId] || 0) + 1;
+  });
+  return dbSemua_('Ruang')
+    .sort(function (a, b) { return (a.urutan || 0) - (b.urutan || 0) || a.nama.localeCompare(b.nama); })
+    .map(function (r) { return Object.assign(r, { pertemuanMendatang: pakai[r.id] || 0 }); });
+}
+
+function adminRuangSimpan_(ctx) {
+  var p = ctx.payload;
+  var lama = p.id ? dbCari_('Ruang', p.id) : null;
+  if (p.id && !lama) gagal_('Ruang tidak ditemukan.');
+  var data = {
+    nama: vTeks_(p.nama, 'Nama ruang', { wajib: true, maks: 80 }),
+    kapasitas: vAngka_(p.kapasitas, 'Kapasitas', { bulat: true, min: 0, maks: 1000 }),
+    lokasi: vTeks_(p.lokasi, 'Lokasi', { maks: 200 }),
+    urutan: vAngka_(p.urutan, 'Urutan', { bulat: true, min: 0, maks: 999, bawaan: dbSemua_('Ruang').length + 1 }),
+    aktif: p.aktif === undefined ? true : vBool_(p.aktif),
+  };
+  var id;
+  if (lama) {
+    id = lama.id;
+    dbUbah_('Ruang', id, data);
+    if (lama.aktif && !data.aktif) lepasRuangDariPertemuan_(id);
+  } else {
+    id = idBaru_('R');
+    dbTambah_('Ruang', Object.assign({ id: id }, data));
+  }
+  catatLog_(ctx.user, lama ? 'RUANG_UBAH' : 'RUANG_TAMBAH', data.nama);
+  return { id: id, sinkron: sinkronJikaOtomatis_(ctx.user) };
+}
+
+/** Pertemuan mendatang yang memakai ruang ini dikosongkan ruangnya (ditandai KONFLIK hingga ditangani). */
+function lepasRuangDariPertemuan_(ruangId) {
+  var hari = hariIni_();
+  return dbUbahBanyak_(
+    'Pertemuan',
+    dbFilter_('Pertemuan', function (m) { return m.ruangId === ruangId && m.tanggal >= hari && m.status !== 'SELESAI'; }).map(function (m) {
+      return { id: m.id, ruangId: '', status: m.status === 'BATAL' ? 'BATAL' : 'KONFLIK' };
+    }),
+  );
+}
+
+function adminRuangHapus_(ctx) {
+  var r = dbCari_('Ruang', ctx.payload.id);
+  if (!r) gagal_('Ruang tidak ditemukan.');
+  var terdampak = lepasRuangDariPertemuan_(r.id);
+  dbUbahBanyak_('Kelas', dbFilter_('Kelas', function (k) { return k.ruangTetapId === r.id; }).map(function (k) {
+    return { id: k.id, ruangTetapId: '', modeRuang: 'ROTASI' };
+  }));
+  dbHapus_('Ruang', r.id);
+  catatLog_(ctx.user, 'RUANG_HAPUS', r.nama);
+  return { terdampak: terdampak, sinkron: sinkronJikaOtomatis_(ctx.user) };
+}
+
+// ---------------------------------------------------------------------------
+// Pola jadwal mingguan
+// ---------------------------------------------------------------------------
+
+function adminPola_() {
+  var peta = petaData_();
+  return dbSemua_('PolaJadwal')
+    .map(function (s) {
+      return Object.assign(s, {
+        hariNama: HARI[s.hari] || '?',
+        kelasNama: namaDari_(peta.kelas, s.kelasId),
+        trainerNama: namaDari_(peta.pengguna, s.trainerId),
+      });
+    })
+    .sort(function (a, b) { return a.kelasNama.localeCompare(b.kelasNama) || a.hari - b.hari || a.mulai.localeCompare(b.mulai); });
+}
+
+function adminPolaSimpan_(ctx) {
+  var p = ctx.payload;
+  var lama = p.id ? dbCari_('PolaJadwal', p.id) : null;
+  if (p.id && !lama) gagal_('Pola jadwal tidak ditemukan.');
+  var kelasId = vTeks_(p.kelasId, 'Kelas', { wajib: true, maks: 40 });
+  if (!dbCari_('Kelas', kelasId)) gagal_('Kelas tidak ditemukan.');
+  var trainerId = vTeks_(p.trainerId, 'Trainer', { maks: 40 });
+  if (trainerId) {
+    var t = dbCari_('Pengguna', trainerId);
+    if (!t || (t.peran !== PERAN.TRAINER && t.peran !== PERAN.ADMIN)) gagal_('Trainer tidak valid.');
+  }
+  var data = {
+    kelasId: kelasId,
+    hari: vAngka_(p.hari, 'Hari', { wajib: true, bulat: true, min: 1, maks: 7 }),
+    mulai: vJam_(p.mulai, 'Jam mulai', true),
+    selesai: vJam_(p.selesai, 'Jam selesai', true),
+    mapel: vTeks_(p.mapel, 'Mata pelajaran', { maks: 80 }),
+    trainerId: trainerId,
+    aktif: p.aktif === undefined ? true : vBool_(p.aktif),
+  };
+  if (logicTimeToMin_(data.selesai) <= logicTimeToMin_(data.mulai)) gagal_('Jam selesai harus setelah jam mulai.');
+  var id;
+  if (lama) {
+    id = lama.id;
+    dbUbah_('PolaJadwal', id, data);
+  } else {
+    id = idBaru_('S');
+    dbTambah_('PolaJadwal', Object.assign({ id: id }, data));
+  }
+  catatLog_(ctx.user, lama ? 'POLA_UBAH' : 'POLA_TAMBAH', dbCari_('Kelas', kelasId).nama + ' ' + HARI[data.hari] + ' ' + data.mulai);
+  return { id: id, sinkron: sinkronJikaOtomatis_(ctx.user) };
+}
+
+function adminPolaHapus_(ctx) {
+  var s = dbCari_('PolaJadwal', ctx.payload.id);
+  if (!s) gagal_('Pola jadwal tidak ditemukan.');
+  dbHapus_('PolaJadwal', s.id);
+  var kls = dbCari_('Kelas', s.kelasId);
+  catatLog_(ctx.user, 'POLA_HAPUS', (kls ? kls.nama : s.kelasId) + ' ' + HARI[s.hari] + ' ' + s.mulai);
+  return { sinkron: sinkronJikaOtomatis_(ctx.user) };
+}
+
+// ---------------------------------------------------------------------------
+// Pertemuan (jadwal nyata)
+// ---------------------------------------------------------------------------
+
+function adminPertemuan_(ctx) {
+  var p = ctx.payload;
+  var hari = hariIni_();
+  var dari = logicIsDate_(p.dari) ? p.dari : logicMondayOf_(hari);
+  var sampai = logicIsDate_(p.sampai) ? p.sampai : logicAddDays_(dari, 13);
+  var peta = petaData_();
+  var semua = dbFilter_('Pertemuan', function (m) { return m.tanggal >= dari && m.tanggal <= sampai; });
+  var konflik = logicDetectConflicts_(semua);
+  var tanda = {};
+  konflik.forEach(function (c) {
+    c.ids.forEach(function (id) { (tanda[id] = tanda[id] || []).push(c.jenis); });
+  });
+  var list = semua
+    .filter(function (m) {
+      return (!p.kelasId || m.kelasId === p.kelasId) && (!p.ruangId || m.ruangId === p.ruangId) && (!p.trainerId || m.trainerId === p.trainerId);
+    })
+    .sort(urutPertemuan_)
+    .map(function (m) {
+      var f = formatPertemuan_(m, peta);
+      f.konflik = unik_(tanda[m.id] || []);
+      return f;
+    });
+  return {
+    dari: dari,
+    sampai: sampai,
+    pertemuan: list,
+    jumlahKonflik: konflik.length,
+    opsi: opsiJadwal_(),
+  };
+}
+
+function opsiJadwal_() {
+  return {
+    kelas: dbSemua_('Kelas')
+      .filter(function (k) { return k.aktif; })
+      .map(function (k) { return { id: k.id, nama: k.nama }; })
+      .sort(function (a, b) { return a.nama.localeCompare(b.nama); }),
+    ruang: dbSemua_('Ruang')
+      .filter(function (r) { return r.aktif; })
+      .sort(function (a, b) { return (a.urutan || 0) - (b.urutan || 0); })
+      .map(function (r) { return { id: r.id, nama: r.nama, kapasitas: r.kapasitas }; }),
+    trainer: dbSemua_('Pengguna')
+      .filter(function (u) { return u.aktif && (u.peran === PERAN.TRAINER || u.peran === PERAN.ADMIN); })
+      .map(function (u) { return { id: u.id, nama: u.nama, peran: u.peran }; })
+      .sort(function (a, b) { return a.nama.localeCompare(b.nama); }),
+  };
+}
+
+function adminPertemuanSimpan_(ctx) {
+  var p = ctx.payload;
+  var lama = p.id ? dbCari_('Pertemuan', p.id) : null;
+  if (p.id && !lama) gagal_('Pertemuan tidak ditemukan.');
+  var kelasId = vTeks_(p.kelasId, 'Kelas', { wajib: true, maks: 40 });
+  if (!dbCari_('Kelas', kelasId)) gagal_('Kelas tidak ditemukan.');
+  var data = {
+    kelasId: kelasId,
+    tanggal: vTanggal_(p.tanggal, 'Tanggal', true),
+    mulai: vJam_(p.mulai, 'Jam mulai', true),
+    selesai: vJam_(p.selesai, 'Jam selesai', true),
+    mapel: vTeks_(p.mapel, 'Mata pelajaran', { maks: 80 }),
+    trainerId: vTeks_(p.trainerId, 'Trainer', { maks: 40 }),
+    ruangId: vTeks_(p.ruangId, 'Ruang', { maks: 40 }),
+    catatan: vTeks_(p.catatan, 'Catatan', { maks: 1000 }),
+  };
+  if (logicTimeToMin_(data.selesai) <= logicTimeToMin_(data.mulai)) gagal_('Jam selesai harus setelah jam mulai.');
+  if (data.trainerId && !dbCari_('Pengguna', data.trainerId)) gagal_('Trainer tidak ditemukan.');
+  var lainnya = dbFilter_('Pertemuan', function (m) { return m.tanggal === data.tanggal && (!lama || m.id !== lama.id) && m.status !== 'BATAL'; });
+
+  if (data.ruangId === 'AUTO') {
+    var jumlah = jumlahSiswaPerKelas_();
+    var kelas = dbSemua_('Kelas').map(function (k) { return Object.assign(k, { jumlahSiswa: jumlah[k.id] || 0 }); });
+    var classIndex = {};
+    kelas.sort(function (a, b) { return a.nama.localeCompare(b.nama); }).forEach(function (k, i) { classIndex[k.id] = i; });
+    var target = Object.assign({ slotId: '' }, data);
+    var pilih = logicAssignRooms_({
+      meetings: [target],
+      occupying: lainnya,
+      rooms: dbSemua_('Ruang')
+        .filter(function (r) { return r.aktif; })
+        .sort(function (a, b) { return (a.urutan || 0) - (b.urutan || 0); }),
+      classById: indeksBy_(kelas),
+      classIndex: classIndex,
+      slotOrdinal: {},
+      slotsPerClass: {},
+      rotationUnit: 'MINGGUAN',
+    });
+    data.ruangId = pilih.get(target) || '';
+    if (!data.ruangId) gagal_('Tidak ada ruang kosong pada waktu tersebut.');
+  } else if (data.ruangId && !dbCari_('Ruang', data.ruangId)) {
+    gagal_('Ruang tidak ditemukan.');
+  }
+
+  var bentrok = logicDetectConflicts_(lainnya.concat([Object.assign({ id: '__baru' }, data, { status: 'TERJADWAL' })]))
+    .filter(function (c) { return c.ids.indexOf('__baru') >= 0 && c.jenis !== 'TANPA_RUANG'; });
+  if (bentrok.length && !vBool_(p.paksa)) {
+    var peta = petaData_();
+    var byId = indeksBy_(lainnya);
+    return {
+      perluKonfirmasi: true,
+      konflik: bentrok.map(function (c) {
+        var lain = byId[c.ids[0] === '__baru' ? c.ids[1] : c.ids[0]];
+        var f = formatPertemuan_(lain, peta);
+        var jenis = { RUANG: 'Ruang ' + f.ruangNama + ' sudah dipakai', TRAINER: 'Trainer ' + f.trainerNama + ' sudah mengajar', KELAS: 'Kelas ' + f.kelasNama + ' sudah ada pertemuan' }[c.jenis];
+        return jenis + ' (' + f.kelasNama + ', ' + f.mulai + '–' + f.selesai + ')';
+      }),
+    };
+  }
+
+  var now = sekarangIso_();
+  var status = lama && (lama.status === 'SELESAI' || lama.status === 'BATAL') ? lama.status : data.ruangId ? 'TERJADWAL' : 'KONFLIK';
+  var simpan = Object.assign(data, { status: status, terkunci: true, diubah: now, diubahOleh: ctx.user.nama });
+  if (lama) {
+    dbUbah_('Pertemuan', lama.id, simpan);
+    catatLog_(ctx.user, 'PERTEMUAN_UBAH', data.tanggal + ' ' + data.mulai);
+    return { id: lama.id };
+  }
+  var id = idBaru_('T');
+  dbTambah_('Pertemuan', Object.assign({ id: id, slotId: '', sumber: 'MANUAL', jurnal: '' }, simpan));
+  catatLog_(ctx.user, 'PERTEMUAN_TAMBAH', data.tanggal + ' ' + data.mulai);
+  return { id: id };
+}
+
+function adminPertemuanStatus_(ctx) {
+  var p = ctx.payload;
+  var m = dbCari_('Pertemuan', p.id);
+  if (!m) gagal_('Pertemuan tidak ditemukan.');
+  var aksi = vPilihan_(p.aksi, ['BATAL', 'AKTIFKAN', 'SELESAI', 'KUNCI', 'BUKA_KUNCI'], 'Aksi');
+  var now = sekarangIso_();
+  var patch = { diubah: now, diubahOleh: ctx.user.nama };
+  if (aksi === 'BATAL') {
+    patch.status = 'BATAL';
+    patch.terkunci = true;
+    patch.catatan = vTeks_(p.alasan, 'Alasan', { maks: 500 }) || m.catatan;
+  } else if (aksi === 'AKTIFKAN') {
+    patch.status = m.ruangId ? 'TERJADWAL' : 'KONFLIK';
+  } else if (aksi === 'SELESAI') {
+    patch.status = 'SELESAI';
+  } else if (aksi === 'KUNCI') {
+    patch.terkunci = true;
+  } else {
+    patch.terkunci = false;
+    if (m.slotId) patch.sumber = 'OTOMATIS';
+  }
+  dbUbah_('Pertemuan', m.id, patch);
+  catatLog_(ctx.user, 'PERTEMUAN_' + aksi, m.tanggal + ' ' + m.mulai + ' ' + m.kelasId);
+  var sinkron = aksi === 'BUKA_KUNCI' ? sinkronJikaOtomatis_(ctx.user) : null;
+  return { sinkron: sinkron };
+}
+
+function adminPertemuanHapus_(ctx) {
+  var m = dbCari_('Pertemuan', ctx.payload.id);
+  if (!m) gagal_('Pertemuan tidak ditemukan.');
+  var slot = m.slotId ? dbCari_('PolaJadwal', m.slotId) : null;
+  if (slot && slot.aktif && m.tanggal >= hariIni_()) {
+    gagal_('Pertemuan ini berasal dari pola jadwal dan akan dibuat ulang otomatis. Gunakan "Batalkan" untuk meniadakannya.');
+  }
+  dbHapusBanyak_('Presensi', dbFilter_('Presensi', function (p) { return p.pertemuanId === m.id; }).map(function (p) { return p.id; }));
+  dbHapus_('Pertemuan', m.id);
+  catatLog_(ctx.user, 'PERTEMUAN_HAPUS', m.tanggal + ' ' + m.mulai);
+  return true;
+}
+
+function adminJadwalBuat_(ctx) {
+  var p = ctx.payload;
+  var hasil = jadwalSinkron_({
+    mulai: p.mulai,
+    minggu: p.minggu,
+    rotasiUlang: vBool_(p.rotasiUlang),
+    user: ctx.user,
+  });
+  catatLog_(ctx.user, vBool_(p.rotasiUlang) ? 'JADWAL_ROTASI_ULANG' : 'JADWAL_BUAT', hasil);
+  return hasil;
+}
+
+// ---------------------------------------------------------------------------
+// Pengaturan, otomasi, log
+// ---------------------------------------------------------------------------
+
+function adminPengaturan_() {
+  var info = { spreadsheetUrl: '', folderUrl: '', appUrl: '' };
+  try {
+    info.spreadsheetUrl = dbSpreadsheet_().getUrl();
+  } catch (e) {
+    // abaikan
+  }
+  try {
+    info.folderUrl = folderAplikasi_().getUrl();
+  } catch (e) {
+    // abaikan
+  }
+  try {
+    info.appUrl = ScriptApp.getService().getUrl() || '';
+  } catch (e) {
+    // abaikan
+  }
+  return { pengaturan: pengaturanSemua_(), otomasi: statusOtomasi_(), info: info };
+}
+
+function adminPengaturanSimpan_(ctx) {
+  var p = ctx.payload;
+  pengaturanSimpan_({
+    namaLembaga: vTeks_(p.namaLembaga, 'Nama lembaga', { wajib: true, maks: 100 }),
+    mingguKeDepan: vAngka_(p.mingguKeDepan, 'Minggu ke depan', { wajib: true, bulat: true, min: 1, maks: 12 }),
+    unitRotasi: vPilihan_(p.unitRotasi, ['MINGGUAN', 'PERTEMUAN'], 'Unit rotasi'),
+    sinkronOtomatis: vBool_(p.sinkronOtomatis) ? 'TRUE' : 'FALSE',
+    tandaiSelesaiOtomatis: vBool_(p.tandaiSelesaiOtomatis) ? 'TRUE' : 'FALSE',
+    kkmDefault: vAngka_(p.kkmDefault, 'KKM', { wajib: true, min: 0, maks: 100 }),
+  });
+  catatLog_(ctx.user, 'PENGATURAN', '');
+  return pengaturanSemua_();
+}
+
+function adminOtomasiAtur_(ctx) {
+  var p = ctx.payload;
+  aturPemicu_('mingguan', vBool_(p.mingguan), vAngka_(p.hariMingguan, 'Hari', { bulat: true, min: 1, maks: 7, bawaan: 7 }), vAngka_(p.jamMingguan, 'Jam', { bulat: true, min: 0, maks: 23, bawaan: 20 }));
+  aturPemicu_('harian', vBool_(p.harian), null, vAngka_(p.jamHarian, 'Jam', { bulat: true, min: 0, maks: 23, bawaan: 1 }));
+  catatLog_(ctx.user, 'OTOMASI_ATUR', statusOtomasi_());
+  return statusOtomasi_();
+}
+
+function adminOtomasiJalankan_(ctx) {
+  var jenis = vPilihan_(ctx.payload.jenis, ['mingguan', 'harian'], 'Jenis otomasi');
+  var hasil = jenis === 'mingguan' ? jalankanOtomasiMingguan_(ctx.user) : jalankanOtomasiHarian_(ctx.user);
+  return hasil;
+}
+
+function adminLog_(ctx) {
+  var batas = Math.min(500, Number(ctx.payload.batas) || 200);
+  return dbSemua_('Log').slice(-batas).reverse();
+}
+
+// ===== 09_Otomasi.js =====
+/**
+ * Otomasi: membuat & merotasi jadwal pertemuan, pemeliharaan harian, dan pemicu (trigger) waktu.
+ * Semua otomasi juga dapat dijalankan manual oleh admin dari aplikasi atau menu Spreadsheet.
+ */
+
+var PEMICU = { mingguan: 'otomasiMingguan', harian: 'otomasiHarian' };
+
+function jumlahSiswaPerKelas_() {
+  var out = {};
+  dbSemua_('Pengguna').forEach(function (u) {
+    if (u.peran !== PERAN.SISWA || !u.aktif) return;
+    (u.kelasIds || []).forEach(function (k) { out[k] = (out[k] || 0) + 1; });
+  });
+  return out;
+}
+
+/**
+ * Buat pertemuan dari pola mingguan untuk N minggu ke depan dan pilih ruang secara bergiliran.
+ * Pertemuan yang dikunci (diubah manual), dibatalkan, atau sudah berisi presensi tidak diubah.
+ * @param {Object} opts {mulai?: 'YYYY-MM-DD', minggu?: number, rotasiUlang?: boolean, user?: Object}
+ */
+function jadwalSinkron_(opts) {
+  opts = opts || {};
+  dbPastikanModeTulis_();
+  var set = pengaturanSemua_();
+  var hari = hariIni_();
+  var mulai = opts.mulai && logicIsDate_(opts.mulai) && opts.mulai > hari ? opts.mulai : hari;
+  var minggu = opts.minggu ? Math.min(12, Math.max(1, Number(opts.minggu) || set.mingguKeDepan)) : set.mingguKeDepan;
+  var sampai = logicAddDays_(mulai, minggu * 7 - 1);
+  var jumlah = jumlahSiswaPerKelas_();
+  var kelas = dbSemua_('Kelas').map(function (k) { return Object.assign(k, { jumlahSiswa: jumlah[k.id] || 0 }); });
+
+  var rencana = logicPlanSchedule_({
+    slots: dbSemua_('PolaJadwal'),
+    classes: kelas,
+    rooms: dbSemua_('Ruang'),
+    existing: dbSemua_('Pertemuan'),
+    startDate: mulai,
+    endDate: sampai,
+    rotationUnit: set.unitRotasi,
+    reassign: !!opts.rotasiUlang,
+  });
+
+  var adaPresensi = {};
+  dbSemua_('Presensi').forEach(function (p) { adaPresensi[p.pertemuanId] = true; });
+  var hapus = rencana.remove.filter(function (m) { return !adaPresensi[m.id]; }).map(function (m) { return m.id; });
+  var dihapus = {};
+  hapus.forEach(function (id) { dihapus[id] = true; });
+  var now = sekarangIso_();
+  var oleh = opts.user ? opts.user.nama : 'Otomasi';
+
+  dbHapusBanyak_('Pertemuan', hapus);
+  dbUbahBanyak_(
+    'Pertemuan',
+    rencana.update
+      .filter(function (u) { return !dihapus[u.id]; })
+      .map(function (u) { return Object.assign(u, { diubah: now, diubahOleh: oleh }); }),
+  );
+  dbTambahBanyak_(
+    'Pertemuan',
+    rencana.create.map(function (m) { return Object.assign({ id: idBaru_('T'), jurnal: '' }, m, { diubah: now, diubahOleh: oleh }); }),
+  );
+  return {
+    dari: mulai,
+    sampai: sampai,
+    dibuat: rencana.create.length,
+    diperbarui: rencana.update.length,
+    dihapus: hapus.length,
+    tanpaRuang: rencana.unassigned.length,
+  };
+}
+
+function sinkronJikaOtomatis_(user) {
+  return pengaturanSemua_().sinkronOtomatis ? jadwalSinkron_({ user: user }) : null;
+}
+
+function tandaiPertemuanSelesai_() {
+  var hari = hariIni_();
+  return dbUbahBanyak_(
+    'Pertemuan',
+    dbFilter_('Pertemuan', function (m) { return m.tanggal < hari && m.status === 'TERJADWAL'; }).map(function (m) {
+      return { id: m.id, status: 'SELESAI' };
+    }),
+  );
+}
+
+/** Kuis yang waktunya sudah habis tetapi belum dikumpulkan akan dikumpulkan otomatis (tanpa jawaban). */
+function selesaikanKuisKedaluwarsa_() {
+  var evaluasi = indeksBy_(dbSemua_('Evaluasi'));
+  var now = Date.now();
+  var ubah = [];
+  dbFilter_('Jawaban', function (j) { return j.status === 'DIKERJAKAN'; }).forEach(function (j) {
+    var ev = evaluasi[j.evaluasiId];
+    if (!ev) return;
+    var batas = batasWaktuKuis_(ev, j);
+    if (!batas || now <= new Date(batas).getTime() + APP.TOLERANSI_KUIS_DETIK * 1000) return;
+    var n = nilaiKuis_(soalEvaluasi_(ev.id), Object.assign({}, j, { jawaban: {}, skorEsai: {}, nilaiManual: null }));
+    ubah.push({ id: j.id, jawaban: {}, dikumpulkan: sekarangIso_(), terlambat: true, nilaiOtomatis: n.nilaiOtomatis, nilaiAkhir: n.nilaiAkhir, status: n.status });
+  });
+  return dbUbahBanyak_('Jawaban', ubah);
+}
+
+function bersihkanSesi_() {
+  var now = Date.now();
+  return dbHapusBanyak_(
+    'Sesi',
+    dbFilter_('Sesi', function (s) { return !s.kedaluwarsa || new Date(s.kedaluwarsa).getTime() < now; }).map(function (s) { return s.token; }),
+  );
+}
+
+function pangkasLog_() {
+  var sh = dbSheet_('Log');
+  var lebih = sh.getLastRow() - 1 - APP.MAKS_BARIS_LOG;
+  if (lebih > 0) sh.deleteRows(2, lebih);
+  return Math.max(0, lebih);
+}
+
+function jalankanOtomasiMingguan_(user) {
+  var hasil = jadwalSinkron_({ user: user });
+  pengaturanSimpan_({ otomasiTerakhirMingguan: sekarangIso_() });
+  catatLog_(user || null, 'OTOMASI_MINGGUAN', hasil);
+  return hasil;
+}
+
+function jalankanOtomasiHarian_(user) {
+  dbPastikanModeTulis_();
+  var set = pengaturanSemua_();
+  var hasil = {
+    pertemuanSelesai: set.tandaiSelesaiOtomatis ? tandaiPertemuanSelesai_() : 0,
+    kuisDitutup: selesaikanKuisKedaluwarsa_(),
+    sesiDibersihkan: bersihkanSesi_(),
+    logDipangkas: pangkasLog_(),
+  };
+  pengaturanSimpan_({ otomasiTerakhirHarian: sekarangIso_() });
+  catatLog_(user || null, 'OTOMASI_HARIAN', hasil);
+  return hasil;
+}
+
+/** Dipanggil oleh pemicu waktu mingguan. */
+function otomasiMingguan() {
+  dbReset_();
+  try {
+    return denganKunci_(function () { return jalankanOtomasiMingguan_(null); });
+  } finally {
+    dbReset_();
+  }
+}
+
+/** Dipanggil oleh pemicu waktu harian. */
+function otomasiHarian() {
+  dbReset_();
+  try {
+    return denganKunci_(function () { return jalankanOtomasiHarian_(null); });
+  } finally {
+    dbReset_();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Pemicu waktu (trigger)
+// ---------------------------------------------------------------------------
+
+function statusOtomasi_() {
+  var props = PropertiesService.getScriptProperties();
+  var aktif = {};
+  try {
+    ScriptApp.getProjectTriggers().forEach(function (t) { aktif[t.getHandlerFunction()] = true; });
+  } catch (e) {
+    // izin belum diberikan
+  }
+  var set = pengaturanSemua_();
+  return {
+    mingguan: !!aktif[PEMICU.mingguan],
+    hariMingguan: Number(props.getProperty('OTOMASI_HARI') || 7),
+    jamMingguan: Number(props.getProperty('OTOMASI_JAM') || 20),
+    harian: !!aktif[PEMICU.harian],
+    jamHarian: Number(props.getProperty('OTOMASI_JAM_HARIAN') || 1),
+    terakhirMingguan: set.otomasiTerakhirMingguan,
+    terakhirHarian: set.otomasiTerakhirHarian,
+  };
+}
+
+function aturPemicu_(jenis, aktif, hari, jam) {
+  var fungsi = PEMICU[jenis];
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === fungsi) ScriptApp.deleteTrigger(t);
+  });
+  var props = PropertiesService.getScriptProperties();
+  if (jenis === 'mingguan') {
+    props.setProperty('OTOMASI_HARI', String(hari));
+    props.setProperty('OTOMASI_JAM', String(jam));
+  } else {
+    props.setProperty('OTOMASI_JAM_HARIAN', String(jam));
+  }
+  if (!aktif) return;
+  var b = ScriptApp.newTrigger(fungsi).timeBased();
+  if (jenis === 'mingguan') {
+    var hariGoogle = [null, 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY', 'SUNDAY'][hari];
+    b.onWeekDay(ScriptApp.WeekDay[hariGoogle]).atHour(jam).create();
+  } else {
+    b.everyDays(1).atHour(jam).create();
+  }
+}
+
+// ===== 10_Main.js =====
+/**
+ * Titik masuk: web app (doGet), penyiapan database (setup), menu & pemicu sederhana Spreadsheet.
+ */
+
+function doGet() {
+  var nama = APP.NAMA_DEFAULT;
+  try {
+    nama = pengaturanSemua_().namaLembaga;
+  } catch (e) {
+    // database belum disiapkan; halaman tetap tampil dan memberi petunjuk
+  } finally {
+    dbReset_();
+  }
+  return HtmlService.createTemplateFromFile('Index')
+    .evaluate()
+    .setTitle(nama + ' — LMS')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1');
+}
+
+/** Dipakai di Index.html: <?!= include('Styles'); ?> */
+function include(nama) {
+  if (['Styles', 'App', 'ViewsSiswa', 'ViewsTrainer', 'ViewsAdmin'].indexOf(nama) < 0) throw new Error('File tidak dikenal.');
+  return HtmlService.createHtmlOutputFromFile(nama).getContent();
+}
+
+/**
+ * Fungsi publik di Apps Script dapat dipanggil dari browser lewat google.script.run.
+ * Penjaga ini memastikan setup & menu hanya dijalankan oleh pemilik/editor Spreadsheet
+ * (dari editor Apps Script atau menu Google Sheets), bukan oleh pengunjung web app.
+ */
+function pastikanPengelola_() {
+  var email = '';
+  try {
+    email = Session.getActiveUser().getEmail();
+  } catch (e) {
+    email = '';
+  }
+  if (!email) throw new Error('Hanya dapat dijalankan oleh pemilik/editor dari editor Apps Script atau menu Google Sheets.');
+  var pemilik = '';
+  try {
+    pemilik = Session.getEffectiveUser().getEmail();
+  } catch (e) {
+    pemilik = '';
+  }
+  if (email === pemilik) return;
+  var id = PropertiesService.getScriptProperties().getProperty('DB_ID');
+  if (id) {
+    var file = DriveApp.getFileById(id);
+    var editor = file.getEditors().map(function (u) { return u.getEmail(); });
+    if (editor.indexOf(email) >= 0 || file.getOwner().getEmail() === email) return;
+  }
+  throw new Error('Akun ' + email + ' tidak berhak menjalankan fungsi ini.');
+}
+
+/**
+ * Jalankan SEKALI dari editor Apps Script (pilih fungsi "setup" lalu klik Jalankan).
+ * Membuat tab-tab database, folder Drive, pengaturan bawaan, dan akun admin pertama.
+ * Aman dijalankan ulang untuk memperbaiki kolom/tab yang hilang.
+ */
+function setup() {
+  pastikanPengelola_();
+  dbReset_();
+  var props = PropertiesService.getScriptProperties();
+  var ss = null;
+  var id = props.getProperty('DB_ID');
+  if (id) {
+    try {
+      ss = SpreadsheetApp.openById(id);
+    } catch (e) {
+      ss = null;
+    }
+  }
+  if (!ss) ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) ss = SpreadsheetApp.create('Nura LMS - Database');
+  props.setProperty('DB_ID', ss.getId());
+  DB.ss = ss;
+
+  Object.keys(SKEMA).forEach(function (tabel) {
+    var sh = ss.getSheetByName(tabel) || ss.insertSheet(tabel);
+    var kolom = SKEMA[tabel].kolom;
+    var lastCol = Math.max(sh.getLastColumn(), 1);
+    var header = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h).trim(); });
+    var kosong = header.every(function (h) { return !h; });
+    if (kosong) {
+      sh.getRange(1, 1, 1, kolom.length).setValues([kolom]);
+    } else {
+      var kurang = kolom.filter(function (c) { return header.indexOf(c) < 0; });
+      if (kurang.length) sh.getRange(1, header.length + 1, 1, kurang.length).setValues([kurang]);
+    }
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, sh.getLastColumn()).setFontWeight('bold').setBackground('#e6f4f1');
+  });
+  ['Sheet1', 'Lembar1', 'Lembar 1'].forEach(function (n) {
+    var sh = ss.getSheetByName(n);
+    if (sh && sh.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(sh);
+  });
+
+  DB.modeTulis = true;
+  var ada = indeksBy_(dbSemua_('Pengaturan'), 'kunci');
+  dbTambahBanyak_(
+    'Pengaturan',
+    Object.keys(PENGATURAN_DEFAULT)
+      .filter(function (k) { return !ada[k]; })
+      .map(function (k) { return { kunci: k, nilai: PENGATURAN_DEFAULT[k].nilai, keterangan: PENGATURAN_DEFAULT[k].ket }; }),
+  );
+
+  var folder = folderAplikasi_();
+  ['Materi', 'Tugas Siswa', 'Ekspor'].forEach(function (n) { folderAplikasi_(n); });
+
+  var pesan = ['Database: ' + ss.getUrl(), 'Folder file: ' + folder.getUrl()];
+  var adaAdmin = dbFilter_('Pengguna', function (u) { return u.peran === PERAN.ADMIN; }).length > 0;
+  if (!adaAdmin) {
+    var admin = { id: idBaru_('U'), peran: PERAN.ADMIN, nama: 'Administrator', username: 'admin', telepon: '', kelasIds: [], aktif: true, dibuat: sekarangIso_(), loginTerakhir: '' };
+    var sandi = aturSandiPengguna_(admin, '');
+    dbTambah_('Pengguna', admin);
+    pesan.push('AKUN ADMIN DIBUAT → username: admin  |  kata sandi: ' + sandi + '  (wajib diganti saat login pertama)');
+  }
+  catatLog_(null, 'SETUP', 'Database disiapkan');
+  dbReset_();
+  var teks = pesan.join('\n');
+  // Kata sandi admin hanya ditampilkan di log eksekusi / dialog Sheets, tidak dikembalikan ke pemanggil.
+  console.log(teks);
+  try {
+    SpreadsheetApp.getUi().alert('Nura LMS siap', teks, SpreadsheetApp.getUi().ButtonSet.OK);
+  } catch (e) {
+    // dijalankan dari editor (bukan dari Spreadsheet) — lihat log eksekusi
+  }
+}
+
+/** Menu khusus di Google Spreadsheet untuk penanganan manual. */
+function onOpen() {
+  try {
+    SpreadsheetApp.getUi()
+      .createMenu('Nura LMS')
+      .addItem('Siapkan / perbaiki database', 'setup')
+      .addSeparator()
+      .addItem('Buat jadwal pertemuan sekarang', 'menuBuatJadwal')
+      .addItem('Rotasi ulang ruang (jadwal mendatang)', 'menuRotasiUlang')
+      .addItem('Jalankan pemeliharaan harian', 'menuPemeliharaan')
+      .addSeparator()
+      .addItem('Tampilkan tautan aplikasi', 'menuTautan')
+      .addToUi();
+  } catch (e) {
+    // bukan skrip terikat Spreadsheet
+  }
+}
+
+/** Saat data diubah langsung di Spreadsheet, cache tabel tersebut dibuang agar aplikasi langsung memakai data baru. */
+function onEdit(e) {
+  try {
+    var nama = e.range.getSheet().getName();
+    if (SKEMA[nama]) dbBumpVersi_(nama);
+  } catch (err) {
+    // cache tetap kedaluwarsa sendiri dalam 2 menit
+  }
+}
+
+function menuJalankan_(judul, fn) {
+  pastikanPengelola_();
+  dbReset_();
+  var hasil;
+  try {
+    hasil = denganKunci_(function () {
+      dbPastikanModeTulis_();
+      return fn();
+    });
+  } finally {
+    dbReset_();
+  }
+  var teks = JSON.stringify(hasil, null, 2);
+  try {
+    SpreadsheetApp.getUi().alert(judul, teks, SpreadsheetApp.getUi().ButtonSet.OK);
+  } catch (e) {
+    console.log(judul + ': ' + teks);
+  }
+  return hasil;
+}
+
+function menuBuatJadwal() {
+  return menuJalankan_('Jadwal dibuat', function () {
+    var h = jadwalSinkron_({});
+    catatLog_(null, 'JADWAL_BUAT', h);
+    return h;
+  });
+}
+
+function menuRotasiUlang() {
+  return menuJalankan_('Ruang dirotasi ulang', function () {
+    var h = jadwalSinkron_({ rotasiUlang: true });
+    catatLog_(null, 'JADWAL_ROTASI_ULANG', h);
+    return h;
+  });
+}
+
+function menuPemeliharaan() {
+  return menuJalankan_('Pemeliharaan selesai', function () { return jalankanOtomasiHarian_(null); });
+}
+
+function menuTautan() {
+  pastikanPengelola_();
+  var url = '';
+  try {
+    url = ScriptApp.getService().getUrl();
+  } catch (e) {
+    url = '';
+  }
+  var teks = url ? 'Tautan aplikasi: ' + url : 'Aplikasi belum di-deploy. Buka Apps Script → Deploy → New deployment → Web app.';
+  try {
+    SpreadsheetApp.getUi().alert('Nura LMS', teks, SpreadsheetApp.getUi().ButtonSet.OK);
+  } catch (e) {
+    console.log(teks);
+  }
+  return teks;
+}

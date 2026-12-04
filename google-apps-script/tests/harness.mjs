@@ -1,0 +1,431 @@
+/**
+ * Harness pengujian: menjalankan kode Apps Script (src/*.js) di Node dengan tiruan layanan Google.
+ * Tiruan Sheets meniru perilaku penting Google Sheets:
+ *  - teks yang tampak seperti angka/tanggal/jam/boolean dikonversi otomatis (kecuali diawali apostrof)
+ *  - teks berawalan "=" dianggap rumus (dikembalikan sebagai #ERROR! agar celah injeksi terdeteksi)
+ */
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import crypto from "node:crypto";
+import { fileURLToPath } from "node:url";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+export const SRC = path.resolve(here, "../src");
+const TZ = "Asia/Jakarta";
+
+/** Muat hanya file logika murni (untuk unit test). */
+export function loadLogic() {
+  const ctx = vm.createContext({ console });
+  vm.runInContext(fs.readFileSync(path.join(SRC, "02_Logic.js"), "utf8"), ctx, { filename: "02_Logic.js" });
+  return ctx;
+}
+
+function formatDate(date, tz, pattern) {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+      weekday: "short",
+    })
+      .formatToParts(date)
+      .map((p) => [p.type, p.value]),
+  );
+  const wd = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 }[parts.weekday];
+  return pattern
+    .replace(/'([^']*)'/g, "\u0000$1\u0000")
+    .replace("yyyy", parts.year)
+    .replace("MM", parts.month)
+    .replace("dd", parts.day)
+    .replace("HH", parts.hour)
+    .replace("mm", parts.minute)
+    .replace("ss", parts.second)
+    .replace(/\bu\b/, String(wd))
+    .replace(/\u0000/g, "");
+}
+
+export const DIST = path.resolve(here, "../dist");
+
+export function createGas(options = {}) {
+  const asal = options.bundle ? DIST : SRC;
+  const logs = [];
+  const recConsole = {
+    log: (...a) => logs.push(a.join(" ")),
+    warn: (...a) => logs.push("WARN " + a.join(" ")),
+    error: (...a) => {
+      logs.push("ERROR " + a.join(" "));
+      if (options.echoErrors) console.error(...a);
+    },
+    info: (...a) => logs.push(a.join(" ")),
+  };
+  const ctx = vm.createContext({ console: recConsole });
+  const VmDate = vm.runInContext("Date", ctx);
+  const vmArray = (arr) => vm.runInContext("(function(a){return Array.from(a)})", ctx)(arr);
+
+  // ---------------- Sheets ----------------
+  let idSeq = 1;
+  const spreadsheets = new Map();
+  const stats = { reads: 0, writes: 0 };
+
+  function sheetsConvert(v) {
+    if (typeof v !== "string") return v instanceof Date ? new VmDate(v.getTime()) : v;
+    if (v.startsWith("'")) return { text: v.slice(1) };
+    if (v.startsWith("=")) return { formula: v };
+    if (/^-?\d+(\.\d+)?$/.test(v)) return Number(v);
+    if (/^(true|false)$/i.test(v)) return v.toUpperCase() === "TRUE";
+    let m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+    if (m) return new VmDate(Date.UTC(+m[1], +m[2] - 1, +m[3]) - 7 * 3600e3);
+    m = /^(\d{1,2}):(\d{2})$/.exec(v);
+    if (m) return new VmDate(Date.UTC(1899, 11, 30, +m[1], +m[2]) - 7 * 3600e3);
+    return v;
+  }
+  function cellValue(c) {
+    if (c === undefined || c === null) return "";
+    if (typeof c === "object" && !(c instanceof VmDate) && "text" in c) return c.text;
+    if (typeof c === "object" && !(c instanceof VmDate) && "formula" in c) return "#ERROR!";
+    return c;
+  }
+
+  class FakeRange {
+    constructor(sheet, row, col, rows, cols) {
+      Object.assign(this, { sheet, row, col, rows, cols });
+    }
+    getValues() {
+      stats.reads++;
+      const out = [];
+      for (let r = 0; r < this.rows; r++) {
+        const line = [];
+        for (let c = 0; c < this.cols; c++) line.push(cellValue((this.sheet.data[this.row - 1 + r] || [])[this.col - 1 + c]));
+        out.push(vmArray(line));
+      }
+      return vmArray(out);
+    }
+    getValue() {
+      return this.getValues()[0][0];
+    }
+    setValues(values) {
+      stats.writes++;
+      if (values.length !== this.rows || values.some((r) => r.length !== this.cols)) {
+        throw new Error(`Jumlah baris/kolom data tidak cocok dengan rentang (${values.length}x${values[0]?.length} vs ${this.rows}x${this.cols})`);
+      }
+      values.forEach((line, r) => {
+        const rowIdx = this.row - 1 + r;
+        this.sheet.data[rowIdx] ||= [];
+        line.forEach((v, c) => (this.sheet.data[rowIdx][this.col - 1 + c] = sheetsConvert(v)));
+      });
+      return this;
+    }
+    setValue(v) {
+      return this.setValues([[v]]);
+    }
+    clearContent() {
+      for (let r = 0; r < this.rows; r++) for (let c = 0; c < this.cols; c++) if (this.sheet.data[this.row - 1 + r]) this.sheet.data[this.row - 1 + r][this.col - 1 + c] = "";
+      return this;
+    }
+    setFontWeight() {
+      return this;
+    }
+    setBackground() {
+      return this;
+    }
+    setNumberFormat() {
+      return this;
+    }
+  }
+
+  class FakeSheet {
+    constructor(ss, name) {
+      Object.assign(this, { ss, name, data: [] });
+    }
+    getName() {
+      return this.name;
+    }
+    getLastRow() {
+      for (let r = this.data.length - 1; r >= 0; r--) if ((this.data[r] || []).some((c) => cellValue(c) !== "")) return r + 1;
+      return 0;
+    }
+    getLastColumn() {
+      let max = 0;
+      this.data.forEach((row) => row && row.forEach((c, i) => cellValue(c) !== "" && (max = Math.max(max, i + 1))));
+      return max;
+    }
+    getRange(row, col, rows = 1, cols = 1) {
+      if (row < 1 || col < 1 || rows < 1 || cols < 1) throw new Error("Koordinat rentang tidak valid");
+      return new FakeRange(this, row, col, rows, cols);
+    }
+    getDataRange() {
+      return new FakeRange(this, 1, 1, Math.max(this.getLastRow(), 1), Math.max(this.getLastColumn(), 1));
+    }
+    appendRow(arr) {
+      this.getRange(this.getLastRow() + 1, 1, 1, arr.length).setValues([arr]);
+    }
+    deleteRow(r) {
+      stats.writes++;
+      this.data.splice(r - 1, 1);
+    }
+    deleteRows(r, n) {
+      stats.writes++;
+      this.data.splice(r - 1, n);
+    }
+    setFrozenRows() {}
+    /** Untuk pengujian: isi mentah baris (setelah konversi Sheets). */
+    raw(row) {
+      return (this.data[row - 1] || []).map(cellValue);
+    }
+  }
+
+  class FakeSpreadsheet {
+    constructor(name) {
+      this.id = "ss" + idSeq++;
+      this.name = name;
+      this.sheets = [new FakeSheet(this, "Sheet1")];
+      spreadsheets.set(this.id, this);
+    }
+    getId() {
+      return this.id;
+    }
+    getUrl() {
+      return "https://docs.google.com/spreadsheets/d/" + this.id;
+    }
+    getSheetByName(n) {
+      return this.sheets.find((s) => s.name === n) || null;
+    }
+    insertSheet(n) {
+      const s = new FakeSheet(this, n);
+      this.sheets.push(s);
+      return s;
+    }
+    getSheets() {
+      return vmArray(this.sheets);
+    }
+    deleteSheet(sh) {
+      this.sheets = this.sheets.filter((s) => s !== sh);
+    }
+  }
+
+  const bound = options.bound === false ? null : new FakeSpreadsheet("Database (terikat)");
+  const ui = { alerts: [] };
+  const SpreadsheetApp = {
+    openById: (id) => {
+      const s = spreadsheets.get(id);
+      if (!s) throw new Error("Spreadsheet tidak ditemukan");
+      return s;
+    },
+    getActiveSpreadsheet: () => bound,
+    create: (name) => new FakeSpreadsheet(name),
+    getUi: () => {
+      if (!options.withUi) throw new Error("Cannot call SpreadsheetApp.getUi() from this context.");
+      return {
+        alert: (title, msg) => ui.alerts.push({ title, msg }),
+        ButtonSet: { OK: "OK" },
+        createMenu: () => ({ addItem() { return this; }, addSeparator() { return this; }, addToUi() {} }),
+      };
+    },
+  };
+
+  // ---------------- Properties, Cache, Lock ----------------
+  const props = new Map();
+  const PropertiesService = {
+    getScriptProperties: () => ({
+      getProperty: (k) => (props.has(k) ? props.get(k) : null),
+      setProperty: (k, v) => props.set(k, String(v)),
+      deleteProperty: (k) => props.delete(k),
+    }),
+  };
+  const cacheStore = new Map();
+  const cache = {
+    get: (k) => {
+      const e = cacheStore.get(k);
+      if (!e || e.exp < Date.now()) return null;
+      return e.v;
+    },
+    put: (k, v, ttl = 600) => {
+      if (String(v).length > 100 * 1024) throw new Error("Argument too large: value");
+      cacheStore.set(k, { v: String(v), exp: Date.now() + ttl * 1000 });
+    },
+    remove: (k) => cacheStore.delete(k),
+    removeAll: (ks) => ks.forEach((k) => cacheStore.delete(k)),
+  };
+  const CacheService = { getScriptCache: () => cache };
+  const lock = { held: false, tryLock: () => true, waitLock() {}, releaseLock() {}, hasLock: () => true };
+  const LockService = { getScriptLock: () => lock };
+
+  // ---------------- Utilities, Session ----------------
+  const toSigned = (buf) => vmArray(Array.from(buf, (b) => (b > 127 ? b - 256 : b)));
+  const Utilities = {
+    DigestAlgorithm: { SHA_256: "sha256" },
+    Charset: { UTF_8: "utf8" },
+    computeDigest: (alg, str) => toSigned(crypto.createHash(alg).update(String(str), "utf8").digest()),
+    getUuid: () => crypto.randomUUID(),
+    formatDate: (d, tz, pattern) => formatDate(d, tz, pattern),
+    base64Decode: (s) => toSigned(Buffer.from(String(s), "base64")),
+    newBlob: (bytes, mime, name) => ({ bytes, mime, name, getBytes: () => bytes }),
+  };
+  const users = { active: options.activeUser ?? "pemilik@contoh.id", effective: "pemilik@contoh.id" };
+  const Session = {
+    getScriptTimeZone: () => TZ,
+    getActiveUser: () => ({ getEmail: () => users.active }),
+    getEffectiveUser: () => ({ getEmail: () => users.effective }),
+  };
+
+  // ---------------- Drive ----------------
+  const files = new Map();
+  const folders = new Map();
+  function makeFolder(name, parent) {
+    const id = "fd" + idSeq++;
+    const f = {
+      id,
+      name,
+      parent,
+      getId: () => id,
+      getUrl: () => "https://drive.google.com/drive/folders/" + id,
+      getFoldersByName: (n) => {
+        const list = [...folders.values()].filter((x) => x.parent === id && x.name === n);
+        let i = 0;
+        return { hasNext: () => i < list.length, next: () => list[i++] };
+      },
+      createFolder: (n) => makeFolder(n, id),
+      createFile: (blob) => makeFile(blob.name, blob.bytes.length, id),
+    };
+    folders.set(id, f);
+    return f;
+  }
+  function makeFile(name, size, folderId) {
+    const id = "fl" + idSeq++;
+    const f = {
+      id,
+      name,
+      size,
+      folderId,
+      trashed: false,
+      sharing: null,
+      getId: () => id,
+      getUrl: () => "https://drive.google.com/file/d/" + id + "/view",
+      setSharing: (a, p) => (f.sharing = a + "/" + p),
+      setTrashed: (t) => (f.trashed = t),
+      moveTo: (folder) => (f.folderId = folder.getId()),
+      getEditors: () => vmArray([]),
+      getOwner: () => ({ getEmail: () => users.effective }),
+    };
+    files.set(id, f);
+    return f;
+  }
+  const DriveApp = {
+    Access: { ANYONE_WITH_LINK: "ANYONE_WITH_LINK" },
+    Permission: { VIEW: "VIEW" },
+    createFolder: (n) => makeFolder(n, null),
+    getFolderById: (id) => {
+      if (!folders.has(id)) throw new Error("Folder tidak ditemukan");
+      return folders.get(id);
+    },
+    getFileById: (id) => {
+      if (files.has(id)) return files.get(id);
+      if (spreadsheets.has(id)) {
+        if (!files.has(id)) {
+          const f = makeFile(spreadsheets.get(id).name, 0, null);
+          files.delete(f.id);
+          f.id = id;
+          f.getId = () => id;
+          files.set(id, f);
+        }
+        return files.get(id);
+      }
+      throw new Error("File tidak ditemukan: " + id);
+    },
+  };
+
+  // ---------------- ScriptApp, Html ----------------
+  const triggers = [];
+  const ScriptApp = {
+    WeekDay: { MONDAY: "MONDAY", TUESDAY: "TUESDAY", WEDNESDAY: "WEDNESDAY", THURSDAY: "THURSDAY", FRIDAY: "FRIDAY", SATURDAY: "SATURDAY", SUNDAY: "SUNDAY" },
+    getProjectTriggers: () => vmArray(triggers),
+    deleteTrigger: (t) => triggers.splice(triggers.indexOf(t), 1),
+    newTrigger: (fn) => {
+      const spec = { fn };
+      const create = () => {
+        const t = { ...spec, getHandlerFunction: () => fn, getEventType: () => "CLOCK" };
+        triggers.push(t);
+        return t;
+      };
+      return {
+        timeBased: () => ({
+          onWeekDay: (d) => ({ atHour: (h) => ({ create: () => Object.assign(spec, { day: d, hour: h }) && create() }) }),
+          everyDays: (n) => ({ atHour: (h) => ({ create: () => Object.assign(spec, { every: n, hour: h }) && create() }) }),
+        }),
+      };
+    },
+    getService: () => ({ getUrl: () => "https://script.google.com/macros/s/UJI/exec" }),
+  };
+  const readHtml = (name) => fs.readFileSync(path.join(asal, name + ".html"), "utf8");
+  const HtmlService = {
+    createHtmlOutputFromFile: (name) => ({ getContent: () => readHtml(name) }),
+    createTemplateFromFile: (name) => ({
+      evaluate: () => {
+        const html = readHtml(name).replace(/<\?!=\s*include\('([A-Za-z]+)'\);?\s*\?>/g, (_, n) => vm.runInContext(`include(${JSON.stringify(n)})`, ctx));
+        const out = {
+          title: "",
+          getContent: () => html,
+          setTitle: (t) => ((out.title = t), out),
+          addMetaTag: () => out,
+          setXFrameOptionsMode: () => out,
+        };
+        return out;
+      },
+    }),
+  };
+
+  Object.assign(ctx, {
+    SpreadsheetApp,
+    PropertiesService,
+    CacheService,
+    LockService,
+    Utilities,
+    Session,
+    DriveApp,
+    ScriptApp,
+    HtmlService,
+    Logger: { log: recConsole.log },
+  });
+
+  const fileNames = options.bundle ? ["Kode.gs"] : fs.readdirSync(SRC).filter((f) => f.endsWith(".js")).sort();
+  for (const f of fileNames) vm.runInContext(fs.readFileSync(path.join(asal, f), "utf8"), ctx, { filename: f });
+
+  /** Panggil api() seperti google.script.run (hasil harus JSON murni). */
+  function call(action, token, payload) {
+    const res = ctx.api({ action, token, payload });
+    const json = JSON.stringify(res);
+    if (json === undefined) throw new Error("Respons tidak dapat diserialisasi");
+    const clone = JSON.parse(json);
+    assertNoDate(res, action);
+    return clone;
+  }
+  function assertNoDate(v, where) {
+    if (v && typeof v === "object") {
+      if (v instanceof VmDate || v instanceof Date) throw new Error("Objek Date dalam respons " + where + " (tidak didukung google.script.run)");
+      Object.values(v).forEach((x) => assertNoDate(x, where));
+    }
+  }
+
+  return {
+    ctx,
+    call,
+    logs,
+    ui,
+    users,
+    files,
+    triggers,
+    stats,
+    cacheStore,
+    spreadsheets,
+    db: () => spreadsheets.get(props.get("DB_ID")),
+    sheet: (name) => spreadsheets.get(props.get("DB_ID")).getSheetByName(name),
+    /** Hari ini (zona waktu skrip). */
+    today: () => formatDate(new Date(), TZ, "yyyy-MM-dd"),
+  };
+}

@@ -5,7 +5,8 @@ const config = [
   ...nextVitals,
   ...nextTs,
   {
-    ignores: ["node_modules/**", ".next/**", "src/generated/**", "playwright-report/**", "test-results/**", "next-env.d.ts"],
+    // google-apps-script/ adalah proyek Apps Script terpisah (fungsi global lintas file).
+    ignores: ["node_modules/**", ".next/**", "src/generated/**", "playwright-report/**", "test-results/**", "next-env.d.ts", "google-apps-script/**"],
   },
   {
     rules: {

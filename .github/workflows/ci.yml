@@ -47,3 +47,22 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Uji end-to-end
         run: npm run test:e2e
+
+  apps-script:
+    name: Nura LMS (Google Apps Script)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Instal browser Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Build bundel & jalankan tes (logika, API, bundel, E2E)
+        working-directory: google-apps-script
+        run: npm test
+      - name: Pastikan dist/ sudah diperbarui
+        run: git diff --exit-code -- google-apps-script/dist

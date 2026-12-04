@@ -1,0 +1,457 @@
+/**
+ * Logika inti yang murni (tanpa layanan Google), sehingga dapat diuji di luar Apps Script.
+ * - Utilitas tanggal & jam (format "YYYY-MM-DD" dan "HH:MM")
+ * - Pembuatan pertemuan dari pola jadwal mingguan
+ * - Rotasi ruang tanpa bentrok
+ * - Deteksi konflik jadwal
+ * - Penilaian kuis & statistik evaluasi
+ */
+
+// ---------------------------------------------------------------------------
+// Tanggal & jam
+// ---------------------------------------------------------------------------
+
+var HARI = ['', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
+var DAY_MS = 24 * 60 * 60 * 1000;
+
+function logicIsDate_(s) {
+  return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(logicDateMs_(s));
+}
+
+function logicIsTime_(s) {
+  return typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+}
+
+function logicDateMs_(s) {
+  var p = s.split('-');
+  return Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+}
+
+function logicMsToDate_(ms) {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/** 1 = Senin ... 7 = Minggu */
+function logicWeekday_(dateStr) {
+  var d = new Date(logicDateMs_(dateStr)).getUTCDay();
+  return d === 0 ? 7 : d;
+}
+
+function logicAddDays_(dateStr, n) {
+  return logicMsToDate_(logicDateMs_(dateStr) + n * DAY_MS);
+}
+
+function logicMondayOf_(dateStr) {
+  return logicAddDays_(dateStr, 1 - logicWeekday_(dateStr));
+}
+
+/** Nomor minggu yang stabil (dihitung dari Senin, 1 Januari 2024) untuk keperluan rotasi. */
+function logicWeekIndex_(dateStr) {
+  return Math.floor((logicDateMs_(logicMondayOf_(dateStr)) - logicDateMs_('2024-01-01')) / (7 * DAY_MS));
+}
+
+function logicTimeToMin_(t) {
+  var p = String(t).split(':');
+  return Number(p[0]) * 60 + Number(p[1]);
+}
+
+function logicOverlaps_(a, b) {
+  return (
+    a.tanggal === b.tanggal &&
+    logicTimeToMin_(a.mulai) < logicTimeToMin_(b.selesai) &&
+    logicTimeToMin_(b.mulai) < logicTimeToMin_(a.selesai)
+  );
+}
+
+function logicDateRange_(startDate, endDate) {
+  var out = [];
+  for (var d = startDate; d <= endDate; d = logicAddDays_(d, 1)) out.push(d);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Pembuatan jadwal & rotasi ruang
+// ---------------------------------------------------------------------------
+
+/**
+ * Menyusun rencana perubahan tabel Pertemuan untuk rentang tanggal.
+ *
+ * @param {Object} p
+ * @param {Array} p.slots     Pola mingguan: {id, kelasId, hari, mulai, selesai, mapel, trainerId, aktif}
+ * @param {Array} p.classes   Kelas: {id, nama, aktif, modeRuang: 'ROTASI'|'TETAP', ruangTetapId, jumlahSiswa}
+ * @param {Array} p.rooms     Ruang: {id, nama, kapasitas, aktif, urutan}
+ * @param {Array} p.existing  Pertemuan yang sudah ada
+ * @param {string} p.startDate, p.endDate  Rentang (YYYY-MM-DD), inklusif
+ * @param {string} p.rotationUnit 'MINGGUAN' (ganti ruang tiap minggu) | 'PERTEMUAN' (tiap pertemuan)
+ * @param {boolean} p.reassign Rotasi ulang ruang untuk pertemuan otomatis yang belum dikunci
+ * @returns {{create: Array, update: Array, remove: Array, unassigned: Array}}
+ */
+function logicPlanSchedule_(p) {
+  var classes = (p.classes || []).filter(function (c) { return c.aktif !== false; });
+  var classById = {};
+  classes.forEach(function (c) { classById[c.id] = c; });
+  var sortedClasses = classes.slice().sort(function (a, b) {
+    return String(a.nama).localeCompare(String(b.nama)) || String(a.id).localeCompare(String(b.id));
+  });
+  var classIndex = {};
+  sortedClasses.forEach(function (c, i) { classIndex[c.id] = i; });
+
+  var slots = (p.slots || []).filter(function (s) {
+    return s.aktif !== false && classById[s.kelasId] && logicIsTime_(s.mulai) && logicIsTime_(s.selesai);
+  });
+  var slotById = {};
+  slots.forEach(function (s) { slotById[s.id] = s; });
+
+  // Urutan slot dalam seminggu per kelas (untuk rotasi per pertemuan).
+  var slotOrdinal = {};
+  var slotsPerClass = {};
+  sortedClasses.forEach(function (c) {
+    var own = slots
+      .filter(function (s) { return s.kelasId === c.id; })
+      .sort(function (a, b) { return a.hari - b.hari || logicTimeToMin_(a.mulai) - logicTimeToMin_(b.mulai); });
+    slotsPerClass[c.id] = own.length;
+    own.forEach(function (s, i) { slotOrdinal[s.id] = i; });
+  });
+
+  var inRange = function (m) { return m.tanggal >= p.startDate && m.tanggal <= p.endDate; };
+  var existing = (p.existing || []).slice();
+  var create = [];
+  var update = [];
+  var remove = [];
+
+  // 1) Sinkronkan pertemuan otomatis yang sudah ada dengan pola terbarunya.
+  existing.forEach(function (m) {
+    if (!inRange(m) || m.terkunci || m.sumber !== 'OTOMATIS' || !m.slotId) return;
+    var s = slotById[m.slotId];
+    if (!s || s.hari !== logicWeekday_(m.tanggal)) {
+      remove.push(m);
+      return;
+    }
+    if (m.mulai !== s.mulai || m.selesai !== s.selesai || m.mapel !== s.mapel || m.trainerId !== s.trainerId) {
+      update.push({ id: m.id, mulai: s.mulai, selesai: s.selesai, mapel: s.mapel, trainerId: s.trainerId });
+    }
+  });
+  var removed = {};
+  remove.forEach(function (m) { removed[m.id] = true; });
+  existing = existing.filter(function (m) { return !removed[m.id]; });
+  var updatedFields = {};
+  update.forEach(function (u) { updatedFields[u.id] = u; });
+  existing = existing.map(function (m) {
+    return updatedFields[m.id] ? Object.assign({}, m, updatedFields[m.id]) : m;
+  });
+
+  // 2) Buat pertemuan baru dari pola mingguan.
+  var have = {};
+  existing.forEach(function (m) { if (m.slotId) have[m.slotId + '|' + m.tanggal] = true; });
+  logicDateRange_(p.startDate, p.endDate).forEach(function (date) {
+    var wd = logicWeekday_(date);
+    slots.forEach(function (s) {
+      if (s.hari !== wd || have[s.id + '|' + date]) return;
+      create.push({
+        slotId: s.id,
+        kelasId: s.kelasId,
+        tanggal: date,
+        mulai: s.mulai,
+        selesai: s.selesai,
+        mapel: s.mapel || '',
+        trainerId: s.trainerId || '',
+        ruangId: '',
+        status: 'TERJADWAL',
+        sumber: 'OTOMATIS',
+        terkunci: false,
+        catatan: '',
+      });
+    });
+  });
+
+  // 3) Tentukan pertemuan yang perlu diberi ruang.
+  var needsRoom = create.slice();
+  var occupying = [];
+  existing.forEach(function (m) {
+    if (m.status === 'BATAL') return;
+    var reassignable = p.reassign && inRange(m) && !m.terkunci && m.sumber === 'OTOMATIS' && m.status !== 'SELESAI';
+    var lostRoom = inRange(m) && !m.terkunci && !m.ruangId && m.status !== 'SELESAI';
+    if (reassignable || lostRoom) needsRoom.push(m);
+    else occupying.push(m);
+  });
+
+  var rooms = (p.rooms || [])
+    .filter(function (r) { return r.aktif !== false; })
+    .sort(function (a, b) { return (Number(a.urutan) || 0) - (Number(b.urutan) || 0) || String(a.nama).localeCompare(String(b.nama)); });
+
+  var assignments = logicAssignRooms_({
+    meetings: needsRoom,
+    occupying: occupying,
+    rooms: rooms,
+    classById: classById,
+    classIndex: classIndex,
+    slotOrdinal: slotOrdinal,
+    slotsPerClass: slotsPerClass,
+    rotationUnit: p.rotationUnit || 'MINGGUAN',
+  });
+
+  var unassigned = [];
+  needsRoom.forEach(function (m) {
+    var roomId = assignments.get(m);
+    var status = roomId ? (m.status === 'KONFLIK' ? 'TERJADWAL' : m.status) : 'KONFLIK';
+    if (!roomId) unassigned.push(m);
+    if (m.id) {
+      if (m.ruangId !== (roomId || '') || m.status !== status) {
+        var u = updatedFields[m.id];
+        if (u) {
+          u.ruangId = roomId || '';
+          u.status = status;
+        } else {
+          update.push({ id: m.id, ruangId: roomId || '', status: status });
+        }
+      }
+    } else {
+      m.ruangId = roomId || '';
+      m.status = status;
+    }
+  });
+
+  return { create: create, update: update, remove: remove, unassigned: unassigned };
+}
+
+/**
+ * Memilih ruang untuk setiap pertemuan secara bergiliran.
+ * Ruang ke-(minggu + urutanKelas) mod jumlahRuang dicoba lebih dulu, lalu ruang berikutnya
+ * sampai ditemukan ruang yang kosong pada jam tersebut dan cukup kapasitasnya.
+ * @returns {Map} pertemuan -> ruangId ('' bila tidak ada ruang tersedia)
+ */
+function logicAssignRooms_(p) {
+  var result = new Map();
+  var busy = {}; // ruangId|tanggal -> [pertemuan]
+  var markBusy = function (roomId, m) {
+    var key = roomId + '|' + m.tanggal;
+    (busy[key] = busy[key] || []).push(m);
+  };
+  var isFree = function (roomId, m) {
+    return !(busy[roomId + '|' + m.tanggal] || []).some(function (o) { return logicOverlaps_(o, m); });
+  };
+  p.occupying.forEach(function (m) { if (m.ruangId) markBusy(m.ruangId, m); });
+
+  var ordered = p.meetings.slice().sort(function (a, b) {
+    return (
+      a.tanggal.localeCompare(b.tanggal) ||
+      logicTimeToMin_(a.mulai) - logicTimeToMin_(b.mulai) ||
+      (p.classIndex[a.kelasId] || 0) - (p.classIndex[b.kelasId] || 0)
+    );
+  });
+
+  ordered.forEach(function (m) {
+    var cls = p.classById[m.kelasId] || {};
+    var size = Number(cls.jumlahSiswa) || 0;
+    var eligible = p.rooms.filter(function (r) { return !Number(r.kapasitas) || Number(r.kapasitas) >= size; });
+    if (eligible.length === 0) eligible = p.rooms.slice();
+    var n = eligible.length;
+    var chosen = '';
+    if (n > 0) {
+      var offset;
+      if (p.rotationUnit === 'PERTEMUAN' && m.slotId && p.slotOrdinal[m.slotId] !== undefined) {
+        offset = logicWeekIndex_(m.tanggal) * (p.slotsPerClass[m.kelasId] || 1) + p.slotOrdinal[m.slotId];
+      } else {
+        offset = logicWeekIndex_(m.tanggal);
+      }
+      offset = (((offset + (p.classIndex[m.kelasId] || 0)) % n) + n) % n;
+      var order = eligible.slice(offset).concat(eligible.slice(0, offset));
+      if (cls.modeRuang === 'TETAP' && cls.ruangTetapId) {
+        var fixed = p.rooms.filter(function (r) { return r.id === cls.ruangTetapId; });
+        order = fixed.concat(order.filter(function (r) { return r.id !== cls.ruangTetapId; }));
+      }
+      for (var i = 0; i < order.length; i++) {
+        if (isFree(order[i].id, m)) {
+          chosen = order[i].id;
+          break;
+        }
+      }
+    }
+    if (chosen) markBusy(chosen, m);
+    result.set(m, chosen);
+  });
+  return result;
+}
+
+/**
+ * Mendeteksi bentrok: ruang dipakai bersamaan, trainer mengajar bersamaan, kelas bentrok,
+ * atau pertemuan tanpa ruang.
+ */
+function logicDetectConflicts_(meetings) {
+  var list = meetings.filter(function (m) { return m.status !== 'BATAL'; });
+  var conflicts = [];
+  var byDate = {};
+  list.forEach(function (m) { (byDate[m.tanggal] = byDate[m.tanggal] || []).push(m); });
+  Object.keys(byDate).forEach(function (date) {
+    var ms = byDate[date];
+    for (var i = 0; i < ms.length; i++) {
+      for (var j = i + 1; j < ms.length; j++) {
+        var a = ms[i];
+        var b = ms[j];
+        if (!logicOverlaps_(a, b)) continue;
+        if (a.ruangId && a.ruangId === b.ruangId) conflicts.push({ jenis: 'RUANG', ids: [a.id, b.id], tanggal: date });
+        if (a.trainerId && a.trainerId === b.trainerId) conflicts.push({ jenis: 'TRAINER', ids: [a.id, b.id], tanggal: date });
+        if (a.kelasId && a.kelasId === b.kelasId) conflicts.push({ jenis: 'KELAS', ids: [a.id, b.id], tanggal: date });
+      }
+    }
+  });
+  list.forEach(function (m) {
+    if (!m.ruangId) conflicts.push({ jenis: 'TANPA_RUANG', ids: [m.id], tanggal: m.tanggal });
+  });
+  return conflicts;
+}
+
+// ---------------------------------------------------------------------------
+// Penilaian evaluasi
+// ---------------------------------------------------------------------------
+
+/**
+ * Menilai jawaban kuis. Soal PG dinilai otomatis; soal ESAI memakai skor dari trainer.
+ * Nilai akhir berskala 0–100 berdasarkan bobot soal.
+ */
+function logicGradeQuiz_(questions, answers, essayScores) {
+  answers = answers || {};
+  essayScores = essayScores || {};
+  var total = 0;
+  var pgPoints = 0;
+  var essayPoints = 0;
+  var essayPending = 0;
+  var details = [];
+  questions.forEach(function (q) {
+    var bobot = Math.max(0, Number(q.bobot) || 0);
+    total += bobot;
+    if (q.tipe === 'ESAI') {
+      var s = essayScores[q.id];
+      var graded = s !== undefined && s !== null && s !== '';
+      var pts = graded ? Math.min(bobot, Math.max(0, Number(s) || 0)) : 0;
+      if (!graded) essayPending++;
+      essayPoints += pts;
+      details.push({ id: q.id, tipe: 'ESAI', poin: pts, dinilai: graded });
+    } else {
+      var a = answers[q.id];
+      var correct = a !== undefined && a !== null && a !== '' && Number(a) === Number(q.kunci);
+      if (correct) pgPoints += bobot;
+      details.push({ id: q.id, tipe: 'PG', poin: correct ? bobot : 0, benar: correct });
+    }
+  });
+  var score = total > 0 ? Math.round(((pgPoints + essayPoints) / total) * 10000) / 100 : 0;
+  return {
+    poinPG: pgPoints,
+    poinEsai: essayPoints,
+    total: total,
+    nilai: score,
+    perluDinilai: essayPending > 0,
+    rincian: details,
+  };
+}
+
+/** Statistik nilai untuk satu evaluasi. */
+function logicStats_(scores, kkm) {
+  var vals = scores.filter(function (v) { return typeof v === 'number' && !isNaN(v); });
+  if (vals.length === 0) return { jumlah: 0, rataRata: null, tertinggi: null, terendah: null, tuntas: 0, persenTuntas: 0 };
+  var sum = vals.reduce(function (a, b) { return a + b; }, 0);
+  var tuntas = vals.filter(function (v) { return v >= kkm; }).length;
+  return {
+    jumlah: vals.length,
+    rataRata: Math.round((sum / vals.length) * 100) / 100,
+    tertinggi: Math.max.apply(null, vals),
+    terendah: Math.min.apply(null, vals),
+    tuntas: tuntas,
+    persenTuntas: Math.round((tuntas / vals.length) * 100),
+  };
+}
+
+/** Analisis butir soal PG: persentase siswa yang menjawab benar & sebaran pilihan. */
+function logicItemAnalysis_(questions, submissions) {
+  return questions
+    .filter(function (q) { return q.tipe !== 'ESAI'; })
+    .map(function (q) {
+      var answered = 0;
+      var correct = 0;
+      var dist = (q.opsi || []).map(function () { return 0; });
+      submissions.forEach(function (s) {
+        var a = (s.jawaban || {})[q.id];
+        if (a === undefined || a === null || a === '') return;
+        answered++;
+        if (Number(a) === Number(q.kunci)) correct++;
+        if (dist[Number(a)] !== undefined) dist[Number(a)]++;
+      });
+      return {
+        id: q.id,
+        pertanyaan: q.pertanyaan,
+        dijawab: answered,
+        benar: correct,
+        persenBenar: submissions.length ? Math.round((correct / submissions.length) * 100) : 0,
+        sebaran: dist,
+      };
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Impor siswa massal
+// ---------------------------------------------------------------------------
+
+/**
+ * Format setiap baris: nama; username; kelas (pisahkan beberapa kelas dengan |); sandi (opsional)
+ * Pemisah boleh titik koma, koma, atau tab.
+ */
+function logicParseImport_(text, classes) {
+  var byName = {};
+  classes.forEach(function (c) { byName[String(c.nama).trim().toLowerCase()] = c.id; });
+  var rows = [];
+  var errors = [];
+  String(text || '')
+    .split(/\r?\n/)
+    .forEach(function (line, i) {
+      if (!line.trim()) return;
+      var sep = line.indexOf('\t') >= 0 ? '\t' : line.indexOf(';') >= 0 ? ';' : ',';
+      var parts = line.split(sep).map(function (x) { return x.trim(); });
+      var nama = parts[0];
+      var username = (parts[1] || '').toLowerCase();
+      if (i === 0 && /^nama$/i.test(nama)) return; // baris judul
+      if (!nama || !username) {
+        errors.push('Baris ' + (i + 1) + ': nama dan username wajib diisi.');
+        return;
+      }
+      var kelasIds = [];
+      var unknown = [];
+      (parts[2] || '').split('|').map(function (x) { return x.trim(); }).filter(Boolean).forEach(function (k) {
+        var id = byName[k.toLowerCase()];
+        if (id) kelasIds.push(id);
+        else unknown.push(k);
+      });
+      if (unknown.length) {
+        errors.push('Baris ' + (i + 1) + ': kelas tidak ditemukan: ' + unknown.join(', '));
+        return;
+      }
+      rows.push({ baris: i + 1, nama: nama, username: username, kelasIds: kelasIds, sandi: parts[3] || '' });
+    });
+  return { rows: rows, errors: errors };
+}
+
+// ---------------------------------------------------------------------------
+// Acak deterministik (urutan soal tetap sama untuk satu siswa saat halaman dimuat ulang)
+// ---------------------------------------------------------------------------
+
+function logicShuffle_(items, seed) {
+  var h = 2166136261;
+  for (var i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  var rand = function () {
+    h += 0x6d2b79f5;
+    var t = h;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  var arr = items.slice();
+  for (var j = arr.length - 1; j > 0; j--) {
+    var k = Math.floor(rand() * (j + 1));
+    var tmp = arr[j];
+    arr[j] = arr[k];
+    arr[k] = tmp;
+  }
+  return arr;
+}

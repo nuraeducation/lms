@@ -1,0 +1,14 @@
+{
+  "name": "nura-lms-apps-script",
+  "version": "1.0.0",
+  "private": true,
+  "description": "LMS Nura Education berbasis Google Apps Script & Google Sheets",
+  "type": "module",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "test": "node tools/build.mjs && node --test tests/*.test.mjs",
+    "test:server": "node --test tests/logic.test.mjs tests/api.test.mjs tests/bundle.test.mjs",
+    "dev": "node tests/dev-server.mjs 8080",
+    "push": "node tools/build.mjs && clasp push"
+  }
+}

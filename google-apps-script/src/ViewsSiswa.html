@@ -1,0 +1,369 @@
+<script>
+/* =========================================================================
+ * Tampilan SISWA
+ * ========================================================================= */
+
+function itemPertemuanHtml(m, opts) {
+  opts = opts || {};
+  var p = m.tanggal.split('-');
+  return '<li><div class="datebox"><span>' + HARI_PENDEK[new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay()] + '</span><b>' + Number(p[2]) + '</b><span>' + BULAN[+p[1] - 1] + '</span></div>' +
+    '<div class="grow"><b>' + esc(m.mapel || 'Pertemuan') + '</b> <span class="muted">· ' + esc(m.kelasNama) + '</span>' +
+    '<div class="muted small">' + esc(m.mulai) + '–' + esc(m.selesai) + ' · ' + (m.ruangNama ? '📍 <b>' + esc(m.ruangNama) + '</b>' : 'Ruang belum ditentukan') +
+    (m.trainerNama ? ' · ' + esc(m.trainerNama) : '') + '</div>' + (m.status === 'BATAL' && m.catatan ? '<div class="small" style="color:var(--danger)">' + esc(m.catatan) + '</div>' : '') + '</div>' +
+    '<div class="actions">' + (m.status !== 'TERJADWAL' ? badgeStatus(m.status) : '') + (opts.ekstra ? opts.ekstra(m) : '') + '</div></li>';
+}
+
+function youtubeId(url) {
+  var m = /(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([\w-]{6,})/.exec(url || '');
+  return m ? m[1] : '';
+}
+function driveId(url) {
+  var m = /drive\.google\.com\/(?:file\/d\/|open\?id=)([\w-]+)/.exec(url || '');
+  return m ? m[1] : '';
+}
+
+/** Modal detail materi dengan pratinjau video YouTube / Google Drive. */
+function bukaMateri(m) {
+  var isi = '<p class="muted small" style="margin-bottom:10px">' + esc(m.kelasNama) + (m.mapel ? ' · ' + esc(m.mapel) : '') + (m.trainerNama ? ' · ' + esc(m.trainerNama) : '') + '</p>';
+  var yt = youtubeId(m.url);
+  var dr = m.fileId || driveId(m.url);
+  if (m.tipe === 'TEKS') {
+    isi += '<div class="pre">' + linkify(m.deskripsi) + '</div>';
+  } else {
+    if (m.deskripsi) isi += '<p class="pre" style="margin-bottom:12px">' + linkify(m.deskripsi) + '</p>';
+    if (yt) isi += '<div class="embed"><iframe src="https://www.youtube-nocookie.com/embed/' + esc(yt) + '" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture"></iframe></div>';
+    else if (dr) isi += '<div class="embed" style="padding-top:70%"><iframe src="https://drive.google.com/file/d/' + esc(dr) + '/preview" allow="autoplay"></iframe></div>';
+    isi += '<p style="margin-top:12px"><a class="btn sec" href="' + esc(m.url) + '" target="_blank" rel="noopener">' + ikon('ext') + (m.tipe === 'FILE' ? 'Buka / unduh file' : 'Buka tautan') + '</a>' +
+      (m.namaFile ? ' <span class="muted small">' + esc(m.namaFile) + ' ' + ukuranTeks(m.ukuran) + '</span>' : '') + '</p>';
+  }
+  modal({ judul: m.judul, isi: isi, lebar: true });
+}
+
+var TIPE_MATERI = { FILE: ['File', 'b-info'], LINK: ['Tautan / Video', 'b-brand'], TEKS: ['Bacaan', 'b-accent'] };
+function kartuMateriHtml(m, i) {
+  var t = TIPE_MATERI[m.tipe] || ['', ''];
+  return '<div class="card mcard ' + esc(m.tipe) + '"><div class="thumb"></div><div class="card-body">' +
+    '<div class="pill-list"><span class="badge ' + t[1] + '">' + t[0] + '</span>' + (m.mapel ? '<span class="badge">' + esc(m.mapel) + '</span>' : '') + '</div>' +
+    '<h3>' + esc(m.judul) + '</h3><p class="muted small">' + esc(m.kelasNama) + ' · ' + fmtWaktu(m.dibuat) + '</p>' +
+    '<div style="margin-top:auto;padding-top:8px"><button class="btn sec sm" data-buka="' + i + '">Buka materi</button></div></div></div>';
+}
+
+VIEWS['SISWA:beranda'] = {
+  render: function (el) {
+    return rpc('siswa.beranda').then(function (d) {
+      el.innerHTML = pageHead('Halo, ' + S.user.nama.split(' ')[0] + '!', d.kelas.length ? 'Kelas Anda: ' + d.kelas.map(esc).join(', ') : 'Anda belum terdaftar di kelas mana pun. Hubungi admin.') +
+        '<div class="grid g3" style="margin-bottom:16px">' +
+        '<div class="card stat"><div class="label">Pertemuan 7 hari ke depan</div><div class="value">' + d.jadwal.filter(function (m) { return m.status !== 'BATAL'; }).length + '</div></div>' +
+        '<div class="card stat"><div class="label">Evaluasi perlu dikerjakan</div><div class="value">' + d.evaluasi.length + '</div></div>' +
+        '<div class="card stat"><div class="label">Rata-rata nilai</div><div class="value">' + nilaiTeks(d.rataRata) + '</div></div></div>' +
+        '<div class="grid g-main"><div class="stack">' +
+        '<div class="card"><div class="card-head"><h2>Jadwal minggu ini</h2><button class="linkbtn" data-go="jadwal">Semua jadwal</button></div>' +
+        (d.jadwal.length ? '<ul class="list">' + d.jadwal.map(function (m) { return itemPertemuanHtml(m); }).join('') + '</ul>' : kosongHtml('Tidak ada pertemuan dalam 7 hari ke depan.')) + '</div>' +
+        '<div class="card"><div class="card-head"><h2>Materi terbaru</h2><button class="linkbtn" data-go="materi">Semua materi</button></div><div class="card-body">' +
+        (d.materi.length ? '<div class="grid g2">' + d.materi.map(kartuMateriHtml).join('') + '</div>' : kosongHtml('Belum ada materi.')) + '</div></div></div>' +
+        '<div class="card" style="align-self:start"><div class="card-head"><h2>Evaluasi aktif</h2></div>' +
+        (d.evaluasi.length ? '<ul class="list">' + d.evaluasi.map(function (e) {
+          return '<li><div class="grow"><b>' + esc(e.judul) + '</b><div class="muted small">' + esc(e.kelasNama) + ' · ' + (e.tipe === 'KUIS' ? 'Kuis' : 'Tugas') +
+            (e.tenggat ? ' · tenggat ' + fmtWaktu(e.tenggat) : '') + '</div></div><button class="btn sm" data-ev="' + esc(e.id) + '">' + (e.statusSaya === 'DIKERJAKAN' ? 'Lanjutkan' : 'Kerjakan') + '</button></li>';
+        }).join('') + '</ul>' : kosongHtml('Tidak ada evaluasi yang perlu dikerjakan. 🎉')) + '</div></div>';
+      $all('[data-go]', el).forEach(function (b) { b.onclick = function () { go(b.dataset.go); }; });
+      $all('[data-ev]', el).forEach(function (b) { b.onclick = function () { go('evaluasi-detail', { id: b.dataset.ev }); }; });
+      $all('[data-buka]', el).forEach(function (b) { b.onclick = function () { bukaMateri(d.materi[+b.dataset.buka]); }; });
+    });
+  },
+};
+
+VIEWS['SISWA:materi'] = {
+  render: function (el, params) {
+    return rpc('siswa.materi').then(function (list) {
+      var kelas = [];
+      var mapel = [];
+      list.forEach(function (m) {
+        if (kelas.indexOf(m.kelasNama) < 0) kelas.push(m.kelasNama);
+        if (m.mapel && mapel.indexOf(m.mapel) < 0) mapel.push(m.mapel);
+      });
+      el.innerHTML = pageHead('Materi', 'Materi dapat diakses kapan saja dan di mana saja.') +
+        '<div class="toolbar"><input class="input grow" id="cari" placeholder="Cari judul materi…">' +
+        '<select class="input" id="f-kelas"><option value="">Semua kelas</option>' + kelas.map(function (k) { return '<option>' + esc(k) + '</option>'; }).join('') + '</select>' +
+        '<select class="input" id="f-mapel"><option value="">Semua mapel</option>' + mapel.map(function (k) { return '<option>' + esc(k) + '</option>'; }).join('') + '</select></div>' +
+        '<div id="daftar"></div>';
+      var tampil = function () {
+        var q = $('#cari', el).value.toLowerCase();
+        var k = $('#f-kelas', el).value;
+        var mp = $('#f-mapel', el).value;
+        var hasil = list.filter(function (m) {
+          return (!q || m.judul.toLowerCase().indexOf(q) >= 0) && (!k || m.kelasNama === k) && (!mp || m.mapel === mp);
+        });
+        $('#daftar', el).innerHTML = hasil.length ? '<div class="grid g3">' + hasil.map(function (m) { return kartuMateriHtml(m, list.indexOf(m)); }).join('') + '</div>' : '<div class="card">' + kosongHtml('Belum ada materi.') + '</div>';
+        $all('[data-buka]', el).forEach(function (b) { b.onclick = function () { bukaMateri(list[+b.dataset.buka]); }; });
+      };
+      ['#cari', '#f-kelas', '#f-mapel'].forEach(function (s) { $(s, el).oninput = tampil; });
+      tampil();
+      if (params.id) {
+        var m = list.filter(function (x) { return x.id === params.id; })[0];
+        if (m) bukaMateri(m);
+      }
+    });
+  },
+};
+
+VIEWS['SISWA:evaluasi'] = {
+  render: function (el) {
+    return rpc('siswa.evaluasi').then(function (list) {
+      el.innerHTML = pageHead('Evaluasi', 'Kuis dan tugas dari trainer di kelas Anda.') +
+        '<div class="card"><div class="table-wrap"><table class="t"><thead><tr><th>Judul</th><th>Jenis</th><th>Kelas</th><th>Tenggat</th><th>Status</th><th>Nilai</th><th></th></tr></thead><tbody>' +
+        (list.length ? list.map(function (e) {
+          var aksi = { TERBUKA: 'Kerjakan', DIKERJAKAN: 'Lanjutkan', DIKUMPULKAN: 'Lihat', DINILAI: 'Lihat hasil', BELUM_DIBUKA: 'Detail', DITUTUP: 'Detail' }[e.statusSaya];
+          return '<tr><td><b>' + esc(e.judul) + '</b>' + (e.mapel ? '<div class="muted small">' + esc(e.mapel) + '</div>' : '') + '</td><td>' + (e.tipe === 'KUIS' ? 'Kuis' : 'Tugas') + '</td><td>' + esc(e.kelasNama) +
+            '</td><td class="nowrap">' + (e.tenggat ? fmtWaktu(e.tenggat) : '–') + '</td><td>' + badgeStatus(e.statusSaya) + (e.jawaban && e.jawaban.terlambat ? ' <span class="badge b-warn">Terlambat</span>' : '') +
+            '</td><td><b>' + nilaiTeks(e.jawaban ? e.jawaban.nilaiAkhir : null) + '</b></td><td class="right"><button class="btn sm ' + (e.statusSaya === 'TERBUKA' || e.statusSaya === 'DIKERJAKAN' ? '' : 'out') + '" data-ev="' + esc(e.id) + '">' + aksi + '</button></td></tr>';
+        }).join('') : '<tr><td colspan="7">' + kosongHtml('Belum ada evaluasi.') + '</td></tr>') + '</tbody></table></div></div>';
+      $all('[data-ev]', el).forEach(function (b) { b.onclick = function () { go('evaluasi-detail', { id: b.dataset.ev }); }; });
+    });
+  },
+};
+
+/* ---------- Detail evaluasi: kuis / tugas ---------- */
+var TIMER = null;
+function hentikanTimer() { if (TIMER) { clearInterval(TIMER); TIMER = null; } }
+
+VIEWS['SISWA:evaluasi-detail'] = {
+  induk: 'evaluasi',
+  render: function (el, params) {
+    hentikanTimer();
+    return rpc('siswa.evaluasi.detail', { id: params.id }).then(function (d) {
+      var ev = d.evaluasi;
+      var info = '<div class="pill-list" style="margin-bottom:12px">' + badgeStatus(d.statusSaya) + '<span class="badge">' + (ev.tipe === 'KUIS' ? 'Kuis' : 'Tugas') + '</span>' +
+        (ev.mapel ? '<span class="badge">' + esc(ev.mapel) + '</span>' : '') + (ev.tenggat ? '<span class="badge b-warn">Tenggat ' + fmtWaktu(ev.tenggat) + '</span>' : '') +
+        (ev.durasiMenit ? '<span class="badge b-info">' + ev.durasiMenit + ' menit</span>' : '') + '<span class="badge">KKM ' + nilaiTeks(ev.kkm) + '</span></div>';
+      var head = '<button class="linkbtn" id="kembali">← Kembali ke daftar evaluasi</button><div style="height:10px"></div>' + pageHead(ev.judul) + info;
+      var petunjuk = ev.deskripsi ? '<div class="card" style="margin-bottom:16px"><div class="card-body pre">' + linkify(ev.deskripsi) + '</div></div>' : '';
+      var hasil = '';
+      if (d.statusSaya === 'DINILAI') {
+        var tuntas = d.jawaban.nilaiAkhir >= (ev.kkm || 0);
+        hasil = '<div class="card" style="margin-bottom:16px"><div class="card-body" style="text-align:center"><p class="muted">Nilai Anda</p><p style="font-size:44px;font-weight:800;color:' + (tuntas ? 'var(--ok)' : 'var(--danger)') + '">' + nilaiTeks(d.jawaban.nilaiAkhir) + '</p>' +
+          '<p>' + (tuntas ? '<span class="badge b-ok">Tuntas</span>' : '<span class="badge b-danger">Belum tuntas</span>') + (d.jawaban.terlambat ? ' <span class="badge b-warn">Dikumpulkan terlambat</span>' : '') + '</p>' +
+          (d.jawaban.umpanBalik ? '<div class="alert info" style="margin-top:12px;text-align:left"><b>Umpan balik trainer:</b><div class="pre">' + linkify(d.jawaban.umpanBalik) + '</div></div>' : '') + '</div></div>';
+      } else if (d.statusSaya === 'DIKUMPULKAN') {
+        hasil = alertHtml('Jawaban sudah dikumpulkan pada ' + fmtWaktu(d.jawaban.dikumpulkan) + (d.jawaban.terlambat ? ' (terlambat)' : '') + '. Menunggu penilaian trainer.', 'ok') + '<div style="height:16px"></div>';
+      }
+
+      if (ev.tipe === 'KUIS') {
+        if (d.statusSaya === 'DIKERJAKAN') return renderKerjakanKuis(el, head, d);
+        var tombol = '';
+        if (d.statusSaya === 'TERBUKA') tombol = '<button class="btn" id="mulai" style="height:42px">Mulai kuis</button>';
+        else if (d.statusSaya === 'BELUM_DIBUKA') tombol = alertHtml('Kuis dibuka pada ' + fmtWaktu(ev.mulai) + '.', 'info');
+        else if (d.statusSaya === 'DITUTUP') tombol = alertHtml('Kuis sudah ditutup.', 'warn');
+        el.innerHTML = head + hasil + petunjuk +
+          (d.statusSaya === 'TERBUKA' ? '<div class="card"><div class="card-body"><p><b>' + (d.jumlahSoal || 0) + ' soal</b>' + (ev.durasiMenit ? ' · waktu ' + ev.durasiMenit + ' menit sejak dimulai' : '') + '.</p>' +
+            '<p class="muted small" style="margin:6px 0 14px">Pastikan koneksi internet stabil. Jawaban tersimpan sementara di perangkat ini dan dikumpulkan otomatis saat waktu habis. Kuis hanya dapat dikerjakan satu kali.</p>' + tombol + '</div></div>' : tombol) +
+          (d.soal && d.soal.length ? '<h2 style="margin:22px 0 12px">Pembahasan</h2>' + d.soal.map(function (q) { return soalPembahasanHtml(q, d.jawabanSaya || {}, d.skorEsai || {}); }).join('') : '');
+        if ($('#mulai', el)) $('#mulai', el).onclick = function () {
+          konfirmasi('Mulai mengerjakan kuis sekarang?' + (ev.durasiMenit ? ' Waktu ' + ev.durasiMenit + ' menit akan langsung berjalan.' : ''), { ya: 'Mulai' }).then(function (ya) {
+            if (!ya) return;
+            sibuk($('#mulai', el), function () { return rpc('siswa.evaluasi.mulai', { id: ev.id }).then(function () { renderView(); }); });
+          });
+        };
+      } else {
+        el.innerHTML = head + hasil + petunjuk + formTugasHtml(d);
+        pasangFormTugas(el, d);
+      }
+      $('#kembali', el).onclick = function () { go('evaluasi'); };
+    });
+  },
+};
+
+function soalPembahasanHtml(q, jawabanSaya, skorEsai) {
+  var html = '<div class="q"><div class="q-head"><div class="q-num">' + q.nomor + '</div><div class="grow"><div class="pre">' + esc(q.pertanyaan) + '</div>';
+  if (q.tipe === 'ESAI') {
+    html += '<div class="alert info" style="margin-top:10px"><b>Jawaban Anda:</b><div class="pre">' + esc(jawabanSaya[q.id] || '(kosong)') + '</div></div>' +
+      (skorEsai[q.id] !== undefined ? '<p class="small" style="margin-top:6px">Skor: <b>' + skorEsai[q.id] + '</b> / ' + q.bobot + '</p>' : '');
+  } else {
+    var pilih = jawabanSaya[q.id];
+    html += q.opsi.map(function (o, i) {
+      var kls = i === q.kunci ? 'correct' : pilih === i ? 'wrong' : '';
+      return '<div class="opt ' + kls + '"><b>' + String.fromCharCode(65 + i) + '.</b> <span class="grow">' + esc(o) + '</span>' +
+        (pilih === i ? '<span class="small">Jawaban Anda</span>' : '') + (i === q.kunci ? '<span class="badge b-ok">Kunci</span>' : '') + '</div>';
+    }).join('');
+  }
+  if (q.pembahasan) html += '<div class="muted small pre" style="margin-top:8px"><b>Pembahasan:</b> ' + esc(q.pembahasan) + '</div>';
+  return html + '</div></div></div>';
+}
+
+function renderKerjakanKuis(el, head, d) {
+  var ev = d.evaluasi;
+  var kunciDraf = 'nura_draf_' + d.jawaban.id;
+  var draf = {};
+  try { draf = JSON.parse(localStorage.getItem(kunciDraf) || '{}'); } catch (e) { draf = {}; }
+  el.innerHTML = head +
+    '<div class="timer"><span><b id="terjawab">0</b> / ' + d.soal.length + ' soal terjawab</span>' + (d.batasWaktu ? '<span class="clock" id="jam">--:--</span>' : '') + '</div>' +
+    '<form id="form-kuis">' + d.soal.map(function (q) {
+      var isi = '<div class="q" data-q="' + esc(q.id) + '"><div class="q-head"><div class="q-num">' + q.nomor + '</div><div class="grow"><div class="pre">' + esc(q.pertanyaan) + '</div>' +
+        '<div class="muted small">' + q.bobot + ' poin' + (q.tipe === 'ESAI' ? ' · esai' : '') + '</div>';
+      if (q.tipe === 'ESAI') {
+        isi += '<textarea class="input" style="margin-top:8px" name="' + esc(q.id) + '" rows="4" placeholder="Tulis jawaban Anda…">' + esc(draf[q.id] || '') + '</textarea>';
+      } else {
+        isi += q.opsi.map(function (o, i) {
+          var cek = String(draf[q.id]) === String(i);
+          return '<label class="opt' + (cek ? ' sel' : '') + '"><input type="radio" name="' + esc(q.id) + '" value="' + i + '"' + (cek ? ' checked' : '') + '><b>' + String.fromCharCode(65 + i) + '.</b><span>' + esc(o) + '</span></label>';
+        }).join('');
+      }
+      return isi + '</div></div></div>';
+    }).join('') +
+    '<div class="actions" style="justify-content:flex-end;margin-top:16px"><button class="btn" type="submit" style="height:42px">Kumpulkan jawaban</button></div></form>';
+  $('#kembali', el).onclick = function () { hentikanTimer(); go('evaluasi'); };
+  var form = $('#form-kuis', el);
+  var kumpulkanJawaban = function () {
+    var j = {};
+    d.soal.forEach(function (q) {
+      if (q.tipe === 'ESAI') {
+        var v = form.elements[q.id].value.trim();
+        if (v) j[q.id] = v;
+      } else {
+        var c = $('input[name="' + q.id + '"]:checked', form);
+        if (c) j[q.id] = Number(c.value);
+      }
+    });
+    return j;
+  };
+  var perbarui = function () {
+    var j = kumpulkanJawaban();
+    $('#terjawab', el).textContent = Object.keys(j).length;
+    $all('.opt', form).forEach(function (o) { o.classList.toggle('sel', $('input', o).checked); });
+    try { localStorage.setItem(kunciDraf, JSON.stringify(j)); } catch (e) { /* abaikan */ }
+  };
+  form.oninput = perbarui;
+  form.onchange = perbarui;
+  perbarui();
+  var terkirim = false;
+  var kirim = function (otomatis) {
+    if (terkirim) return Promise.resolve();
+    terkirim = true;
+    hentikanTimer();
+    return rpc('siswa.evaluasi.kirim', { id: ev.id, jawaban: kumpulkanJawaban() }).then(function (r) {
+      try { localStorage.removeItem(kunciDraf); } catch (e) { /* abaikan */ }
+      toast(otomatis ? 'Waktu habis — jawaban dikumpulkan otomatis.' : 'Jawaban berhasil dikumpulkan.', 'ok');
+      renderView();
+    }).catch(function (e) {
+      terkirim = false;
+      toast(e.message, 'err');
+    });
+  };
+  form.onsubmit = function (e) {
+    e.preventDefault();
+    var belum = d.soal.length - Object.keys(kumpulkanJawaban()).length;
+    konfirmasi(belum > 0 ? 'Masih ada <b>' + belum + '</b> soal belum dijawab. Kumpulkan sekarang?' : 'Kumpulkan jawaban sekarang? Jawaban tidak dapat diubah lagi.', { ya: 'Kumpulkan' }).then(function (ya) {
+      if (ya) sibuk($('button[type=submit]', form), function () { return kirim(false); });
+    });
+  };
+  if (d.batasWaktu) {
+    var akhir = new Date(d.batasWaktu).getTime();
+    var tick = function () {
+      var sisa = Math.max(0, Math.floor((akhir - Date.now()) / 1000));
+      var jam = $('#jam');
+      if (!jam) return hentikanTimer();
+      jam.textContent = (sisa >= 3600 ? Math.floor(sisa / 3600) + ':' : '') + String(Math.floor((sisa % 3600) / 60)).padStart(2, '0') + ':' + String(sisa % 60).padStart(2, '0');
+      jam.classList.toggle('low', sisa < 60);
+      if (sisa <= 0) kirim(true);
+    };
+    tick();
+    TIMER = setInterval(tick, 1000);
+  }
+}
+
+function formTugasHtml(d) {
+  var j = d.jawaban || {};
+  var sudah = d.jawaban ? '<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Pengumpulan Anda</h2><span class="muted small">' + fmtWaktu(j.dikumpulkan) + '</span></div><div class="card-body stack">' +
+    (j.teks ? '<div class="pre">' + linkify(j.teks) + '</div>' : '') +
+    (j.url ? '<p>Tautan: <a href="' + esc(j.url) + '" target="_blank" rel="noopener">' + esc(j.url) + '</a></p>' : '') +
+    (j.namaFile ? '<p>File: <a href="' + esc(j.fileUrl) + '" target="_blank" rel="noopener">' + esc(j.namaFile) + '</a></p>' : '') + '</div></div>' : '';
+  if (d.statusSaya === 'DINILAI') return sudah;
+  if (d.statusSaya === 'BELUM_DIBUKA') return sudah + alertHtml('Tugas dibuka pada ' + fmtWaktu(d.evaluasi.mulai) + '.', 'info');
+  return sudah + '<div class="card"><div class="card-head"><h2>' + (d.jawaban ? 'Perbarui pengumpulan' : 'Kumpulkan tugas') + '</h2></div><div class="card-body">' +
+    (d.statusSaya === 'DITUTUP' ? alertHtml('Tenggat sudah lewat. Pengumpulan akan ditandai terlambat.', 'warn') + '<div style="height:12px"></div>' : '') +
+    '<form class="form" id="form-tugas"><label class="field"><span>Jawaban</span><textarea class="input" name="teks" rows="6">' + esc(j.teks || '') + '</textarea></label>' +
+    '<label class="field"><span>Tautan (opsional)</span><input class="input" name="url" type="url" placeholder="https://…" value="' + esc(j.url || '') + '"></label>' +
+    '<label class="field"><span>Unggah file (opsional)</span><input class="input" type="file" id="file-tugas" style="padding:6px"><small>PDF, Word, Excel, PowerPoint, gambar, atau ZIP. Maks. ' + S.info.maksUnggahMb + ' MB.' + (j.namaFile ? ' File baru akan menggantikan ' + esc(j.namaFile) + '.' : '') + '</small></label>' +
+    '<div><button class="btn" type="submit">' + (d.jawaban ? 'Perbarui' : 'Kumpulkan') + '</button></div></form></div></div>';
+}
+
+function pasangFormTugas(el, d) {
+  var form = $('#form-tugas', el);
+  if (!form) return;
+  form.onsubmit = function (e) {
+    e.preventDefault();
+    sibuk($('button[type=submit]', form), function () {
+      return bacaFile($('#file-tugas', form)).then(function (file) {
+        var data = bacaForm(form);
+        data.id = d.evaluasi.id;
+        data.file = file;
+        return rpc('siswa.evaluasi.kirim', data);
+      }).then(function (r) {
+        toast(r.terlambat ? 'Tugas terkumpul (terlambat).' : 'Tugas berhasil dikumpulkan.', 'ok');
+        renderView();
+      });
+    });
+  };
+}
+
+VIEWS['SISWA:nilai'] = {
+  render: function (el) {
+    return rpc('siswa.nilai').then(function (d) {
+      var r = d.ringkasan;
+      el.innerHTML = pageHead('Nilai Saya', 'Rekap nilai seluruh evaluasi di kelas Anda.') +
+        '<div class="grid g4" style="margin-bottom:16px">' +
+        '<div class="card stat"><div class="label">Rata-rata</div><div class="value">' + nilaiTeks(r.rataRata) + '</div></div>' +
+        '<div class="card stat"><div class="label">Tertinggi</div><div class="value">' + nilaiTeks(r.tertinggi) + '</div></div>' +
+        '<div class="card stat"><div class="label">Terendah</div><div class="value">' + nilaiTeks(r.terendah) + '</div></div>' +
+        '<div class="card stat"><div class="label">Sudah dinilai</div><div class="value">' + r.jumlah + '</div></div></div>' +
+        '<div class="card"><div class="table-wrap"><table class="t"><thead><tr><th>Evaluasi</th><th>Kelas</th><th>Jenis</th><th>Status</th><th>KKM</th><th>Nilai</th><th>Ketuntasan</th></tr></thead><tbody>' +
+        (d.evaluasi.length ? d.evaluasi.map(function (e) {
+          var n = e.jawaban ? e.jawaban.nilaiAkhir : null;
+          return '<tr><td><button class="linkbtn" data-ev="' + esc(e.id) + '">' + esc(e.judul) + '</button></td><td>' + esc(e.kelasNama) + '</td><td>' + (e.tipe === 'KUIS' ? 'Kuis' : 'Tugas') + '</td><td>' + badgeStatus(e.statusSaya) +
+            '</td><td>' + nilaiTeks(e.kkm) + '</td><td><b>' + nilaiTeks(n) + '</b></td><td>' + (n === null ? '–' : n >= (e.kkm || 0) ? '<span class="badge b-ok">Tuntas</span>' : '<span class="badge b-danger">Belum tuntas</span>') + '</td></tr>';
+        }).join('') : '<tr><td colspan="7">' + kosongHtml('Belum ada evaluasi.') + '</td></tr>') + '</tbody></table></div></div>';
+      $all('[data-ev]', el).forEach(function (b) { b.onclick = function () { go('evaluasi-detail', { id: b.dataset.ev }); }; });
+    });
+  },
+};
+
+var PRESENSI_LABEL = { H: ['Hadir', 'b-ok'], I: ['Izin', 'b-info'], S: ['Sakit', 'b-warn'], A: ['Alpa', 'b-danger'] };
+function kelompokkanPerTanggal(list) {
+  var out = [];
+  list.forEach(function (m) {
+    var g = out[out.length - 1];
+    if (!g || g.tanggal !== m.tanggal) out.push((g = { tanggal: m.tanggal, items: [] }));
+    g.items.push(m);
+  });
+  return out;
+}
+
+VIEWS['SISWA:jadwal'] = {
+  render: function (el) {
+    return rpc('siswa.jadwal').then(function (list) {
+      var hari = hariIniLokal();
+      var depan = list.filter(function (m) { return m.tanggal >= hari; });
+      var lalu = list.filter(function (m) { return m.tanggal < hari; }).reverse();
+      var blok = function (items) {
+        return kelompokkanPerTanggal(items).map(function (g) {
+          return '<div class="day-group"><h3>' + fmtTgl(g.tanggal) + (g.tanggal === hari ? ' · Hari ini' : '') + '</h3><div class="card"><ul class="list">' +
+            g.items.map(function (m) {
+              return itemPertemuanHtml(m, { ekstra: function (x) { var p = PRESENSI_LABEL[x.presensiSaya]; return p ? '<span class="badge ' + p[1] + '">' + p[0] + '</span>' : ''; } });
+            }).join('') + '</ul></div></div>';
+        }).join('');
+      };
+      el.innerHTML = pageHead('Jadwal Pertemuan', 'Ruang dapat berganti setiap minggu — selalu cek jadwal sebelum datang.') +
+        '<div class="tabs"><button class="active" data-tab="depan">Mendatang (' + depan.length + ')</button><button data-tab="lalu">Riwayat & presensi (' + lalu.length + ')</button></div>' +
+        '<div id="tab-depan">' + (depan.length ? blok(depan) : '<div class="card">' + kosongHtml('Belum ada jadwal.') + '</div>') + '</div>' +
+        '<div id="tab-lalu" class="hidden">' + (lalu.length ? blok(lalu) : '<div class="card">' + kosongHtml('Belum ada riwayat pertemuan.') + '</div>') + '</div>';
+      $all('[data-tab]', el).forEach(function (b) {
+        b.onclick = function () {
+          $all('[data-tab]', el).forEach(function (x) { x.classList.toggle('active', x === b); });
+          $('#tab-depan', el).classList.toggle('hidden', b.dataset.tab !== 'depan');
+          $('#tab-lalu', el).classList.toggle('hidden', b.dataset.tab !== 'lalu');
+        };
+      });
+    });
+  },
+};
+</script>

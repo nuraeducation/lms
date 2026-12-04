@@ -1,0 +1,214 @@
+/**
+ * Titik masuk: web app (doGet), penyiapan database (setup), menu & pemicu sederhana Spreadsheet.
+ */
+
+function doGet() {
+  var nama = APP.NAMA_DEFAULT;
+  try {
+    nama = pengaturanSemua_().namaLembaga;
+  } catch (e) {
+    // database belum disiapkan; halaman tetap tampil dan memberi petunjuk
+  } finally {
+    dbReset_();
+  }
+  return HtmlService.createTemplateFromFile('Index')
+    .evaluate()
+    .setTitle(nama + ' — LMS')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1');
+}
+
+/** Dipakai di Index.html: <?!= include('Styles'); ?> */
+function include(nama) {
+  if (['Styles', 'App', 'ViewsSiswa', 'ViewsTrainer', 'ViewsAdmin'].indexOf(nama) < 0) throw new Error('File tidak dikenal.');
+  return HtmlService.createHtmlOutputFromFile(nama).getContent();
+}
+
+/**
+ * Fungsi publik di Apps Script dapat dipanggil dari browser lewat google.script.run.
+ * Penjaga ini memastikan setup & menu hanya dijalankan oleh pemilik/editor Spreadsheet
+ * (dari editor Apps Script atau menu Google Sheets), bukan oleh pengunjung web app.
+ */
+function pastikanPengelola_() {
+  var email = '';
+  try {
+    email = Session.getActiveUser().getEmail();
+  } catch (e) {
+    email = '';
+  }
+  if (!email) throw new Error('Hanya dapat dijalankan oleh pemilik/editor dari editor Apps Script atau menu Google Sheets.');
+  var pemilik = '';
+  try {
+    pemilik = Session.getEffectiveUser().getEmail();
+  } catch (e) {
+    pemilik = '';
+  }
+  if (email === pemilik) return;
+  var id = PropertiesService.getScriptProperties().getProperty('DB_ID');
+  if (id) {
+    var file = DriveApp.getFileById(id);
+    var editor = file.getEditors().map(function (u) { return u.getEmail(); });
+    if (editor.indexOf(email) >= 0 || file.getOwner().getEmail() === email) return;
+  }
+  throw new Error('Akun ' + email + ' tidak berhak menjalankan fungsi ini.');
+}
+
+/**
+ * Jalankan SEKALI dari editor Apps Script (pilih fungsi "setup" lalu klik Jalankan).
+ * Membuat tab-tab database, folder Drive, pengaturan bawaan, dan akun admin pertama.
+ * Aman dijalankan ulang untuk memperbaiki kolom/tab yang hilang.
+ */
+function setup() {
+  pastikanPengelola_();
+  dbReset_();
+  var props = PropertiesService.getScriptProperties();
+  var ss = null;
+  var id = props.getProperty('DB_ID');
+  if (id) {
+    try {
+      ss = SpreadsheetApp.openById(id);
+    } catch (e) {
+      ss = null;
+    }
+  }
+  if (!ss) ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) ss = SpreadsheetApp.create('Nura LMS - Database');
+  props.setProperty('DB_ID', ss.getId());
+  DB.ss = ss;
+
+  Object.keys(SKEMA).forEach(function (tabel) {
+    var sh = ss.getSheetByName(tabel) || ss.insertSheet(tabel);
+    var kolom = SKEMA[tabel].kolom;
+    var lastCol = Math.max(sh.getLastColumn(), 1);
+    var header = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h).trim(); });
+    var kosong = header.every(function (h) { return !h; });
+    if (kosong) {
+      sh.getRange(1, 1, 1, kolom.length).setValues([kolom]);
+    } else {
+      var kurang = kolom.filter(function (c) { return header.indexOf(c) < 0; });
+      if (kurang.length) sh.getRange(1, header.length + 1, 1, kurang.length).setValues([kurang]);
+    }
+    sh.setFrozenRows(1);
+    sh.getRange(1, 1, 1, sh.getLastColumn()).setFontWeight('bold').setBackground('#e6f4f1');
+  });
+  ['Sheet1', 'Lembar1', 'Lembar 1'].forEach(function (n) {
+    var sh = ss.getSheetByName(n);
+    if (sh && sh.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(sh);
+  });
+
+  DB.modeTulis = true;
+  var ada = indeksBy_(dbSemua_('Pengaturan'), 'kunci');
+  dbTambahBanyak_(
+    'Pengaturan',
+    Object.keys(PENGATURAN_DEFAULT)
+      .filter(function (k) { return !ada[k]; })
+      .map(function (k) { return { kunci: k, nilai: PENGATURAN_DEFAULT[k].nilai, keterangan: PENGATURAN_DEFAULT[k].ket }; }),
+  );
+
+  var folder = folderAplikasi_();
+  ['Materi', 'Tugas Siswa', 'Ekspor'].forEach(function (n) { folderAplikasi_(n); });
+
+  var pesan = ['Database: ' + ss.getUrl(), 'Folder file: ' + folder.getUrl()];
+  var adaAdmin = dbFilter_('Pengguna', function (u) { return u.peran === PERAN.ADMIN; }).length > 0;
+  if (!adaAdmin) {
+    var admin = { id: idBaru_('U'), peran: PERAN.ADMIN, nama: 'Administrator', username: 'admin', telepon: '', kelasIds: [], aktif: true, dibuat: sekarangIso_(), loginTerakhir: '' };
+    var sandi = aturSandiPengguna_(admin, '');
+    dbTambah_('Pengguna', admin);
+    pesan.push('AKUN ADMIN DIBUAT → username: admin  |  kata sandi: ' + sandi + '  (wajib diganti saat login pertama)');
+  }
+  catatLog_(null, 'SETUP', 'Database disiapkan');
+  dbReset_();
+  var teks = pesan.join('\n');
+  // Kata sandi admin hanya ditampilkan di log eksekusi / dialog Sheets, tidak dikembalikan ke pemanggil.
+  console.log(teks);
+  try {
+    SpreadsheetApp.getUi().alert('Nura LMS siap', teks, SpreadsheetApp.getUi().ButtonSet.OK);
+  } catch (e) {
+    // dijalankan dari editor (bukan dari Spreadsheet) — lihat log eksekusi
+  }
+}
+
+/** Menu khusus di Google Spreadsheet untuk penanganan manual. */
+function onOpen() {
+  try {
+    SpreadsheetApp.getUi()
+      .createMenu('Nura LMS')
+      .addItem('Siapkan / perbaiki database', 'setup')
+      .addSeparator()
+      .addItem('Buat jadwal pertemuan sekarang', 'menuBuatJadwal')
+      .addItem('Rotasi ulang ruang (jadwal mendatang)', 'menuRotasiUlang')
+      .addItem('Jalankan pemeliharaan harian', 'menuPemeliharaan')
+      .addSeparator()
+      .addItem('Tampilkan tautan aplikasi', 'menuTautan')
+      .addToUi();
+  } catch (e) {
+    // bukan skrip terikat Spreadsheet
+  }
+}
+
+/** Saat data diubah langsung di Spreadsheet, cache tabel tersebut dibuang agar aplikasi langsung memakai data baru. */
+function onEdit(e) {
+  try {
+    var nama = e.range.getSheet().getName();
+    if (SKEMA[nama]) dbBumpVersi_(nama);
+  } catch (err) {
+    // cache tetap kedaluwarsa sendiri dalam 2 menit
+  }
+}
+
+function menuJalankan_(judul, fn) {
+  pastikanPengelola_();
+  dbReset_();
+  var hasil;
+  try {
+    hasil = denganKunci_(function () {
+      dbPastikanModeTulis_();
+      return fn();
+    });
+  } finally {
+    dbReset_();
+  }
+  var teks = JSON.stringify(hasil, null, 2);
+  try {
+    SpreadsheetApp.getUi().alert(judul, teks, SpreadsheetApp.getUi().ButtonSet.OK);
+  } catch (e) {
+    console.log(judul + ': ' + teks);
+  }
+  return hasil;
+}
+
+function menuBuatJadwal() {
+  return menuJalankan_('Jadwal dibuat', function () {
+    var h = jadwalSinkron_({});
+    catatLog_(null, 'JADWAL_BUAT', h);
+    return h;
+  });
+}
+
+function menuRotasiUlang() {
+  return menuJalankan_('Ruang dirotasi ulang', function () {
+    var h = jadwalSinkron_({ rotasiUlang: true });
+    catatLog_(null, 'JADWAL_ROTASI_ULANG', h);
+    return h;
+  });
+}
+
+function menuPemeliharaan() {
+  return menuJalankan_('Pemeliharaan selesai', function () { return jalankanOtomasiHarian_(null); });
+}
+
+function menuTautan() {
+  pastikanPengelola_();
+  var url = '';
+  try {
+    url = ScriptApp.getService().getUrl();
+  } catch (e) {
+    url = '';
+  }
+  var teks = url ? 'Tautan aplikasi: ' + url : 'Aplikasi belum di-deploy. Buka Apps Script → Deploy → New deployment → Web app.';
+  try {
+    SpreadsheetApp.getUi().alert('Nura LMS', teks, SpreadsheetApp.getUi().ButtonSet.OK);
+  } catch (e) {
+    console.log(teks);
+  }
+  return teks;
+}
