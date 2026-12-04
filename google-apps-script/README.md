@@ -4,6 +4,8 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
 
 > Folder ini berdiri sendiri dan terpisah dari aplikasi Next.js di root repositori.
 
+> **Ingin mencoba dulu tanpa memasang?** Buka `sim/dist/index.html` — simulasi satu file yang menjalankan kode server asli di browser dengan data contoh (akun admin, trainer, dan siswa bisa dipilih dengan satu klik). Data simulasi kembali ke awal setiap halaman dimuat ulang.
+
 ## Fitur per peran
 
 **Siswa**
@@ -125,6 +127,8 @@ src/
   10_Main.js        doGet, setup, menu Spreadsheet
   Index.html, Styles.html, App.html, ViewsSiswa.html, ViewsTrainer.html, ViewsAdmin.html
 tools/build.mjs     menyusun dist/ (versi salin-tempel)
+tools/build-sim.mjs menyusun sim/dist/index.html (simulasi di browser)
+sim/                tiruan Google untuk browser, worker server, panel simulasi
 tests/              harness Google tiruan, tes logika, API, bundel, dan E2E Playwright
 ```
 
@@ -133,6 +137,7 @@ tests/              harness Google tiruan, tes logika, API, bundel, dan E2E Play
 ```bash
 npm test        # build + tes logika, API, bundel, dan E2E (butuh Playwright + Chromium)
 npm run dev     # pratinjau di http://localhost:8080 dengan data contoh
+npm run build:sim  # simulasi satu file: sim/dist/index.html (server berjalan di Web Worker)
 ```
 
 Pratinjau lokal menjalankan kode server yang sama di atas tiruan Google Sheets/Drive. Akun contoh: `admin/admin123`, `rina/trainer123`, `ahmad/siswa123`.

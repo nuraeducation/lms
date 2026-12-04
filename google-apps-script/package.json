@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "node tools/build.mjs",
+    "build:sim": "node tools/build-sim.mjs",
     "test": "node tools/build.mjs && node --test tests/*.test.mjs",
     "test:server": "node --test tests/logic.test.mjs tests/api.test.mjs tests/bundle.test.mjs",
     "dev": "node tests/dev-server.mjs 8080",

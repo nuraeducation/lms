@@ -1,4 +1,5 @@
-/** Isi data contoh lewat API (dipakai dev server & uji E2E). */
+/** Isi data contoh lewat API (dipakai dev server, uji E2E, dan simulasi di browser). */
+const b64 = (s) => (typeof Buffer !== "undefined" ? Buffer.from(s).toString("base64") : btoa(s));
 export function seedDemo(g) {
   const ok = (r, ket) => {
     if (!r.ok) throw new Error((ket || "") + ": " + r.error);
@@ -38,9 +39,9 @@ export function seedDemo(g) {
   ok(g.call("admin.pertemuan.simpan", admin, { kelasId: kA, tanggal: hari, mulai: "08:00", selesai: "09:30", mapel: "Pembahasan Ujian", trainerId: rina, ruangId: "AUTO", catatan: "Kelas tambahan" }));
 
   const t = ok(g.call("auth.login", null, { username: "rina", sandi: "trainer123" })).token;
-  ok(g.call("trainer.materi.simpan", t, { kelasId: kA, mapel: "Matematika", judul: "Video: Sifat-sifat Eksponen", tipe: "LINK", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", deskripsi: "Tonton sebelum pertemuan Senin.", terbit: true }));
+  ok(g.call("trainer.materi.simpan", t, { kelasId: kA, mapel: "Matematika", judul: "Referensi: Logaritma (Wikipedia)", tipe: "LINK", url: "https://id.wikipedia.org/wiki/Logaritma", deskripsi: "Baca sebagai pengantar sebelum pertemuan Senin.", terbit: true }));
   ok(g.call("trainer.materi.simpan", t, { kelasId: kA, mapel: "Matematika", judul: "Ringkasan Bab Eksponen", tipe: "TEKS", deskripsi: "aᵐ × aⁿ = aᵐ⁺ⁿ\naᵐ : aⁿ = aᵐ⁻ⁿ\n(aᵐ)ⁿ = aᵐⁿ\na⁰ = 1\n\nLatihan: https://contoh.id/latihan", terbit: true }));
-  ok(g.call("trainer.materi.simpan", t, { kelasId: kA, mapel: "Matematika", judul: "Modul Bab 1 (PDF)", tipe: "FILE", terbit: true, file: { nama: "modul-bab-1.pdf", mime: "application/pdf", data: Buffer.from("%PDF-1.4 contoh").toString("base64") } }));
+  ok(g.call("trainer.materi.simpan", t, { kelasId: kA, mapel: "Matematika", judul: "Modul Bab 1 (PDF)", tipe: "FILE", terbit: true, file: { nama: "modul-bab-1.pdf", mime: "application/pdf", data: b64("%PDF-1.4 contoh") } }));
   ok(g.call("trainer.evaluasi.simpan", t, {
     kelasId: kA, mapel: "Matematika", judul: "Kuis Eksponen", tipe: "KUIS", durasiMenit: 20, kkm: 70, tampilkanKunci: true, terbit: true,
     deskripsi: "Kerjakan dengan jujur. Waktu 20 menit.",
