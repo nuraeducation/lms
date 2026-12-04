@@ -6,7 +6,7 @@
 var S = {
   token: '',
   user: null,
-  info: { nama: 'Nura Education', zonaWaktu: 'Asia/Jakarta', maksUnggahMb: 10 },
+  info: { nama: 'Nura Education', zonaWaktu: 'Asia/Jakarta', maksUnggahMb: 10, ekstensiDiblokir: [] },
   route: { name: '', params: {} },
 };
 var VIEWS = {};
@@ -90,7 +90,7 @@ function seninDari(s) {
 function nilaiTeks(v) { return v === null || v === undefined || v === '' ? '–' : String(Math.round(v * 100) / 100).replace('.', ','); }
 function ukuranTeks(b) {
   if (!b) return '';
-  return b < 1048576 ? Math.round(b / 1024) + ' KB' : (b / 1048576).toFixed(1).replace('.', ',') + ' MB';
+  return b < 1024 ? '< 1 KB' : b < 1048576 ? Math.round(b / 1024) + ' KB' : (b / 1048576).toFixed(1).replace('.', ',') + ' MB';
 }
 function linkify(teks) {
   return esc(teks).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
@@ -122,15 +122,98 @@ function bacaForm(form) {
 }
 
 function bacaFile(input) {
-  var f = input && input.files && input.files[0];
+  return bacaBerkas(input && input.files && input.files[0]);
+}
+
+/** Baca File (objek browser) menjadi {nama, mime, data base64}. Semua jenis file diterima. */
+function bacaBerkas(f) {
   if (!f) return Promise.resolve(null);
-  if (f.size > S.info.maksUnggahMb * 1048576) return Promise.reject(new Error('Ukuran file maksimal ' + S.info.maksUnggahMb + ' MB.'));
+  var ext = f.name.lastIndexOf('.') > 0 ? f.name.slice(f.name.lastIndexOf('.') + 1).toLowerCase() : '';
+  if (ext && (S.info.ekstensiDiblokir || []).indexOf(ext) >= 0) return Promise.reject(new Error('File .' + ext + ' tidak diizinkan oleh admin.'));
+  if (!f.size) return Promise.reject(new Error('File "' + f.name + '" kosong.'));
+  if (f.size > S.info.maksUnggahMb * 1048576) return Promise.reject(new Error('Ukuran "' + f.name + '" melebihi batas ' + S.info.maksUnggahMb + ' MB.'));
   return new Promise(function (resolve, reject) {
     var r = new FileReader();
     r.onload = function () { resolve({ nama: f.name, mime: f.type || 'application/octet-stream', data: String(r.result).split(',')[1] || '' }); };
     r.onerror = function () { reject(new Error('Gagal membaca file.')); };
     r.readAsDataURL(f);
   });
+}
+
+/** Unggah satu file ke Drive lebih dulu; hasilnya {fileId, namaFile, ukuran, mime} untuk dilampirkan. */
+function unggahLampiran(f, untuk, evaluasiId) {
+  return bacaBerkas(f).then(function (file) {
+    return rpc('file.unggah', { file: file, untuk: untuk, evaluasiId: evaluasiId || '' });
+  });
+}
+
+/** Label jenis evaluasi. TUGAS juga dipakai untuk latihan soal yang dikerjakan & dikumpulkan siswa. */
+function labelTipeEv(tipe) { return tipe === 'KUIS' ? 'Kuis' : 'Tugas/Latihan'; }
+
+function teksBantuFile() {
+  return 'Semua jenis file (PDF, Word, Excel, PowerPoint, gambar, audio, video, ZIP, dll.). Maks. ' + S.info.maksUnggahMb + ' MB per file.';
+}
+
+function urlDrive(id) { return 'https://drive.google.com/file/d/' + encodeURIComponent(id) + '/view'; }
+function urlUnduh(id) { return 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(id); }
+
+function jenisFile(l) {
+  var mime = String((l && l.mime) || '');
+  var ext = String((l && l.namaFile) || '').split('.').pop().toLowerCase();
+  if (/^image\//.test(mime) || /^(png|jpe?g|gif|webp|bmp|svg|heic)$/.test(ext)) return 'gambar';
+  if (/^audio\//.test(mime) || /^(mp3|wav|m4a|ogg|aac|flac)$/.test(ext)) return 'audio';
+  if (/^video\//.test(mime) || /^(mp4|mov|mkv|webm|avi|3gp)$/.test(ext)) return 'video';
+  if (mime === 'application/pdf' || ext === 'pdf') return 'pdf';
+  return 'lain';
+}
+var IKON_FILE = { gambar: '🖼️', audio: '🎧', video: '🎬', pdf: '📄', lain: '📎' };
+
+/**
+ * Tampilan satu lampiran. opts.pratinjau = tampilkan gambar/pemutar langsung di halaman.
+ * File lain tampil sebagai kartu dengan tombol Buka & Unduh (pratinjau Google Drive).
+ */
+function lampiranHtml(l, opts) {
+  if (!l || !l.fileId) return '';
+  opts = opts || {};
+  var jenis = jenisFile(l);
+  var html = '';
+  if (opts.pratinjau && jenis === 'gambar') {
+    html += '<a href="' + esc(urlDrive(l.fileId)) + '" target="_blank" rel="noopener" class="lamp-img"><img loading="lazy" alt="' + esc(l.namaFile) + '" src="https://drive.google.com/thumbnail?id=' + encodeURIComponent(l.fileId) + '&sz=w1600" onerror="this.parentNode.classList.add(\'gagal\')"></a>';
+  } else if (opts.pratinjau && (jenis === 'audio' || jenis === 'video')) {
+    html += '<div class="embed' + (jenis === 'audio' ? ' audio' : '') + '"><iframe src="https://drive.google.com/file/d/' + encodeURIComponent(l.fileId) + '/preview" allow="autoplay"></iframe></div>';
+  }
+  return html + '<div class="lamp"><span class="lamp-ikon">' + IKON_FILE[jenis] + '</span><span class="grow"><b>' + esc(l.namaFile || 'Lampiran') + '</b>' +
+    (l.ukuran ? ' <span class="muted small">' + ukuranTeks(l.ukuran) + '</span>' : '') + '</span>' +
+    '<a class="btn sm sec" href="' + esc(urlDrive(l.fileId)) + '" target="_blank" rel="noopener">Buka</a>' +
+    '<a class="btn sm out" href="' + esc(urlUnduh(l.fileId)) + '" target="_blank" rel="noopener">Unduh</a>' +
+    (opts.hapus !== undefined ? '<button type="button" class="btn icon sm ghost" data-hapus-lamp="' + esc(opts.hapus) + '" title="Lepas lampiran" style="color:var(--danger)">✕</button>' : '') + '</div>';
+}
+
+/**
+ * Pasang tombol "Tambah file" yang mengunggah banyak file satu per satu.
+ * selesai(meta) dipanggil untuk setiap file yang berhasil diunggah.
+ */
+function pasangUnggahBanyak(input, untuk, evaluasiId, selesai, opts) {
+  opts = opts || {};
+  input.onchange = function () {
+    var daftar = Array.prototype.slice.call(input.files || []);
+    input.value = '';
+    if (!daftar.length) return;
+    if (opts.maks && daftar.length > opts.maks()) {
+      toast('Maksimal ' + opts.maks() + ' file lagi.', 'err');
+      daftar = daftar.slice(0, Math.max(0, opts.maks()));
+    }
+    var label = opts.label;
+    var asli = label ? label.innerHTML : '';
+    var urut = Promise.resolve();
+    daftar.forEach(function (f, i) {
+      urut = urut.then(function () {
+        if (label) label.innerHTML = 'Mengunggah ' + (i + 1) + '/' + daftar.length + '…';
+        return unggahLampiran(f, untuk, evaluasiId).then(selesai).catch(function (e) { toast(e.message, 'err'); });
+      });
+    });
+    urut.then(function () { if (label) label.innerHTML = asli; });
+  };
 }
 
 /* ---------------------------------------------------------------- Ikon */
@@ -146,6 +229,7 @@ var IKON = {
   door: '<path d="M3 21h18M5 21V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v17"/><circle cx="15" cy="12" r="1"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  chat: '<path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5z"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -258,6 +342,7 @@ var STATUS_LABEL = {
   TERJADWAL: ['Terjadwal', 'b-info'], SELESAI: ['Selesai', 'b-ok'], BATAL: ['Dibatalkan', 'b-danger'], KONFLIK: ['Perlu ruang', 'b-warn'],
   TERBUKA: ['Terbuka', 'b-info'], BELUM_DIBUKA: ['Belum dibuka', ''], DITUTUP: ['Ditutup', 'b-danger'], DIKERJAKAN: ['Sedang dikerjakan', 'b-accent'],
   DIKUMPULKAN: ['Menunggu penilaian', 'b-warn'], DINILAI: ['Dinilai', 'b-ok'], BELUM: ['Belum mengumpulkan', ''],
+  ANTRE: ['Antre', 'b-info'], MENGIRIM: ['Mengirim', 'b-accent'], TERKIRIM: ['Terkirim', 'b-ok'], GAGAL: ['Gagal', 'b-danger'],
 };
 function badgeStatus(s) {
   var x = STATUS_LABEL[s] || [s, ''];
@@ -293,6 +378,7 @@ var NAV = {
     { r: 'evaluasi', t: 'Evaluasi', i: 'clip' },
     { r: 'rekap', t: 'Rekap Nilai', i: 'chart' },
     { g: 'Sistem' },
+    { r: 'whatsapp', t: 'WhatsApp', i: 'chat' },
     { r: 'pengaturan', t: 'Pengaturan & Otomasi', i: 'gear' },
   ],
 };

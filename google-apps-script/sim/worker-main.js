@@ -63,6 +63,27 @@ function seedSimulasi(g, demo) {
   var skor = {};
   skor[esai.id] = 2;
   ok(g.call('trainer.jawaban.nilai', trainer, { id: baris.jawabanId, skorEsai: skor, umpanBalik: 'Penjelasan esai tepat. Perhatikan lagi soal nomor 2.' }));
+
+  // WhatsApp: tersambung ke gateway tiruan; 3 kelas sudah punya grup, kelas Kedinasan belum (untuk dicoba).
+  ok(g.call('admin.wa.simpan', admin, { aktif: true, penyedia: 'FONNTE', token: 'SIMULASI-TOKEN', h1Aktif: true, h1Jam: '19:00', hariHAktif: true, hariHMenit: 120, kabarPerubahan: true }));
+  [demo.kelas.kA, demo.kelas.kB, demo.kelas.kU].forEach(function (id, i) { ok(g.call('admin.wa.kelas', admin, { kelasId: id, waGrup: SIM.grupWa[i].id })); });
+  ok(g.call('admin.wa.kirim', admin, {
+    kelasIds: [demo.kelas.kA, demo.kelas.kB, demo.kelas.kU],
+    pesan: 'Assalamu\'alaikum, siswa *{kelas}* 👋\nMulai pekan ini pengingat jadwal tatap muka dikirim otomatis di grup ini (H-1 pukul 19.00 dan 2 jam sebelum kelas).\n— {lembaga}',
+  }));
+}
+
+/** Pemicu waktu tiruan: jalankan otomasi WhatsApp setiap menit bila pemicunya terpasang. */
+function pemicuWhatsAppSimulasi() {
+  var ada = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'otomasiWhatsApp'; });
+  if (ada) { try { otomasiWhatsApp(); } catch (e) { /* abaikan, dicoba lagi menit berikutnya */ } }
+}
+
+/** Kotak keluar WhatsApp tiruan, terbaru di atas, lengkap dengan nama grup/kelas. */
+function kotakKeluarWa() {
+  var grup = {};
+  SIM.grupWa.forEach(function (g) { grup[g.id] = g.name; });
+  return SIM.waKeluar.slice().reverse().map(function (m) { return { waktu: m.waktu, target: m.target, nama: grup[m.target] || '', pesan: m.message }; });
 }
 
 var SIAP = null;
@@ -70,6 +91,9 @@ try {
   var demo = seedDemo(G);
   seedSimulasi(G, demo);
   dbReset_();
+  pemicuWhatsAppSimulasi();
+  dbReset_();
+  setInterval(function () { pemicuWhatsAppSimulasi(); dbReset_(); }, 60000);
   SIAP = { ok: true };
 } catch (e) {
   SIAP = { ok: false, error: String(e && e.stack ? e.stack : e) };
@@ -91,6 +115,7 @@ self.onmessage = function (e) {
   try {
     if (m.fn === '__siap') return balas({ result: SIAP });
     if (m.fn === '__sheet') return balas({ result: lihatSpreadsheet(m.args[0]) });
+    if (m.fn === '__wa') return balas({ result: kotakKeluarWa() });
     if (m.fn === '__file') {
       var f = SIM.files[m.args[0]];
       return balas({ result: f ? { nama: f.name, ukuran: f.size, dibuang: f.trashed } : null });

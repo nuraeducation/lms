@@ -427,12 +427,16 @@ function adminPertemuan_(ctx) {
       f.konflik = unik_(tanda[m.id] || []);
       return f;
     });
+  var set = pengaturanSemua_();
+  var grupWa = {};
+  dbSemua_('Kelas').forEach(function (k) { if (k.waGrup) grupWa[k.id] = true; });
   return {
     dari: dari,
     sampai: sampai,
     pertemuan: list,
     jumlahKonflik: konflik.length,
     opsi: opsiJadwal_(),
+    wa: { aktif: set.wa.aktif, kabarPerubahan: set.wa.kabarPerubahan, hariKabar: WA.HARI_KABAR, kelasBergrup: grupWa, hariIni: hari },
   };
 }
 
@@ -516,15 +520,20 @@ function adminPertemuanSimpan_(ctx) {
   var now = sekarangIso_();
   var status = lama && (lama.status === 'SELESAI' || lama.status === 'BATAL') ? lama.status : data.ruangId ? 'TERJADWAL' : 'KONFLIK';
   var simpan = Object.assign(data, { status: status, terkunci: true, diubah: now, diubahOleh: ctx.user.nama });
+  var kabari = vBool_(p.kabariWa);
   if (lama) {
     dbUbah_('Pertemuan', lama.id, simpan);
     catatLog_(ctx.user, 'PERTEMUAN_UBAH', data.tanggal + ' ' + data.mulai);
-    return { id: lama.id };
+    var baru = Object.assign({}, lama, simpan);
+    var waId = kabari && status !== 'BATAL' && waPerubahanPenting_(lama, baru) ? waAntreKabar_('UBAH', lama, baru, ctx.user) : '';
+    return { id: lama.id, waIds: waId ? [waId] : [] };
   }
   var id = idBaru_('T');
-  dbTambah_('Pertemuan', Object.assign({ id: id, slotId: '', sumber: 'MANUAL', jurnal: '' }, simpan));
+  var tambah = Object.assign({ id: id, slotId: '', sumber: 'MANUAL', jurnal: '' }, simpan);
+  dbTambah_('Pertemuan', tambah);
   catatLog_(ctx.user, 'PERTEMUAN_TAMBAH', data.tanggal + ' ' + data.mulai);
-  return { id: id };
+  var waBaru = kabari ? waAntreKabar_('TAMBAH', null, tambah, ctx.user) : '';
+  return { id: id, waIds: waBaru ? [waBaru] : [] };
 }
 
 function adminPertemuanStatus_(ctx) {
@@ -550,8 +559,12 @@ function adminPertemuanStatus_(ctx) {
   }
   dbUbah_('Pertemuan', m.id, patch);
   catatLog_(ctx.user, 'PERTEMUAN_' + aksi, m.tanggal + ' ' + m.mulai + ' ' + m.kelasId);
+  var waId = '';
+  if (vBool_(p.kabariWa) && (aksi === 'BATAL' || (aksi === 'AKTIFKAN' && m.status === 'BATAL'))) {
+    waId = waAntreKabar_(aksi, m, Object.assign({}, m, patch), ctx.user);
+  }
   var sinkron = aksi === 'BUKA_KUNCI' ? sinkronJikaOtomatis_(ctx.user) : null;
-  return { sinkron: sinkron };
+  return { sinkron: sinkron, waIds: waId ? [waId] : [] };
 }
 
 function adminPertemuanHapus_(ctx) {
@@ -612,6 +625,13 @@ function adminPengaturanSimpan_(ctx) {
     sinkronOtomatis: vBool_(p.sinkronOtomatis) ? 'TRUE' : 'FALSE',
     tandaiSelesaiOtomatis: vBool_(p.tandaiSelesaiOtomatis) ? 'TRUE' : 'FALSE',
     kkmDefault: vAngka_(p.kkmDefault, 'KKM', { wajib: true, min: 0, maks: 100 }),
+    maksUnggahMb: vAngka_(p.maksUnggahMb, 'Ukuran unggahan maksimal', { bulat: true, min: 1, maks: APP.MAKS_UNGGAH_MB, bawaan: pengaturanSemua_().maksUnggahMb }),
+    ekstensiDiblokir: (Array.isArray(p.ekstensiDiblokir) ? p.ekstensiDiblokir.join(',') : vTeks_(p.ekstensiDiblokir, 'Ekstensi diblokir', { maks: 300 }))
+      .toLowerCase()
+      .split(/[\s,;]+/)
+      .map(function (x) { return x.replace(/^\./, ''); })
+      .filter(function (x) { return /^[a-z0-9]{1,10}$/.test(x); })
+      .join(','),
   });
   catatLog_(ctx.user, 'PENGATURAN', '');
   return pengaturanSemua_();

@@ -104,13 +104,16 @@
       ['Trainer', '<b>Evaluasi → Buat evaluasi → Tempel soal</b> untuk membuat kuis dari teks. <b>Jadwal & Presensi</b>: isi presensi pertemuan hari ini.'],
       ['Siswa', 'Masuk lagi sebagai Ahmad: lihat <b>Nilai Saya</b>, umpan balik, kunci & pembahasan.'],
       ['Siswa baru', 'Masuk sebagai Fajar: aplikasi mewajibkan ganti kata sandi awal sebelum melanjutkan.'],
+      ['Trainer', '<b>Evaluasi → Buat evaluasi</b>: pilih <b>Tugas / latihan soal</b> atau <b>Kuis</b>, lalu lampirkan file jenis apa saja (PDF, audio, GeoGebra, ZIP…) ke evaluasi atau ke tiap soal.'],
+      ['Admin', '<b>WhatsApp</b>: tiga grup kelas sudah tersambung ke gateway tiruan. Coba <b>Pratinjau</b> templat dan <b>Kirim pengumuman</b>. Untuk kelas Persiapan Kedinasan, klik <b>Ambil daftar grup</b>, pilih grupnya, <b>Simpan</b>, lalu <b>Uji</b>.'],
+      ['Admin', '<b>Jadwal & Rotasi</b>: klik <b>Ubah</b> pada pertemuan minggu ini dan ganti jamnya. Opsi <b>Kabari grup WhatsApp</b> sudah tercentang. Atau klik <b>Lainnya ▾ → Kirim pengingat</b>. Semua pesan terlihat di panel Simulasi → <b>Kotak keluar WhatsApp</b>.'],
     ];
     modal({
       judul: 'Panduan simulasi',
       lebar: true,
       isi: '<p class="muted" style="margin-bottom:12px">Ikuti urutan ini untuk melihat alur lengkap. Gunakan tombol <b>Simulasi</b> di pojok kanan bawah untuk berganti peran kapan saja.</p>' +
         '<ol class="sim-langkah">' + langkah.map(function (l) { return '<li><span class="badge b-brand">' + l[0] + '</span> ' + l[1] + '</li>'; }).join('') + '</ol>' +
-        '<p class="muted small" style="margin-top:14px">Catatan simulasi: file tidak benar-benar diunggah ke Google Drive, ekspor ditampilkan sebagai tabel di halaman ini, dan semua data kembali ke awal saat halaman dimuat ulang.</p>',
+        '<p class="muted small" style="margin-top:14px">Catatan simulasi: file tidak benar-benar diunggah ke Google Drive, pesan WhatsApp tidak benar-benar dikirim (masuk ke <b>Kotak keluar WhatsApp</b>), ekspor ditampilkan sebagai tabel di halaman ini, dan semua data kembali ke awal saat halaman dimuat ulang.</p>',
       tombol: [{ teks: 'Mulai' }],
     });
   }
@@ -143,6 +146,21 @@
     }).catch(function (e) { toast(e.message, 'err'); });
   }
 
+  /** Kotak keluar gateway WhatsApp tiruan: pesan yang "terkirim" ke grup kelas. */
+  function kotakKeluarWa() {
+    panggil('__wa').then(function (daftar) {
+      modal({
+        judul: 'Kotak keluar WhatsApp (simulasi)',
+        lebar: true,
+        isi: '<p class="muted small" style="margin-bottom:12px">Pada aplikasi asli, pesan ini dikirim gateway (Fonnte) dari nomor WhatsApp lembaga ke grup kelas. Pengingat otomatis diperiksa setiap menit selama halaman simulasi terbuka.</p>' +
+          (daftar.length ? '<div class="stack">' + daftar.map(function (m) {
+            return '<div><p class="small" style="margin-bottom:4px"><b>' + esc(m.nama || m.target) + '</b> <span class="muted">· ' + fmtWaktu(m.waktu) + '</span></p>' + waBubble(m.pesan) + '</div>';
+          }).join('') + '</div>' : kosongHtml('Belum ada pesan.')),
+        tombol: [{ teks: 'Tutup' }],
+      });
+    }).catch(function (e) { toast(e.message, 'err'); });
+  }
+
   function infoFile(id) {
     panggil('__file', id).then(function (f) {
       modal({
@@ -161,7 +179,7 @@
     var href = a.getAttribute('href') || '';
     var m = /docs\.google\.com\/spreadsheets\/d\/(ss\d+)/.exec(href);
     if (m) { e.preventDefault(); return lihatSheet(m[1]); }
-    m = /drive\.google\.com\/file\/d\/(fl\d+)/.exec(href);
+    m = /drive\.google\.com\/file\/d\/(fl\d+)/.exec(href) || /drive\.google\.com\/uc\?export=download&(?:amp;)?id=(fl\d+)/.exec(href);
     if (m) { e.preventDefault(); return infoFile(m[1]); }
     if (/drive\.google\.com\/drive\/folders\/fd\d+/.test(href)) { e.preventDefault(); return toast('Pada aplikasi asli, ini membuka folder "Nura LMS - File" di Google Drive.', 'ok'); }
     if (/script\.google\.com\/macros\/s\/SIMULASI/.test(href)) { e.preventDefault(); return toast('Pada aplikasi asli, ini tautan web app yang dibagikan ke siswa & trainer.', 'ok'); }
@@ -177,13 +195,14 @@
       '<div class="sim-isi" role="dialog" aria-label="Panel simulasi"><div class="sim-kepala"><b>Mode simulasi</b><button class="btn ghost icon sm" id="sim-tutup" aria-label="Tutup">✕</button></div>' +
       '<p class="muted small">Kode server Apps Script asli berjalan di browser Anda dengan tiruan Google Sheets. Data kembali ke awal saat halaman dimuat ulang.</p>' +
       '<p class="small" style="margin:10px 0 6px"><b>Masuk sebagai</b></p><div class="sim-akun-list">' + tombolAkunHtml() + '</div>' +
-      '<div class="sim-aksi"><button class="btn sec sm" id="sim-panduan">Panduan skenario</button><button class="btn out sm" id="sim-db">Lihat isi Google Sheets</button><button class="btn ghost sm" id="sim-reset">Atur ulang data</button></div></div>';
+      '<div class="sim-aksi"><button class="btn sec sm" id="sim-panduan">Panduan skenario</button><button class="btn out sm" id="sim-db">Lihat isi Google Sheets</button><button class="btn out sm" id="sim-wa">💬 Kotak keluar WhatsApp</button><button class="btn ghost sm" id="sim-reset">Atur ulang data</button></div></div>';
     document.body.appendChild(panel);
     var pil = panel.querySelector('#sim-pil');
     pil.onclick = function () { var buka = !panel.classList.contains('buka'); panel.classList.toggle('buka', buka); pil.setAttribute('aria-expanded', String(buka)); };
     panel.querySelector('#sim-tutup').onclick = tutupPanel;
     panel.querySelector('#sim-panduan').onclick = function () { tutupPanel(); panduan(); };
     panel.querySelector('#sim-db').onclick = function () { tutupPanel(); lihatSheet(''); };
+    panel.querySelector('#sim-wa').onclick = function () { tutupPanel(); kotakKeluarWa(); };
     panel.querySelector('#sim-reset').onclick = function () {
       tutupPanel();
       konfirmasi('Kembalikan semua data simulasi ke kondisi awal?', { ya: 'Atur ulang' }).then(function (ya) {
@@ -232,6 +251,9 @@
       }
       return materiAsli(m);
     };
+    // Pratinjau gambar/audio/video dari Google Drive tidak tersedia di simulasi: tampilkan kartu file saja.
+    var lampiranAsli = lampiranHtml;
+    lampiranHtml = function (l, opts) { return lampiranAsli(l, Object.assign({}, opts || {}, { pratinjau: false })); };
     buatPanel();
   });
 })();

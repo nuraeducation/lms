@@ -7,7 +7,7 @@
   "scripts": {
     "build": "node tools/build.mjs",
     "build:sim": "node tools/build-sim.mjs",
-    "test": "node tools/build.mjs && node --test tests/*.test.mjs",
+    "test": "node tools/build.mjs && node --test --test-concurrency=1 tests/*.test.mjs",
     "test:server": "node --test tests/logic.test.mjs tests/api.test.mjs tests/bundle.test.mjs",
     "dev": "node tests/dev-server.mjs 8080",
     "push": "node tools/build.mjs && clasp push"

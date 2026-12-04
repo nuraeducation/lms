@@ -5,11 +5,11 @@
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.0.0',
+  VERSI: '1.1.0',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
-  MAKS_UNGGAH_MB: 10,
+  MAKS_UNGGAH_MB: 25, // batas atas; batas yang berlaku diatur admin (pengaturan maksUnggahMb)
   PUTARAN_HASH: 200,
   MAKS_GAGAL_LOGIN: 6,
   JENDELA_GAGAL_LOGIN_DETIK: 600,
@@ -32,8 +32,8 @@ var SKEMA = {
   },
   Kelas: {
     kunci: 'id',
-    kolom: ['id', 'nama', 'program', 'jenjang', 'deskripsi', 'trainerIds', 'modeRuang', 'ruangTetapId', 'aktif', 'dibuat'],
-    tipe: { trainerIds: 'list', aktif: 'bool', dibuat: 'ts' },
+    kolom: ['id', 'nama', 'program', 'jenjang', 'deskripsi', 'trainerIds', 'modeRuang', 'ruangTetapId', 'aktif', 'dibuat', 'waGrup', 'waDijeda'],
+    tipe: { trainerIds: 'list', aktif: 'bool', dibuat: 'ts', waDijeda: 'bool' },
   },
   Ruang: {
     kunci: 'id',
@@ -62,19 +62,20 @@ var SKEMA = {
   },
   Evaluasi: {
     kunci: 'id',
-    kolom: ['id', 'kelasId', 'mapel', 'judul', 'deskripsi', 'tipe', 'mulai', 'tenggat', 'durasiMenit', 'kkm', 'acakSoal', 'tampilkanKunci', 'terbit', 'trainerId', 'dibuat'],
-    tipe: { mulai: 'ts', tenggat: 'ts', durasiMenit: 'num', kkm: 'num', acakSoal: 'bool', tampilkanKunci: 'bool', terbit: 'bool', dibuat: 'ts' },
+    kolom: ['id', 'kelasId', 'mapel', 'judul', 'deskripsi', 'tipe', 'mulai', 'tenggat', 'durasiMenit', 'kkm', 'acakSoal', 'tampilkanKunci', 'terbit', 'trainerId', 'dibuat', 'lampiran'],
+    tipe: { mulai: 'ts', tenggat: 'ts', durasiMenit: 'num', kkm: 'num', acakSoal: 'bool', tampilkanKunci: 'bool', terbit: 'bool', dibuat: 'ts', lampiran: 'json' },
   },
   Soal: {
     kunci: 'id',
-    kolom: ['id', 'evaluasiId', 'urutan', 'tipe', 'pertanyaan', 'opsi', 'kunci', 'bobot', 'pembahasan'],
-    tipe: { urutan: 'num', opsi: 'json', kunci: 'num', bobot: 'num' },
+    kolom: ['id', 'evaluasiId', 'urutan', 'tipe', 'pertanyaan', 'opsi', 'kunci', 'bobot', 'pembahasan', 'lampiran'],
+    tipe: { urutan: 'num', opsi: 'json', kunci: 'num', bobot: 'num', lampiran: 'json' },
   },
   Jawaban: {
     kunci: 'id',
-    kolom: ['id', 'evaluasiId', 'siswaId', 'jawaban', 'skorEsai', 'teks', 'url', 'fileId', 'namaFile', 'mulai', 'dikumpulkan', 'terlambat', 'nilaiOtomatis', 'nilaiManual', 'nilaiAkhir', 'status', 'umpanBalik', 'dinilaiOleh', 'dinilai'],
+    kolom: ['id', 'evaluasiId', 'siswaId', 'jawaban', 'skorEsai', 'teks', 'url', 'fileId', 'namaFile', 'mulai', 'dikumpulkan', 'terlambat', 'nilaiOtomatis', 'nilaiManual', 'nilaiAkhir', 'status', 'umpanBalik', 'dinilaiOleh', 'dinilai', 'lampiranEsai'],
     tipe: {
       jawaban: 'json',
+      lampiranEsai: 'json',
       skorEsai: 'json',
       mulai: 'ts',
       dikumpulkan: 'ts',
@@ -95,6 +96,12 @@ var SKEMA = {
     kolom: ['kunci', 'nilai', 'keterangan'],
     tipe: {},
   },
+  /** Antrean & riwayat pesan WhatsApp (pengingat jadwal, kabar perubahan, pesan manual). */
+  PesanWA: {
+    kunci: 'id',
+    kolom: ['id', 'jenis', 'kunciUnik', 'kelasId', 'pertemuanId', 'tujuan', 'pesan', 'status', 'jadwalKirim', 'dikirim', 'percobaan', 'respons', 'dibuat', 'oleh'],
+    tipe: { jadwalKirim: 'ts', dikirim: 'ts', percobaan: 'num', dibuat: 'ts' },
+  },
   Log: {
     kunci: 'waktu',
     kolom: ['waktu', 'userId', 'nama', 'aksi', 'detail'],
@@ -110,8 +117,26 @@ var PENGATURAN_DEFAULT = {
   sinkronOtomatis: { nilai: 'TRUE', ket: 'Perbarui jadwal otomatis setiap kali pola jadwal/ruang diubah' },
   tandaiSelesaiOtomatis: { nilai: 'TRUE', ket: 'Tandai pertemuan yang sudah lewat sebagai SELESAI setiap hari' },
   kkmDefault: { nilai: '70', ket: 'Kriteria ketuntasan minimal bawaan untuk evaluasi baru' },
+  maksUnggahMb: { nilai: '10', ket: 'Ukuran maksimal satu file unggahan dalam MB (1–25)' },
+  ekstensiDiblokir: { nilai: '', ket: 'Ekstensi file yang TIDAK boleh diunggah, dipisah koma (mis. exe,bat). Kosong = semua jenis file boleh' },
+  waAktif: { nilai: 'FALSE', ket: 'TRUE = kirim pengingat jadwal ke grup WhatsApp kelas secara otomatis' },
+  waPenyedia: { nilai: 'FONNTE', ket: 'Gateway WhatsApp: FONNTE atau KUSTOM (webhook sendiri). Token disimpan terpisah di Script Properties' },
+  waUrlKustom: { nilai: '', ket: 'Alamat webhook bila penyedia = KUSTOM (menerima JSON {target, message})' },
+  waH1Aktif: { nilai: 'TRUE', ket: 'Kirim pengingat sehari sebelum pertemuan' },
+  waH1Jam: { nilai: '19:00', ket: 'Jam pengiriman pengingat H-1 (JJ:MM)' },
+  waHariHAktif: { nilai: 'TRUE', ket: 'Kirim pengingat di hari pertemuan, beberapa menit sebelum mulai' },
+  waHariHMenit: { nilai: '120', ket: 'Berapa menit sebelum mulai pengingat hari-H dikirim (15–720)' },
+  waKabarPerubahan: { nilai: 'TRUE', ket: 'Tawarkan kabar otomatis ke grup saat admin mengubah/membatalkan pertemuan' },
+  waTemplateH1: { nilai: '', ket: 'Templat pesan H-1 (kosong = bawaan). Lihat menu WhatsApp untuk daftar {penanda}' },
+  waTemplateHariH: { nilai: '', ket: 'Templat pesan hari-H (kosong = bawaan)' },
+  waTemplatePerubahan: { nilai: '', ket: 'Templat kabar perubahan/pembatalan jadwal (kosong = bawaan)' },
   otomasiTerakhirMingguan: { nilai: '', ket: 'Diisi otomatis: waktu terakhir otomasi mingguan berjalan' },
   otomasiTerakhirHarian: { nilai: '', ket: 'Diisi otomatis: waktu terakhir otomasi harian berjalan' },
 };
 
-var EKSTENSI_DIIZINKAN = ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'txt', 'jpg', 'jpeg', 'png', 'gif', 'webp', 'mp3', 'mp4', 'zip'];
+/** Templat bawaan pesan WhatsApp. {penanda} diganti otomatis; *teks* = tebal di WhatsApp. */
+var WA_TEMPLAT_DEFAULT = {
+  H1: '📚 *Pengingat Jadwal — {kelas}*\n\nBesok, *{hari}, {tanggal}*:\n{daftar}\n\nMohon hadir tepat waktu dan membawa perlengkapan belajar. Sampai jumpa! 🙏\n— {lembaga}',
+  HARI_H: '⏰ *{kelas}* — tatap muka *hari ini pukul {mulai}*\n📍 {ruang}\n📖 {mapel}\n👤 {trainer}\n\nSampai jumpa di kelas!\n— {lembaga}',
+  PERUBAHAN: '📢 *Perubahan Jadwal — {kelas}*\n\n{perubahan}\n\nMohon diperhatikan. Terima kasih 🙏\n— {lembaga}',
+};

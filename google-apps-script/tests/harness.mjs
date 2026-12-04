@@ -266,6 +266,29 @@ export function createGas(options = {}) {
     formatDate: (d, tz, pattern) => formatDate(d, tz, pattern),
     base64Decode: (s) => toSigned(Buffer.from(String(s), "base64")),
     newBlob: (bytes, mime, name) => ({ bytes, mime, name, getBytes: () => bytes }),
+    sleep: () => {},
+  };
+
+  // ---------------- UrlFetchApp (gateway WhatsApp tiruan) ----------------
+  // Setiap permintaan dicatat; balasan dapat diatur lewat wa.balas = (req) => ({kode, isi}).
+  const wa = {
+    permintaan: [],
+    balas: (req) => {
+      if (/get-whatsapp-group/.test(req.url)) return { kode: 200, isi: { status: true, data: [{ id: "120363000000000001@g.us", name: "X IPA 1 Nura" }] } };
+      if (/fetch-group/.test(req.url)) return { kode: 200, isi: { status: true, detail: "update whatsapp group list success" } };
+      return { kode: 200, isi: { status: true, detail: "success! message in queue", id: ["1"], process: "pending" } };
+    },
+  };
+  const UrlFetchApp = {
+    fetch: (url, opsi = {}) => {
+      const req = { url, method: opsi.method, headers: { ...(opsi.headers || {}) }, payload: opsi.payload, contentType: opsi.contentType };
+      if (typeof req.payload === "string" && /json/.test(String(opsi.contentType))) req.json = JSON.parse(req.payload);
+      wa.permintaan.push(req);
+      const r = wa.balas(req);
+      if (r instanceof Error) throw r;
+      const teks = typeof r.isi === "string" ? r.isi : JSON.stringify(r.isi);
+      return { getResponseCode: () => r.kode, getContentText: () => teks };
+    },
   };
   const users = { active: options.activeUser ?? "pemilik@contoh.id", effective: "pemilik@contoh.id" };
   const Session = {
@@ -357,6 +380,7 @@ export function createGas(options = {}) {
         timeBased: () => ({
           onWeekDay: (d) => ({ atHour: (h) => ({ create: () => Object.assign(spec, { day: d, hour: h }) && create() }) }),
           everyDays: (n) => ({ atHour: (h) => ({ create: () => Object.assign(spec, { every: n, hour: h }) && create() }) }),
+          everyMinutes: (n) => ({ create: () => Object.assign(spec, { everyMinutes: n }) && create() }),
         }),
       };
     },
@@ -390,6 +414,7 @@ export function createGas(options = {}) {
     DriveApp,
     ScriptApp,
     HtmlService,
+    UrlFetchApp,
     Logger: { log: recConsole.log },
   });
 
@@ -420,6 +445,8 @@ export function createGas(options = {}) {
     users,
     files,
     triggers,
+    wa,
+    props,
     stats,
     cacheStore,
     spreadsheets,

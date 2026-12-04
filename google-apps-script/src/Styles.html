@@ -199,6 +199,21 @@
   .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--line); background: #f8fafc; border-radius: 0 0 14px 14px; }
   .embed { position: relative; padding-top: 56.25%; border-radius: 10px; overflow: hidden; background: #000; }
   .embed iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .embed.audio { padding-top: 0; height: 120px; background: #f1f5f9; }
+  .wa-chat { background: #efeae2; border-radius: 12px; padding: 14px; }
+  .wa-bubble { background: #d9fdd3; border-radius: 0 10px 10px 10px; padding: 10px 12px; white-space: pre-wrap; word-break: break-word; font-size: 14px; line-height: 1.45; max-width: 460px; box-shadow: 0 1px 1px rgba(0,0,0,.12); color: #111b21; }
+  .wa-kelas-pilih { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px 12px; max-height: 180px; overflow-y: auto; padding: 4px 0; }
+  textarea.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+  .lamp { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  .lamp + .lamp, .embed + .lamp, .lamp-img + .lamp { margin-top: 6px; }
+  .lamp .grow { flex: 1; min-width: 140px; overflow-wrap: anywhere; }
+  .lamp-ikon { font-size: 20px; line-height: 1; }
+  .lamp-list { display: grid; gap: 6px; }
+  .lamp-img { display: block; margin-top: 8px; }
+  .lamp-img img { display: block; max-width: 100%; max-height: 460px; border-radius: 10px; border: 1px solid var(--line); background: #f8fafc; }
+  .lamp-img.gagal { display: none; }
+  .file-btn { position: relative; overflow: hidden; cursor: pointer; }
+  .file-btn input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
 
   .toasts { position: fixed; right: 16px; bottom: 16px; z-index: 200; display: flex; flex-direction: column; gap: 8px; }
   .toast { background: #0f172a; color: #fff; padding: 10px 14px; border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2); max-width: 360px; font-size: 13px; }

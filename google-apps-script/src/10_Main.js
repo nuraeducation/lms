@@ -105,7 +105,7 @@ function setup() {
   );
 
   var folder = folderAplikasi_();
-  ['Materi', 'Tugas Siswa', 'Ekspor'].forEach(function (n) { folderAplikasi_(n); });
+  ['Materi', 'Tugas Siswa', 'Lampiran Evaluasi', 'Jawaban Siswa', 'Ekspor'].forEach(function (n) { folderAplikasi_(n); });
 
   var pesan = ['Database: ' + ss.getUrl(), 'Folder file: ' + folder.getUrl()];
   var adaAdmin = dbFilter_('Pengguna', function (u) { return u.peran === PERAN.ADMIN; }).length > 0;
@@ -137,6 +137,7 @@ function onOpen() {
       .addItem('Buat jadwal pertemuan sekarang', 'menuBuatJadwal')
       .addItem('Rotasi ulang ruang (jadwal mendatang)', 'menuRotasiUlang')
       .addItem('Jalankan pemeliharaan harian', 'menuPemeliharaan')
+      .addItem('Kirim pengingat WhatsApp sekarang', 'menuWhatsApp')
       .addSeparator()
       .addItem('Tampilkan tautan aplikasi', 'menuTautan')
       .addToUi();
@@ -194,6 +195,25 @@ function menuRotasiUlang() {
 
 function menuPemeliharaan() {
   return menuJalankan_('Pemeliharaan selesai', function () { return jalankanOtomasiHarian_(null); });
+}
+
+function menuWhatsApp() {
+  pastikanPengelola_();
+  dbReset_();
+  var hasil;
+  try {
+    hasil = jalankanWhatsApp_(null);
+  } finally {
+    dbReset_();
+  }
+  delete hasil.rincian;
+  var teks = JSON.stringify(hasil, null, 2);
+  try {
+    SpreadsheetApp.getUi().alert('Pengingat WhatsApp', teks, SpreadsheetApp.getUi().ButtonSet.OK);
+  } catch (e) {
+    console.log('Pengingat WhatsApp: ' + teks);
+  }
+  return hasil;
 }
 
 function menuTautan() {

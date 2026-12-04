@@ -22,6 +22,8 @@ function daftarRute_() {
     'auth.gantiSandi': { peran: SEMUA, tulis: true, bolehWajibGanti: true, fn: authGantiSandi_ },
     'profil.simpan': { peran: SEMUA, tulis: true, fn: profilSimpan_ },
     'kelas.daftar': { peran: SEMUA, fn: kelasDaftarRingkas_ },
+    // Unggah lampiran (tanpa kunci: tidak menulis ke database, hanya ke Google Drive)
+    'file.unggah': { peran: SEMUA, fn: fileUnggah_ },
 
     // Siswa
     'siswa.beranda': { peran: [PERAN.SISWA], fn: siswaBeranda_ },
@@ -81,6 +83,16 @@ function daftarRute_() {
     'admin.otomasi.atur': { peran: HANYA_ADMIN, tulis: true, fn: adminOtomasiAtur_ },
     'admin.otomasi.jalankan': { peran: HANYA_ADMIN, tulis: true, fn: adminOtomasiJalankan_ },
     'admin.log': { peran: HANYA_ADMIN, fn: adminLog_ },
+    'admin.wa': { peran: HANYA_ADMIN, fn: adminWa_ },
+    'admin.wa.simpan': { peran: HANYA_ADMIN, tulis: true, fn: adminWaSimpan_ },
+    'admin.wa.kelas': { peran: HANYA_ADMIN, tulis: true, fn: adminWaKelas_ },
+    'admin.wa.grup': { peran: HANYA_ADMIN, fn: adminWaGrup_ },
+    'admin.wa.tes': { peran: HANYA_ADMIN, fn: adminWaTes_ },
+    'admin.wa.pratinjau': { peran: HANYA_ADMIN, fn: adminWaPratinjau_ },
+    'admin.wa.kirim': { peran: HANYA_ADMIN, fn: adminWaKirim_ },
+    'admin.wa.proses': { peran: HANYA_ADMIN, fn: adminWaProses_ },
+    'admin.wa.batal': { peran: HANYA_ADMIN, tulis: true, fn: adminWaBatal_ },
+    'admin.wa.jalankan': { peran: HANYA_ADMIN, fn: adminWaJalankan_ },
   };
   return RUTE_CACHE;
 }
@@ -130,7 +142,14 @@ function jsonAman_(data) {
 
 function apiInfo_() {
   var p = pengaturanSemua_();
-  return { nama: p.namaLembaga, zonaWaktu: zonaWaktu_(), hariIni: hariIni_(), versi: APP.VERSI, maksUnggahMb: APP.MAKS_UNGGAH_MB };
+  return {
+    nama: p.namaLembaga,
+    zonaWaktu: zonaWaktu_(),
+    hariIni: hariIni_(),
+    versi: APP.VERSI,
+    maksUnggahMb: p.maksUnggahMb,
+    ekstensiDiblokir: p.ekstensiDiblokir,
+  };
 }
 
 function profilSimpan_(ctx) {
@@ -219,16 +238,24 @@ function folderAplikasi_(sub) {
   return it.hasNext() ? it.next() : root.createFolder(sub);
 }
 
-/** Simpan unggahan base64 ke Drive. file = {nama, mime, data(base64)} */
+/**
+ * Simpan unggahan base64 ke Drive. file = {nama, mime, data(base64)}.
+ * Semua jenis file diterima, kecuali ekstensi yang diblokir admin di Pengaturan.
+ */
 function simpanFile_(file, subfolder) {
-  var nama = vTeks_(file.nama, 'Nama file', { wajib: true, maks: 200 }).replace(/[\\/:*?"<>|]/g, '_');
-  var ext = (nama.split('.').pop() || '').toLowerCase();
-  if (EKSTENSI_DIIZINKAN.indexOf(ext) < 0) gagal_('Tipe file .' + ext + ' tidak diizinkan. Diizinkan: ' + EKSTENSI_DIIZINKAN.join(', '));
-  var data = String(file.data || '');
+  file = file || {};
+  var set = pengaturanSemua_();
+  var nama = vTeks_(file.nama, 'Nama file', { wajib: true, maks: 200 }).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_');
+  var ext = nama.lastIndexOf('.') > 0 ? nama.slice(nama.lastIndexOf('.') + 1).toLowerCase() : '';
+  if (ext && set.ekstensiDiblokir.indexOf(ext) >= 0) gagal_('File .' + ext + ' tidak diizinkan oleh admin.');
+  var data = String(file.data || '').replace(/\s/g, '');
+  if (!data) gagal_('File "' + nama + '" kosong atau gagal dibaca.');
   var ukuranPerkiraan = Math.floor((data.length * 3) / 4);
-  if (ukuranPerkiraan > APP.MAKS_UNGGAH_MB * 1024 * 1024) gagal_('Ukuran file melebihi ' + APP.MAKS_UNGGAH_MB + ' MB.');
+  if (ukuranPerkiraan > set.maksUnggahMb * 1024 * 1024) gagal_('Ukuran file melebihi ' + set.maksUnggahMb + ' MB.');
+  var mime = String(file.mime || '').toLowerCase();
+  if (!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mime) || mime.length > 120) mime = 'application/octet-stream';
   var bytes = Utilities.base64Decode(data);
-  var blob = Utilities.newBlob(bytes, String(file.mime || 'application/octet-stream'), nama);
+  var blob = Utilities.newBlob(bytes, mime, nama);
   var f = folderAplikasi_(subfolder).createFile(blob);
   try {
     // Siswa tidak memakai akun Google, jadi file dibagikan "siapa saja yang memiliki tautan".
@@ -236,7 +263,74 @@ function simpanFile_(file, subfolder) {
   } catch (e) {
     console.warn('Tidak dapat membagikan file dengan tautan (kebijakan domain?): ' + e);
   }
-  return { fileId: f.getId(), url: 'https://drive.google.com/file/d/' + f.getId() + '/view', namaFile: nama, ukuran: bytes.length };
+  return { fileId: f.getId(), url: 'https://drive.google.com/file/d/' + f.getId() + '/view', namaFile: nama, ukuran: bytes.length, mime: mime };
+}
+
+var JAM_UNGGAHAN_SEMENTARA = 6;
+
+/**
+ * Unggah satu lampiran lebih dulu (sebelum formulir disimpan), agar banyak file dapat dilampirkan
+ * tanpa satu permintaan yang terlalu besar. Bukti unggahan disimpan sementara di cache dan diperiksa
+ * saat formulir disimpan, sehingga pengguna hanya dapat melampirkan file yang ia unggah sendiri.
+ *   payload: {file, untuk: 'EVALUASI'|'ESAI', evaluasiId?}
+ */
+function fileUnggah_(ctx) {
+  var p = ctx.payload;
+  var user = ctx.user;
+  var untuk = vPilihan_(p.untuk, ['EVALUASI', 'ESAI'], 'Tujuan unggahan');
+  var folder = 'Lampiran Evaluasi';
+  var evaluasiId = '';
+  if (untuk === 'EVALUASI') {
+    if (user.peran === PERAN.SISWA) gagal_('Anda tidak memiliki akses ke fitur ini.');
+    if (!kelasAksesStaf_(user).length) gagal_('Anda belum memiliki kelas.');
+  } else {
+    if (user.peran !== PERAN.SISWA) gagal_('Unggahan jawaban hanya untuk siswa.');
+    var ev = evaluasiUntukSiswa_(user, p.evaluasiId);
+    var j = jawabanSiswa_(ev.id, user.id);
+    if (ev.tipe !== 'KUIS' || !j || j.status !== 'DIKERJAKAN') gagal_('Kuis tidak sedang dikerjakan.');
+    evaluasiId = ev.id;
+    folder = 'Jawaban Siswa';
+  }
+  var f = simpanFile_(p.file, folder);
+  var meta = { fileId: f.fileId, namaFile: f.namaFile, ukuran: f.ukuran, mime: f.mime };
+  try {
+    CacheService.getScriptCache().put(
+      'unggah:' + f.fileId,
+      JSON.stringify(Object.assign({ userId: user.id, untuk: untuk, evaluasiId: evaluasiId }, meta)),
+      JAM_UNGGAHAN_SEMENTARA * 3600,
+    );
+  } catch (e) {
+    console.warn('Gagal mencatat unggahan sementara: ' + e);
+  }
+  return meta;
+}
+
+/**
+ * Pastikan lampiran yang dikirim browser sah: sudah terpasang sebelumnya (lama) atau baru saja
+ * diunggah oleh pengguna ini. Metadata selalu diambil dari server, bukan dari browser.
+ */
+function lampiranSah_(item, user, lama, syarat) {
+  if (!item || !item.fileId) return null;
+  var id = String(item.fileId);
+  if (lama && lama[id]) return lama[id];
+  var raw = null;
+  try {
+    raw = CacheService.getScriptCache().get('unggah:' + id);
+  } catch (e) {
+    raw = null;
+  }
+  var meta = raw ? JSON.parse(raw) : null;
+  var cocok = meta && meta.userId === user.id && (!syarat || Object.keys(syarat).every(function (k) { return meta[k] === syarat[k]; }));
+  if (!cocok) gagal_('Lampiran "' + String(item.namaFile || id).slice(0, 80) + '" sudah kedaluwarsa atau tidak valid. Hapus lalu unggah ulang file tersebut.');
+  return { fileId: meta.fileId, namaFile: meta.namaFile, ukuran: meta.ukuran, mime: meta.mime };
+}
+
+/** Kumpulkan fileId dari lampiran (objek tunggal, daftar, atau peta {kunci: lampiran}). */
+function idLampiran_(x) {
+  if (!x) return [];
+  if (Array.isArray(x)) return x.map(function (l) { return l && l.fileId; }).filter(Boolean);
+  if (x.fileId) return [x.fileId];
+  return Object.keys(x).map(function (k) { return x[k] && x[k].fileId; }).filter(Boolean);
 }
 
 function buangFile_(fileId) {

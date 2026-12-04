@@ -203,6 +203,34 @@ var SIM = (function () {
       return signed(out);
     },
     newBlob: function (bytes, mime, name) { return { bytes: bytes, mime: mime, name: name, getBytes: function () { return bytes; } }; },
+    sleep: function () {},
+  };
+
+  // ---------- UrlFetchApp: gateway WhatsApp tiruan (mirip Fonnte) ----------
+  // Pesan tidak benar-benar dikirim; semuanya masuk "kotak keluar" yang dapat dilihat di panel simulasi.
+  var waKeluar = [];
+  var grupWa = [
+    { id: '120363025550000001@g.us', name: 'X IPA 1 · Nura Education' },
+    { id: '120363025550000002@g.us', name: 'XI IPA 2 · Nura Education' },
+    { id: '120363025550000003@g.us', name: 'XII UTBK Intensif · Nura' },
+    { id: '120363025550000004@g.us', name: 'Kedinasan 2027 · Nura Education' },
+  ];
+  self.UrlFetchApp = {
+    fetch: function (url, opsi) {
+      opsi = opsi || {};
+      var balas = function (isi) { var t = JSON.stringify(isi); return { getResponseCode: function () { return 200; }, getContentText: function () { return t; } }; };
+      var token = (opsi.headers || {}).Authorization;
+      var p = opsi.payload || {};
+      if (typeof p === 'string') { try { p = JSON.parse(p); } catch (e) { p = {}; } }
+      if (/api\.fonnte\.com/.test(url)) {
+        if (!token) return balas({ status: false, reason: 'token invalid' });
+        if (/fetch-group/.test(url)) return balas({ status: true, detail: 'update whatsapp group list success' });
+        if (/get-whatsapp-group/.test(url)) return balas({ status: true, data: grupWa });
+      }
+      if (!p.target || !p.message) return balas({ status: false, reason: 'target/message kosong' });
+      waKeluar.push({ waktu: new Date().toISOString(), target: String(p.target), message: String(p.message) });
+      return balas({ status: true, detail: 'success! message in queue', id: [String(waKeluar.length)], process: 'pending' });
+    },
   };
   self.Session = {
     getScriptTimeZone: function () { return TZ; },
@@ -270,6 +298,7 @@ var SIM = (function () {
           return {
             onWeekDay: function () { return { atHour: function () { return { create: buat }; } }; },
             everyDays: function () { return { atHour: function () { return { create: buat }; } }; },
+            everyMinutes: function () { return { create: buat }; },
           };
         },
       };
@@ -290,6 +319,8 @@ var SIM = (function () {
     logs: logs,
     files: files,
     spreadsheets: spreadsheets,
+    waKeluar: waKeluar,
+    grupWa: grupWa,
     today: function () { return formatDate(new Date(), TZ, 'yyyy-MM-dd'); },
   };
 })();

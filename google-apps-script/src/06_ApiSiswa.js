@@ -59,7 +59,7 @@ function jawabanSiswa_(evaluasiId, siswaId) {
 function soalUntukSiswa_(soal, ev, jawaban, tampilkanKunci) {
   var list = ev.acakSoal && jawaban ? logicShuffle_(soal, jawaban.id) : soal;
   return list.map(function (q, i) {
-    var o = { id: q.id, nomor: i + 1, tipe: q.tipe, pertanyaan: q.pertanyaan, opsi: q.opsi || [], bobot: q.bobot };
+    var o = { id: q.id, nomor: i + 1, tipe: q.tipe, pertanyaan: q.pertanyaan, opsi: q.opsi || [], bobot: q.bobot, lampiran: q.lampiran || null };
     if (tampilkanKunci) {
       o.kunci = q.kunci;
       o.pembahasan = q.pembahasan || '';
@@ -189,6 +189,9 @@ function siswaEvaluasiDetail_(ctx) {
       durasiMenit: ev.durasiMenit,
       kkm: ev.kkm,
       tampilkanKunci: ev.tampilkanKunci,
+      // Lampiran kuis baru terlihat setelah kuis dimulai (agar soal tidak bocor sebelum waktu berjalan).
+      lampiran: status === 'BELUM_DIBUKA' || (ev.tipe === 'KUIS' && status === 'TERBUKA') ? [] : ev.lampiran || [],
+      jumlahLampiran: (ev.lampiran || []).length,
     },
     statusSaya: status,
     jawaban: ringkasJawaban_(j),
@@ -203,6 +206,7 @@ function siswaEvaluasiDetail_(ctx) {
     } else if ((status === 'DIKUMPULKAN' || status === 'DINILAI') && ev.tampilkanKunci) {
       out.soal = soalUntukSiswa_(soal, ev, j, true);
       out.jawabanSaya = j.jawaban || {};
+      out.lampiranEsai = j.lampiranEsai || {};
       out.skorEsai = j.status === 'DINILAI' ? j.skorEsai || {} : {};
     }
   } else if (j) {
@@ -251,9 +255,14 @@ function siswaEvaluasiKirim_(ctx) {
     var batas = batasWaktuKuis_(ev, j);
     var habis = batas && now > new Date(batas).getTime() + APP.TOLERANSI_KUIS_DETIK * 1000;
     var jawaban = {};
+    var lampiranEsai = {};
     if (!habis) {
       var masuk = p.jawaban || {};
+      var file = p.lampiranEsai || {};
       soal.forEach(function (q) {
+        if (q.tipe === 'ESAI' && file[q.id]) {
+          lampiranEsai[q.id] = lampiranSah_(file[q.id], ctx.user, null, { untuk: 'ESAI', evaluasiId: ev.id });
+        }
         var a = masuk[q.id];
         if (a === undefined || a === null || a === '') return;
         if (q.tipe === 'ESAI') jawaban[q.id] = vTeks_(a, 'Jawaban esai', { maks: 5000 });
@@ -264,6 +273,7 @@ function siswaEvaluasiKirim_(ctx) {
     var nilai = nilaiKuis_(soal, draf);
     dbUbah_('Jawaban', j.id, {
       jawaban: jawaban,
+      lampiranEsai: lampiranEsai,
       dikumpulkan: sekarangIso_(),
       terlambat: !!habis,
       nilaiOtomatis: nilai.nilaiOtomatis,

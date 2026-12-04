@@ -36,7 +36,7 @@ describe("Nura LMS — API server (Apps Script tiruan)", () => {
     const publik = Object.keys(g.ctx)
       .filter((k) => typeof g.ctx[k] === "function" && !k.endsWith("_"))
       .sort();
-    assert.deepEqual(publik, ["api", "doGet", "include", "menuBuatJadwal", "menuPemeliharaan", "menuRotasiUlang", "menuTautan", "onEdit", "onOpen", "otomasiHarian", "otomasiMingguan", "setup"]);
+    assert.deepEqual(publik, ["api", "doGet", "include", "menuBuatJadwal", "menuPemeliharaan", "menuRotasiUlang", "menuTautan", "menuWhatsApp", "onEdit", "onOpen", "otomasiHarian", "otomasiMingguan", "otomasiWhatsApp", "setup"]);
     // setup & menu ditolak bila dipanggil pengunjung web (tanpa identitas Google pemilik/editor)
     g.users.active = "";
     assert.throws(() => g.ctx.setup(), /pemilik\/editor/);
@@ -194,7 +194,23 @@ describe("Nura LMS — API server (Apps Script tiruan)", () => {
     );
     ok(g.call("trainer.materi.simpan", s.t1Login, { kelasId: s.kA, judul: "Draf", tipe: "TEKS", deskripsi: "belum siap", terbit: false }));
     err(g.call("trainer.materi.simpan", s.t1Login, { kelasId: s.kB, judul: "Bukan kelas saya", tipe: "TEKS", deskripsi: "x" }), /akses/);
-    err(g.call("trainer.materi.simpan", s.t1Login, { kelasId: s.kA, judul: "Skrip", tipe: "FILE", file: { nama: "a.exe", mime: "x", data: "AAAA" } }), /tidak diizinkan/);
+    // Semua jenis file diterima (mis. GeoGebra, file tanpa ekstensi); admin dapat memblokir ekstensi tertentu.
+    ok(g.call("trainer.materi.simpan", s.t1Login, { kelasId: s.kA, judul: "Applet", tipe: "FILE", file: { nama: "fungsi.ggb", mime: "", data: "AAAA" } }));
+    ok(g.call("trainer.materi.simpan", s.t1Login, { kelasId: s.kA, judul: "Tanpa ekstensi", tipe: "FILE", file: { nama: "CATATAN", mime: "x", data: "AAAA" } }));
+    assert.ok([...g.files.values()].some((x) => x.name === "fungsi.ggb" && !x.trashed));
+    err(g.call("trainer.materi.simpan", s.t1Login, { kelasId: s.kA, judul: "Kosong", tipe: "FILE", file: { nama: "kosong.txt", mime: "text/plain", data: "" } }), /Pilih file|kosong/);
+    const atur = ok(g.call("admin.pengaturan", s.admin, {})).pengaturan;
+    ok(g.call("admin.pengaturan.simpan", s.admin, Object.assign({}, atur, { ekstensiDiblokir: ".exe, BAT", maksUnggahMb: 1 })));
+    assert.deepEqual(ok(g.call("app.info", null, {})).ekstensiDiblokir, ["exe", "bat"]);
+    err(g.call("trainer.materi.simpan", s.t1Login, { kelasId: s.kA, judul: "Skrip", tipe: "FILE", file: { nama: "a.EXE", mime: "x", data: "AAAA" } }), /tidak diizinkan/);
+    err(
+      g.call("trainer.materi.simpan", s.t1Login, { kelasId: s.kA, judul: "Besar", tipe: "FILE", file: { nama: "video.mp4", mime: "video/mp4", data: "A".repeat(1500000) } }),
+      /melebihi 1 MB/,
+    );
+    ok(g.call("admin.pengaturan.simpan", s.admin, Object.assign({}, atur, { ekstensiDiblokir: "", maksUnggahMb: 10 })));
+    for (const m of ok(g.call("trainer.materi", s.t1Login, {})).filter((x) => x.judul === "Applet" || x.judul === "Tanpa ekstensi")) {
+      ok(g.call("trainer.materi.hapus", s.t1Login, { id: m.id }));
+    }
     const file = [...g.files.values()].find((x) => x.name === "modul.pdf");
     assert.equal(file.sharing, "ANYONE_WITH_LINK/VIEW");
     s.materiFile = f.id;

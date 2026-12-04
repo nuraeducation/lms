@@ -130,6 +130,7 @@ function jalankanOtomasiHarian_(user) {
     kuisDitutup: selesaikanKuisKedaluwarsa_(),
     sesiDibersihkan: bersihkanSesi_(),
     logDipangkas: pangkasLog_(),
+    riwayatWaDipangkas: waPangkasRiwayat_(),
   };
   pengaturanSimpan_({ otomasiTerakhirHarian: sekarangIso_() });
   catatLog_(user || null, 'OTOMASI_HARIAN', hasil);

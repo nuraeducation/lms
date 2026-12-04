@@ -133,3 +133,50 @@ test("impor siswa massal", () => {
   assert.equal(r.rows[1].sandi, "rahasia1");
   assert.equal(r.errors.length, 2);
 });
+
+test("pengingat WhatsApp: jatuh tempo H-1 & hari-H, tanpa duplikat, menghormati jeda & status", () => {
+  // Zona waktu tetap UTC+7 untuk tes.
+  const due = (p) => JSON.parse(JSON.stringify(L.logicDueReminders_(p)));
+  const toMs = (tgl, jam) => Date.parse(tgl + "T" + jam + ":00+07:00");
+  const classes = { kA: { aktif: true, waGrup: "1@g.us" }, kB: { aktif: true, waGrup: "" }, kC: { aktif: true, waGrup: "3@g.us", waDijeda: true } };
+  const meetings = [
+    { id: "m1", kelasId: "kA", tanggal: "2026-12-08", mulai: "15:30", status: "TERJADWAL" },
+    { id: "m2", kelasId: "kA", tanggal: "2026-12-08", mulai: "08:00", status: "TERJADWAL" },
+    { id: "m3", kelasId: "kA", tanggal: "2026-12-08", mulai: "19:00", status: "BATAL" },
+    { id: "m4", kelasId: "kB", tanggal: "2026-12-08", mulai: "15:30", status: "TERJADWAL" },
+    { id: "m5", kelasId: "kC", tanggal: "2026-12-08", mulai: "15:30", status: "TERJADWAL" },
+  ];
+  const base = { meetings, classes, toMs, h1: { aktif: true, jam: "19:00" }, hariH: { aktif: true, menit: 120 }, sent: {} };
+  assert.deepEqual(due({ ...base, now: toMs("2026-12-07", "18:59") }), []);
+  const h1 = due({ ...base, now: toMs("2026-12-07", "19:00") });
+  assert.equal(h1.length, 1);
+  assert.equal(h1[0].jenis, "H1");
+  assert.equal(h1[0].kunciUnik, "H1|kA|2026-12-08");
+  assert.deepEqual([...h1[0].pertemuanIds], ["m2", "m1"], "urut jam, tanpa yang batal");
+  assert.deepEqual(due({ ...base, now: toMs("2026-12-07", "19:30"), sent: { "H1|kA|2026-12-08": true } }), []);
+  assert.deepEqual(due({ ...base, now: toMs("2026-12-07", "22:01") }), [], "lewat jendela 3 jam");
+
+  const pagi = due({ ...base, now: toMs("2026-12-08", "06:00") });
+  assert.deepEqual(pagi.map((x) => x.kunciUnik), ["HH|m2|2026-12-08|08:00"]);
+  const siang = due({ ...base, now: toMs("2026-12-08", "14:00"), sent: { "HH|m2|2026-12-08|08:00": true } });
+  assert.deepEqual(siang.map((x) => x.kunciUnik), ["HH|m1|2026-12-08|15:30"]);
+  assert.deepEqual(due({ ...base, now: toMs("2026-12-08", "15:30") }), [], "sudah mulai");
+  // Jadwal dipindah → kunci baru → pengingat dikirim lagi untuk jam yang baru.
+  const pindah = meetings.map((m) => (m.id === "m1" ? { ...m, mulai: "16:00" } : m));
+  assert.deepEqual(
+    due({ ...base, meetings: pindah, now: toMs("2026-12-08", "14:30"), sent: { "HH|m1|2026-12-08|15:30": true } }).map((x) => x.kunciUnik),
+    ["HH|m1|2026-12-08|16:00"],
+  );
+  assert.deepEqual(due({ ...base, h1: { aktif: false }, hariH: { aktif: false }, now: toMs("2026-12-08", "14:00") }), []);
+});
+
+test("pesan WhatsApp: templat, tanggal panjang, normalisasi tujuan", () => {
+  assert.equal(L.logicTanggalPanjang_("2026-12-07"), "7 Desember 2026");
+  assert.equal(L.logicIsiTemplat_("Halo {kelas} {x} {kosong}", { kelas: "X IPA 1", kosong: "" }), "Halo X IPA 1 {x} ");
+  assert.equal(L.logicNormalWaTujuan_("0812-3456-7890"), "6281234567890");
+  assert.equal(L.logicNormalWaTujuan_("+62 812 3456 7890"), "6281234567890");
+  assert.equal(L.logicNormalWaTujuan_("120363043210987654@g.us"), "120363043210987654@g.us");
+  assert.equal(L.logicNormalWaTujuan_("120363043210987654"), "120363043210987654@g.us");
+  assert.equal(L.logicNormalWaTujuan_("grup kelas"), "");
+  assert.equal(L.logicNormalWaTujuan_("123"), "");
+});

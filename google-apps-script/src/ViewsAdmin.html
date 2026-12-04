@@ -409,19 +409,38 @@ function renderPertemuan(el, params) {
     $('#f-kelas', el).onchange = function () { filter('kelas', this.value); };
     $('#f-ruang', el).onchange = function () { filter('ruang', this.value); };
     $('#f-trainer', el).onchange = function () { filter('trainer', this.value); };
-    $('#tambah', el).onclick = function () { formPertemuan(null, o); };
-    $all('[data-ubah]', el).forEach(function (b) { b.onclick = function () { formPertemuan(d.pertemuan[+b.dataset.ubah], o); }; });
-    $all('[data-menu]', el).forEach(function (b) { b.onclick = function () { menuPertemuan(d.pertemuan[+b.dataset.menu]); }; });
+    $('#tambah', el).onclick = function () { formPertemuan(null, o, d.wa); };
+    $all('[data-ubah]', el).forEach(function (b) { b.onclick = function () { formPertemuan(d.pertemuan[+b.dataset.ubah], o, d.wa); }; });
+    $all('[data-menu]', el).forEach(function (b) { b.onclick = function () { menuPertemuan(d.pertemuan[+b.dataset.menu], d.wa); }; });
   });
 }
 
-function formPertemuan(m, o) {
+/** Kabar WhatsApp diaktifkan bawaan bila pertemuan berada dalam beberapa hari ke depan. */
+function kabarWaBawaan(wa, tanggal) {
+  return !!(wa && wa.aktif && wa.kabarPerubahan && tanggal >= wa.hariIni && tanggal <= tambahHari(wa.hariIni, wa.hariKabar));
+}
+function cekKabarWaHtml(wa, tanggal, teks) {
+  if (!wa || !wa.aktif) return '';
+  return '<label class="check" style="margin-top:12px"><input type="checkbox" name="kabariWa" id="kabari-wa"' + (kabarWaBawaan(wa, tanggal) ? ' checked' : '') + '><span>💬 ' + teks +
+    '<br><span class="muted small">Hanya untuk kelas yang sudah memiliki ID grup di menu WhatsApp.</span></span></label>';
+}
+/** Kirim kabar yang baru diantrekan server, lalu laporkan hasilnya. */
+function kirimKabarWa(ids) {
+  if (!ids || !ids.length) return Promise.resolve();
+  return rpc('admin.wa.proses', { ids: ids }).then(function (r) {
+    if (r.terkirim) toast('Kabar terkirim ke grup WhatsApp.', 'ok');
+    else toast('Kabar WhatsApp gagal: ' + ((r.rincian[0] || {}).alasan || 'periksa menu WhatsApp') + '. Akan dicoba ulang otomatis.', 'err');
+  }).catch(function (e) { toast('Kabar WhatsApp: ' + e.message, 'err'); });
+}
+
+function formPertemuan(m, o, wa) {
   var baru = !m;
   m = m || { tanggal: hariIniLokal(), mulai: '15:30', selesai: '17:00', ruangId: 'AUTO' };
   var kirim = function (modalEl, paksa) {
     var data = bacaForm($('#form-p', modalEl));
     data.id = m.id;
     data.paksa = !!paksa;
+    data.kabariWa = !!($('#kabari-wa', modalEl) && $('#kabari-wa', modalEl).checked);
     return rpc('admin.pertemuan.simpan', data).then(function (r) {
       if (r.perluKonfirmasi) {
         return konfirmasi('Terdapat bentrok:<ul style="margin:8px 0 0 18px">' + r.konflik.map(function (k) { return '<li>' + esc(k) + '</li>'; }).join('') + '</ul><p style="margin-top:8px">Tetap simpan?</p>', { ya: 'Tetap simpan', bahaya: true }).then(function (ya) {
@@ -431,6 +450,7 @@ function formPertemuan(m, o) {
       }
       toast(baru ? 'Pertemuan tambahan dibuat.' : 'Pertemuan diperbarui & dikunci dari otomasi.', 'ok');
       renderView();
+      kirimKabarWa(r.waIds);
     });
   };
   modal({
@@ -444,20 +464,29 @@ function formPertemuan(m, o) {
       '<label class="field"><span>Selesai</span><input class="input" type="time" name="selesai" required value="' + esc(m.selesai) + '"></label></div>' +
       '<div class="row"><label class="field"><span>Trainer</span><select class="input" name="trainerId">' + opsiHtml(o.trainer, m.trainerId, '— belum ditentukan —') + '</select></label>' +
       '<label class="field"><span>Ruang</span><select class="input" name="ruangId"><option value="AUTO"' + (m.ruangId === 'AUTO' ? ' selected' : '') + '>Pilih otomatis (ruang kosong)</option>' + opsiHtml(o.ruang, m.ruangId === 'AUTO' ? '' : m.ruangId, '— tanpa ruang —') + '</select></label></div>' +
-      '<label class="field"><span>Catatan</span><input class="input" name="catatan" value="' + esc(m.catatan || '') + '" placeholder="mis. Pengganti pertemuan 12 Des"></label></form>',
+      '<label class="field"><span>Catatan</span><input class="input" name="catatan" value="' + esc(m.catatan || '') + '" placeholder="mis. Pengganti pertemuan 12 Des"></label></form>' +
+      cekKabarWaHtml(wa, m.tanggal, baru ? 'Kabari grup WhatsApp kelas tentang pertemuan tambahan ini' : 'Kabari grup WhatsApp kelas bila jam, tanggal, ruang, atau trainer berubah'),
     tombol: [{ teks: 'Batal', kelas: 'out' }, { teks: 'Simpan', aksi: function (md) { return kirim(md.el, false); } }],
   });
 }
 
-function menuPertemuan(m) {
+function menuPertemuan(m, wa) {
+  var kabari = function (md) { var c = $('#kabari-wa', md.el); return !!(c && c.checked); };
   var aksi = function (a, extra) {
-    return function () {
-      return rpc('admin.pertemuan.status', Object.assign({ id: m.id, aksi: a }, extra || {})).then(function (r) { toast('Pertemuan diperbarui.' + ringkasSinkron(r.sinkron), 'ok'); renderView(); });
+    return function (md) {
+      var data = Object.assign({ id: m.id, aksi: a, kabariWa: md ? kabari(md) : false }, extra || {});
+      return rpc('admin.pertemuan.status', data).then(function (r) {
+        toast('Pertemuan diperbarui.' + ringkasSinkron(r.sinkron), 'ok');
+        renderView();
+        kirimKabarWa(r.waIds);
+      });
     };
   };
+  var bergrup = wa && wa.kelasBergrup && wa.kelasBergrup[m.kelasId];
   var tombol = [{ teks: 'Tutup', kelas: 'out' }];
+  if (bergrup && m.status === 'TERJADWAL') tombol.push({ teks: '💬 Kirim pengingat', kelas: 'sec', aksi: function (md) { md.tutup(); kirimPengingatWa(m); return false; } });
   if (m.status === 'BATAL') tombol.push({ teks: 'Aktifkan kembali', kelas: 'sec', aksi: aksi('AKTIFKAN') });
-  else tombol.push({ teks: 'Batalkan pertemuan', kelas: 'danger', aksi: function (md) { return aksi('BATAL', { alasan: $('#alasan', md.el).value })(); } });
+  else tombol.push({ teks: 'Batalkan pertemuan', kelas: 'danger', aksi: function (md) { return aksi('BATAL', { alasan: $('#alasan', md.el).value })(md); } });
   if (m.status !== 'SELESAI' && m.status !== 'BATAL') tombol.push({ teks: 'Tandai selesai', kelas: 'sec', aksi: aksi('SELESAI') });
   if (m.terkunci) tombol.push({ teks: 'Buka kunci', kelas: 'out', aksi: aksi('BUKA_KUNCI') });
   else tombol.push({ teks: 'Kunci', kelas: 'out', aksi: aksi('KUNCI') });
@@ -472,9 +501,39 @@ function menuPertemuan(m) {
     judul: m.kelasNama + ' · ' + fmtTgl(m.tanggal) + ' ' + m.mulai,
     isi: '<p class="muted small">' + esc(m.mapel || '') + ' · ' + esc(m.trainerNama || 'tanpa trainer') + ' · ' + esc(m.ruangNama || 'tanpa ruang') + '</p>' +
       '<ul class="small" style="margin:12px 0 0 18px;padding:0"><li><b>Batalkan</b>: pertemuan ditiadakan (mis. libur) dan tidak dibuat ulang otomatis.</li><li><b>Kunci</b>: otomasi tidak akan mengubah pertemuan ini.</li><li><b>Buka kunci</b>: kembali mengikuti pola mingguan & rotasi otomatis.</li></ul>' +
-      (m.status !== 'BATAL' ? '<label class="field" style="margin-top:12px"><span>Alasan pembatalan (opsional)</span><input class="input" id="alasan" placeholder="mis. Libur nasional"></label>' : ''),
+      (m.status !== 'BATAL' ? '<label class="field" style="margin-top:12px"><span>Alasan pembatalan (opsional)</span><input class="input" id="alasan" placeholder="mis. Libur nasional"></label>' : '') +
+      (bergrup ? cekKabarWaHtml(wa, m.tanggal, m.status === 'BATAL' ? 'Kabari grup WhatsApp bila pertemuan diaktifkan kembali' : 'Kabari grup WhatsApp bila pertemuan dibatalkan') : ''),
     tombol: tombol,
   });
+}
+
+/** Kirim pengingat satu pertemuan sekarang, dengan pratinjau yang dapat disunting. */
+function kirimPengingatWa(m) {
+  var md = modal({
+    judul: 'Kirim pengingat WhatsApp',
+    lebar: true,
+    isi: '<p class="muted small" style="margin-bottom:8px">' + esc(m.kelasNama) + ' · ' + fmtTgl(m.tanggal) + ' ' + esc(m.mulai) + '</p>' +
+      '<div class="seg" style="margin-bottom:10px"><label><input type="radio" name="jenis-wa" value="HARI_H" checked><span>Gaya hari-H</span></label><label><input type="radio" name="jenis-wa" value="H1"><span>Gaya H-1</span></label></div>' +
+      '<textarea class="input" id="isi-wa" rows="10">Memuat…</textarea><p class="muted small" style="margin-top:6px">Teks dapat diubah sebelum dikirim. *teks* = tebal di WhatsApp.</p>',
+    tombol: [
+      { teks: 'Batal', kelas: 'out' },
+      {
+        teks: 'Kirim sekarang',
+        aksi: function (mm) {
+          return rpc('admin.wa.kirim', { pertemuanId: m.id, jenis: $('input[name="jenis-wa"]:checked', mm.el).value, pesan: $('#isi-wa', mm.el).value }).then(function (r) {
+            if (r.terkirim) toast('Pengingat terkirim ke grup ' + m.kelasNama + '.', 'ok');
+            else { toast('Gagal mengirim: ' + ((r.rincian[0] || {}).alasan || '') , 'err'); return false; }
+          });
+        },
+      },
+    ],
+  });
+  var muat = function () {
+    var jenis = $('input[name="jenis-wa"]:checked', md.el).value;
+    rpc('admin.wa.pratinjau', { pertemuanId: m.id, jenis: jenis }).then(function (r) { $('#isi-wa', md.el).value = r.pesan; }).catch(function (e) { toast(e.message, 'err'); });
+  };
+  $all('input[name="jenis-wa"]', md.el).forEach(function (r) { r.onchange = muat; });
+  muat();
 }
 
 function renderPola(el) {
@@ -544,6 +603,8 @@ VIEWS.pengaturan = {
         '<div class="row"><label class="field"><span>Jadwal dibuat untuk</span><select class="input" name="mingguKeDepan">' + [1, 2, 3, 4, 6, 8, 12].map(function (n) { return '<option value="' + n + '"' + (n === p.mingguKeDepan ? ' selected' : '') + '>' + n + ' minggu ke depan</option>'; }).join('') + '</select></label>' +
         '<label class="field"><span>Rotasi ruang</span><select class="input" name="unitRotasi"><option value="MINGGUAN"' + (p.unitRotasi === 'MINGGUAN' ? ' selected' : '') + '>Berganti setiap minggu</option><option value="PERTEMUAN"' + (p.unitRotasi === 'PERTEMUAN' ? ' selected' : '') + '>Berganti setiap pertemuan</option></select></label></div>' +
         '<label class="field"><span>KKM bawaan evaluasi baru</span><input class="input" type="number" name="kkmDefault" min="0" max="100" value="' + esc(p.kkmDefault) + '"></label>' +
+        '<div class="row"><label class="field"><span>Ukuran file maksimal (MB)</span><input class="input" type="number" name="maksUnggahMb" min="1" max="25" value="' + esc(p.maksUnggahMb) + '"><small>1–25 MB. Video besar sebaiknya dibagikan sebagai tautan YouTube/Drive.</small></label>' +
+        '<label class="field"><span>Ekstensi yang diblokir</span><input class="input" name="ekstensiDiblokir" value="' + esc((p.ekstensiDiblokir || []).join(', ')) + '" placeholder="kosong = semua jenis file boleh"><small>Contoh: exe, bat, apk</small></label></div>' +
         '<label class="check"><input type="checkbox" name="sinkronOtomatis"' + (p.sinkronOtomatis ? ' checked' : '') + '><span>Perbarui jadwal otomatis setiap kali pola/ruang/kelas diubah</span></label>' +
         '<label class="check"><input type="checkbox" name="tandaiSelesaiOtomatis"' + (p.tandaiSelesaiOtomatis ? ' checked' : '') + '><span>Tandai pertemuan yang sudah lewat sebagai selesai (pemeliharaan harian)</span></label>' +
         '<div><button class="btn" type="submit">Simpan pengaturan</button></div></form></div></div>' +
@@ -569,6 +630,8 @@ VIEWS.pengaturan = {
         sibuk($('button[type=submit]', fs), function () {
           return rpc('admin.pengaturan.simpan', bacaForm(fs)).then(function (pp) {
             S.info.nama = pp.namaLembaga;
+            S.info.maksUnggahMb = pp.maksUnggahMb;
+            S.info.ekstensiDiblokir = pp.ekstensiDiblokir;
             toast('Pengaturan disimpan.', 'ok');
             renderShell();
             renderView();
@@ -595,4 +658,273 @@ VIEWS.pengaturan = {
     });
   },
 };
+
+/* ---------------------------------------------------------------- WhatsApp */
+var WA_JENIS = { H1: 'Pengingat H-1', HARI_H: 'Pengingat hari-H', PERUBAHAN: 'Perubahan jadwal', MANUAL: 'Kirim manual', TES: 'Uji kirim' };
+var WA_TEMPLAT = [
+  { k: 'templatH1', jenis: 'H1', judul: 'Pengingat H-1', ket: 'Dikirim sehari sebelum tatap muka, satu pesan per kelas berisi semua pertemuan hari itu.' },
+  { k: 'templatHariH', jenis: 'HARI_H', judul: 'Pengingat hari-H', ket: 'Dikirim beberapa saat sebelum setiap pertemuan dimulai.' },
+  { k: 'templatPerubahan', jenis: 'PERUBAHAN', judul: 'Kabar perubahan / pembatalan', ket: 'Dikirim saat admin mengubah, membatalkan, atau menambah pertemuan dan mencentang "Kabari grup WhatsApp".' },
+];
+
+/** Tampilkan teks seperti di WhatsApp (*tebal*, _miring_, ~coret~). */
+function waFormat(teks) {
+  return esc(teks)
+    .replace(/(^|[\s(])\*([^*\n]+)\*(?=$|[\s.,!?:;)])/g, '$1<b>$2</b>')
+    .replace(/(^|[\s(])_([^_\n]+)_(?=$|[\s.,!?:;)])/g, '$1<i>$2</i>')
+    .replace(/(^|[\s(])~([^~\n]+)~(?=$|[\s.,!?:;)])/g, '$1<s>$2</s>');
+}
+function waBubble(teks) { return '<div class="wa-chat"><div class="wa-bubble">' + waFormat(teks) + '</div></div>'; }
+
+function waToastHasil(r, okTeks) {
+  if (r.gagal) {
+    var x = (r.rincian || []).filter(function (i) { return !i.ok; })[0] || {};
+    toast((r.terkirim ? r.terkirim + ' terkirim, ' : '') + r.gagal + ' gagal: ' + (x.alasan || 'lihat riwayat') + '. Akan dicoba ulang otomatis.', 'err');
+  } else if (r.terkirim) toast(okTeks || r.terkirim + ' pesan terkirim.', 'ok');
+  else toast('Tidak ada pesan yang perlu dikirim.', 'ok');
+}
+
+VIEWS.whatsapp = {
+  render: function (el) {
+    return rpc('admin.wa').then(function (d) { gambarWhatsApp(el, d); });
+  },
+};
+
+function gambarWhatsApp(el, d) {
+  var w = d.pengaturan;
+  var kelasAktif = d.kelas.filter(function (k) { return k.aktif; });
+  var bergrup = kelasAktif.filter(function (k) { return k.waGrup; });
+  var tersambung = w.penyedia === 'KUSTOM' ? !!w.urlKustom : d.tokenTerpasang;
+  var opsiMenit = [30, 60, 90, 120, 180, 240, 360];
+  if (opsiMenit.indexOf(w.hariHMenit) < 0) opsiMenit.push(w.hariHMenit);
+  var labelMenit = function (n) { return n < 60 ? n + ' menit' : (n % 60 ? (n / 60).toString().replace('.', ',') : n / 60) + ' jam'; };
+
+  var langkah = '<ol class="small" style="padding-left:18px;display:grid;gap:6px;margin:0">' +
+    '<li>Siapkan <b>satu nomor WhatsApp khusus lembaga</b> dan masukkan nomor itu ke semua grup kelas.</li>' +
+    '<li>Daftar di <a href="https://fonnte.com" target="_blank" rel="noopener">fonnte.com</a>, tambahkan perangkat, lalu pindai kode QR dengan nomor tersebut.</li>' +
+    '<li>Salin <b>token</b> perangkat dari dashboard Fonnte ke kolom Token di bawah, lalu simpan.</li>' +
+    '<li>Isi ID grup tiap kelas (tombol <b>Ambil daftar grup</b>), lalu coba <b>Uji</b>.</li>' +
+    '<li>Centang <b>Kirim pengingat otomatis</b> dan simpan.</li></ol>';
+
+  el.innerHTML = pageHead('Pengingat WhatsApp', 'Pengingat jadwal tatap muka ke grup WhatsApp tiap kelas — otomatis, dan dapat dikirim manual kapan saja.',
+    '<button class="btn sec" id="wa-jalankan">' + ikon('clock') + 'Jalankan sekarang</button>') +
+    (!tersambung ? alertHtml('<b>WhatsApp belum tersambung.</b> Isi token Fonnte (atau alamat webhook kustom) pada kartu <b>Koneksi & jadwal</b> di bawah.', 'warn') + '<div style="height:12px"></div>' : '') +
+    '<div class="grid g4" style="margin-bottom:16px">' +
+    '<div class="card stat"><div class="label">Pengingat otomatis</div><div class="value">' + (w.aktif ? '<span class="badge b-ok">Aktif</span>' : '<span class="badge">Nonaktif</span>') + '</div><div class="muted small">Cek terakhir: ' + (d.terakhir ? fmtWaktu(d.terakhir) : '–') + '</div></div>' +
+    '<div class="card stat"><div class="label">Kelas dengan grup</div><div class="value">' + bergrup.length + ' / ' + kelasAktif.length + '</div></div>' +
+    '<div class="card stat"><div class="label">Antre · gagal</div><div class="value">' + d.ringkasan.antre + ' · ' + (d.ringkasan.gagal ? '<span style="color:var(--danger)">' + d.ringkasan.gagal + '</span>' : 0) + '</div></div>' +
+    '<div class="card stat"><div class="label">Terkirim 7 hari</div><div class="value">' + d.ringkasan.terkirim7 + '</div></div></div>' +
+
+    '<div class="grid g2">' +
+    // --- Koneksi & jadwal
+    '<div class="card"><div class="card-head"><h2>Koneksi & jadwal pengingat</h2></div><div class="card-body"><form class="form" id="form-wa" autocomplete="off">' +
+    '<label class="check"><input type="checkbox" name="aktif"' + (w.aktif ? ' checked' : '') + '><span><b>Kirim pengingat otomatis</b><br><span class="muted small">Diperiksa setiap ' + 10 + ' menit oleh pemicu Apps Script.</span></span></label>' +
+    '<label class="field"><span>Layanan pengirim</span><select class="input" name="penyedia" id="wa-penyedia"><option value="FONNTE"' + (w.penyedia === 'FONNTE' ? ' selected' : '') + '>Fonnte (gateway WhatsApp)</option><option value="KUSTOM"' + (w.penyedia === 'KUSTOM' ? ' selected' : '') + '>Webhook kustom (gateway lain)</option></select></label>' +
+    '<div id="wa-kustom"' + (w.penyedia === 'KUSTOM' ? '' : ' hidden') + '><label class="field"><span>Alamat webhook (https)</span><input class="input" name="urlKustom" value="' + esc(w.urlKustom) + '" placeholder="https://gateway-anda.example/send"><small>Menerima POST JSON <code>{"target": "...", "message": "..."}</code>. Token (bila diisi) dikirim di header Authorization.</small></label></div>' +
+    '<label class="field"><span>Token</span><input class="input" type="password" name="token" placeholder="' + (d.tokenTerpasang ? 'Tersimpan (…' + esc(d.tokenAkhir) + ') — kosongkan bila tidak diganti' : 'Tempel token perangkat dari dashboard Fonnte') + '"><small>Disimpan di Script Properties, tidak pernah ditampilkan lagi.</small></label>' +
+    (d.tokenTerpasang ? '<label class="check"><input type="checkbox" name="hapusToken"><span class="small">Hapus token yang tersimpan</span></label>' : '') +
+    '<div class="row"><label class="check"><input type="checkbox" name="h1Aktif"' + (w.h1Aktif ? ' checked' : '') + '><span><b>Pengingat H-1</b><br><span class="muted small">Sehari sebelum tatap muka</span></span></label>' +
+    '<label class="field"><span>Jam kirim H-1</span><input class="input" type="time" name="h1Jam" value="' + esc(w.h1Jam) + '"></label></div>' +
+    '<div class="row"><label class="check"><input type="checkbox" name="hariHAktif"' + (w.hariHAktif ? ' checked' : '') + '><span><b>Pengingat hari-H</b><br><span class="muted small">Menjelang pertemuan dimulai</span></span></label>' +
+    '<label class="field"><span>Dikirim sebelum mulai</span><select class="input" name="hariHMenit">' + opsiMenit.sort(function (a, b) { return a - b; }).map(function (n) { return '<option value="' + n + '"' + (n === w.hariHMenit ? ' selected' : '') + '>' + labelMenit(n) + '</option>'; }).join('') + '</select></label></div>' +
+    '<label class="check"><input type="checkbox" name="kabarPerubahan"' + (w.kabarPerubahan ? ' checked' : '') + '><span><b>Tawarkan kabar perubahan jadwal</b><br><span class="muted small">Saat mengubah/membatalkan pertemuan dalam ' + 7 + ' hari ke depan, opsi "Kabari grup WhatsApp" tercentang otomatis.</span></span></label>' +
+    '<div class="actions"><button class="btn" type="submit">Simpan</button><span class="muted small">Pemicu: ' + (d.pemicuAktif ? 'terpasang' : 'belum terpasang') + '</span></div>' +
+    '</form></div></div>' +
+    // --- Panduan + uji + pengumuman
+    '<div class="stack">' +
+    (!tersambung || !bergrup.length ? '<div class="card"><div class="card-head"><h2>Cara menyambungkan</h2></div><div class="card-body">' + langkah + '</div></div>' : '') +
+    '<div class="card"><div class="card-head"><h2>Uji kirim</h2></div><div class="card-body"><form class="form" id="form-tes">' +
+    '<label class="field"><span>Nomor WhatsApp atau ID grup tujuan</span><input class="input" name="tujuan" required placeholder="0812xxxx atau 120363…@g.us" list="wa-daftar-grup"></label>' +
+    '<div class="actions"><button class="btn out" type="submit">Kirim pesan uji</button></div></form></div></div>' +
+    '<div class="card"><div class="card-head"><h2>Kirim pengumuman</h2></div><div class="card-body"><form class="form" id="form-umum">' +
+    (bergrup.length
+      ? '<div class="field"><span>Ke grup kelas</span><div class="wa-kelas-pilih">' + bergrup.map(function (k) { return '<label class="check"><input type="checkbox" name="kelasIds" data-array value="' + esc(k.id) + '"><span>' + esc(k.nama) + '</span></label>'; }).join('') + '</div>' +
+        '<button class="linkbtn small" type="button" id="wa-pilih-semua">Pilih semua</button></div>' +
+        '<label class="field"><span>Pesan</span><textarea class="input" name="pesan" rows="5" required placeholder="Assalamu\'alaikum, siswa {kelas}…"></textarea><small>Penanda <code>{kelas}</code> dan <code>{lembaga}</code> diganti otomatis. *teks* = tebal.</small></label>' +
+        '<div class="actions"><button class="btn" type="submit">Kirim sekarang</button></div>'
+      : kosongHtml('Belum ada kelas dengan ID grup WhatsApp.')) +
+    '</form></div></div></div></div>' +
+
+    // --- Grup per kelas
+    '<div class="card" style="margin-top:16px"><div class="card-head"><h2>Grup WhatsApp per kelas</h2>' +
+    (w.penyedia === 'FONNTE' ? '<button class="btn sm out" id="wa-ambil-grup">Ambil daftar grup</button>' : '') + '</div>' +
+    '<datalist id="wa-daftar-grup"></datalist>' +
+    '<div class="table-wrap"><table class="t"><thead><tr><th>Kelas</th><th>Siswa</th><th style="min-width:260px">ID grup WhatsApp</th><th>Jeda</th><th></th></tr></thead><tbody>' +
+    (d.kelas.length ? d.kelas.map(function (k, i) {
+      return '<tr data-baris="' + i + '"' + (k.aktif ? '' : ' class="muted"') + '><td><b>' + esc(k.nama) + '</b>' + (k.aktif ? '' : ' <span class="badge">Nonaktif</span>') + '</td><td>' + k.jumlahSiswa + '</td>' +
+        '<td><input class="input" data-grup value="' + esc(k.waGrup) + '" placeholder="120363…@g.us" list="wa-daftar-grup"><div class="muted small" data-nama-grup></div></td>' +
+        '<td><label class="check" title="Hentikan sementara pengingat otomatis untuk kelas ini"><input type="checkbox" data-jeda' + (k.waDijeda ? ' checked' : '') + '><span class="small">Jeda</span></label></td>' +
+        '<td class="nowrap"><button class="btn sm" data-simpan-grup="' + i + '">Simpan</button> <button class="btn sm out" data-uji-grup="' + i + '">Uji</button></td></tr>';
+    }).join('') : '<tr><td colspan="5">' + kosongHtml('Belum ada kelas.') + '</td></tr>') +
+    '</tbody></table></div><div class="card-body muted small">ID grup Fonnte berakhiran <code>@g.us</code>. Nomor pengirim harus menjadi anggota grup. Centang <b>Jeda</b> untuk menghentikan pengingat otomatis sementara (mis. kelas libur).</div></div>' +
+
+    // --- Templat
+    '<div class="card" style="margin-top:16px"><div class="card-head"><h2>Templat pesan</h2><button class="btn sm" id="wa-simpan-templat">Simpan templat</button></div><div class="card-body stack">' +
+    '<div class="small muted">Penanda yang dapat dipakai: ' + Object.keys(d.penanda).map(function (p) { return '<code title="' + esc(d.penanda[p]) + '">{' + p + '}</code>'; }).join(' ') + '</div>' +
+    '<div class="grid g3">' + WA_TEMPLAT.map(function (t) {
+      return '<div class="field"><span>' + t.judul + '</span><textarea class="input mono" rows="11" data-templat="' + t.k + '">' + esc(w[t.k] || d.templatBawaan[t.jenis]) + '</textarea>' +
+        '<small>' + t.ket + '</small><div class="actions" style="margin-top:6px"><button class="btn sm out" type="button" data-pratinjau="' + t.jenis + '">Pratinjau</button><button class="linkbtn small" type="button" data-bawaan="' + t.jenis + '">Kembalikan bawaan</button></div></div>';
+    }).join('') + '</div></div></div>' +
+
+    // --- Riwayat
+    '<div class="card" style="margin-top:16px"><div class="card-head"><h2>Riwayat pesan</h2><span class="muted small">150 terbaru · disimpan 90 hari</span></div>' +
+    '<div class="table-wrap" style="max-height:520px;overflow-y:auto"><table class="t"><thead><tr><th>Waktu</th><th>Jenis</th><th>Kelas / tujuan</th><th>Pesan</th><th>Status</th><th></th></tr></thead><tbody>' +
+    (d.pesan.length ? d.pesan.map(function (r, i) {
+      var waktu = r.status === 'TERKIRIM' ? r.dikirim : r.jadwalKirim || r.dibuat;
+      var dapatUlang = r.status === 'GAGAL' || r.status === 'BATAL';
+      var dapatBatal = r.status === 'ANTRE' || r.status === 'GAGAL';
+      return '<tr><td class="nowrap small">' + fmtWaktu(waktu) + '</td><td class="small">' + esc(WA_JENIS[r.jenis] || r.jenis) + '</td>' +
+        '<td class="small">' + (r.kelasNama && r.kelasNama !== '-' ? '<b>' + esc(r.kelasNama) + '</b><br>' : '') + '<span class="muted">' + esc(r.tujuan) + '</span></td>' +
+        '<td class="small" style="max-width:340px"><button class="linkbtn small" data-lihat="' + i + '" style="text-align:left">' + esc(String(r.pesan).replace(/\s+/g, ' ').slice(0, 90)) + (String(r.pesan).length > 90 ? '…' : '') + '</button></td>' +
+        '<td>' + badgeStatus(r.status) + (r.status === 'GAGAL' ? '<div class="small muted" style="max-width:200px">' + esc(String(r.respons).slice(0, 80)) + '</div>' : '') + '</td>' +
+        '<td class="nowrap">' + (dapatUlang ? '<button class="btn sm out" data-ulang="' + i + '">Kirim ulang</button> ' : '') + (dapatBatal ? '<button class="btn sm ghost" data-batal="' + i + '">Batalkan</button>' : '') + '</td></tr>';
+    }).join('') : '<tr><td colspan="6">' + kosongHtml('Belum ada pesan.') + '</td></tr>') +
+    '</tbody></table></div></div>';
+
+  // ---- perilaku
+  var fw = $('#form-wa', el);
+  var dataPengaturan = function () {
+    var data = bacaForm(fw);
+    WA_TEMPLAT.forEach(function (t) {
+      var v = $('[data-templat="' + t.k + '"]', el).value.replace(/\r\n/g, '\n');
+      data[t.k] = v.trim() === d.templatBawaan[t.jenis].trim() ? '' : v;
+    });
+    return data;
+  };
+  var simpan = function (btn) {
+    return sibuk(btn, function () {
+      return rpc('admin.wa.simpan', dataPengaturan()).then(function () { toast('Pengaturan WhatsApp disimpan.', 'ok'); renderView(); });
+    });
+  };
+  fw.onsubmit = function (e) { e.preventDefault(); simpan($('button[type=submit]', fw)); };
+  $('#wa-simpan-templat', el).onclick = function () { simpan(this); };
+  $('#wa-penyedia', el).onchange = function () { $('#wa-kustom', el).hidden = this.value !== 'KUSTOM'; };
+
+  $('#wa-jalankan', el).onclick = function () {
+    var b = this;
+    sibuk(b, function () {
+      return rpc('admin.wa.jalankan').then(function (r) {
+        if (r.pengingatDibuat || r.terkirim || r.gagal) waToastHasil(r, r.pengingatDibuat + ' pengingat dibuat, ' + r.terkirim + ' terkirim.');
+        else toast('Tidak ada pengingat yang jatuh tempo saat ini.' + (w.aktif ? '' : ' (Pengingat otomatis nonaktif.)'), 'ok');
+        renderView();
+      });
+    });
+  };
+
+  var ft = $('#form-tes', el);
+  ft.onsubmit = function (e) {
+    e.preventDefault();
+    sibuk($('button[type=submit]', ft), function () {
+      return rpc('admin.wa.tes', bacaForm(ft)).then(function (h) {
+        if (h.ok) toast('Pesan uji terkirim. Periksa WhatsApp tujuan.', 'ok');
+        else toast('Gagal: ' + h.alasan, 'err');
+        renderView();
+      });
+    });
+  };
+
+  var fu = $('#form-umum', el);
+  if ($('#wa-pilih-semua', el)) $('#wa-pilih-semua', el).onclick = function () { $all('[name=kelasIds]', fu).forEach(function (c) { c.checked = true; }); };
+  if ($('button[type=submit]', fu)) {
+    fu.onsubmit = function (e) {
+      e.preventDefault();
+      var data = bacaForm(fu);
+      if (!data.kelasIds.length) return toast('Pilih minimal satu kelas.', 'err');
+      sibuk($('button[type=submit]', fu), function () {
+        return rpc('admin.wa.kirim', data).then(function (r) { waToastHasil(r, 'Pengumuman terkirim ke ' + r.terkirim + ' grup.'); renderView(); });
+      });
+    };
+  }
+
+  var namaGrup = {};
+  var tampilNamaGrup = function () {
+    $all('tr[data-baris]', el).forEach(function (tr) {
+      var v = $('[data-grup]', tr).value.trim();
+      $('[data-nama-grup]', tr).textContent = namaGrup[v] ? '✓ ' + namaGrup[v] : '';
+    });
+  };
+  $all('[data-grup]', el).forEach(function (inp) { inp.oninput = tampilNamaGrup; });
+  if ($('#wa-ambil-grup', el)) {
+    $('#wa-ambil-grup', el).onclick = function () {
+      var b = this;
+      sibuk(b, function () {
+        return rpc('admin.wa.grup').then(function (daftar) {
+          namaGrup = {};
+          $('#wa-daftar-grup', el).innerHTML = daftar.map(function (g) { namaGrup[g.id] = g.nama || g.name || g.id; return '<option value="' + esc(g.id) + '">' + esc(namaGrup[g.id]) + '</option>'; }).join('');
+          tampilNamaGrup();
+          toast(daftar.length ? daftar.length + ' grup ditemukan. Ketik/klik kolom ID grup untuk memilih.' : 'Tidak ada grup. Pastikan nomor pengirim sudah masuk grup kelas.', daftar.length ? 'ok' : 'err');
+        });
+      });
+    };
+  }
+  $all('[data-simpan-grup]', el).forEach(function (b) {
+    b.onclick = function () {
+      var k = d.kelas[+b.dataset.simpanGrup];
+      var tr = b.closest('tr');
+      sibuk(b, function () {
+        return rpc('admin.wa.kelas', { kelasId: k.id, waGrup: $('[data-grup]', tr).value, waDijeda: $('[data-jeda]', tr).checked }).then(function (r) {
+          $('[data-grup]', tr).value = r.waGrup;
+          k.waGrup = r.waGrup;
+          toast('Grup ' + k.nama + ' disimpan.', 'ok');
+        });
+      });
+    };
+  });
+  $all('[data-uji-grup]', el).forEach(function (b) {
+    b.onclick = function () {
+      var k = d.kelas[+b.dataset.ujiGrup];
+      var tujuan = $('[data-grup]', b.closest('tr')).value.trim();
+      if (!tujuan) return toast('Isi ID grup terlebih dahulu.', 'err');
+      sibuk(b, function () {
+        return rpc('admin.wa.tes', { tujuan: tujuan, kelasId: k.id, pesan: '✅ Uji coba pengingat jadwal untuk *' + k.nama + '* dari ' + S.info.nama + '. Grup ini akan menerima pengingat tatap muka.' }).then(function (h) {
+          if (h.ok) toast('Pesan uji terkirim ke grup ' + k.nama + '.', 'ok');
+          else toast('Gagal: ' + h.alasan, 'err');
+        });
+      });
+    };
+  });
+
+  $all('[data-bawaan]', el).forEach(function (b) {
+    b.onclick = function () {
+      var t = WA_TEMPLAT.filter(function (x) { return x.jenis === b.dataset.bawaan; })[0];
+      $('[data-templat="' + t.k + '"]', el).value = d.templatBawaan[t.jenis];
+      toast('Templat bawaan dipulihkan. Klik Simpan templat untuk menyimpan.', 'ok');
+    };
+  });
+  $all('[data-pratinjau]', el).forEach(function (b) {
+    b.onclick = function () {
+      var t = WA_TEMPLAT.filter(function (x) { return x.jenis === b.dataset.pratinjau; })[0];
+      sibuk(b, function () {
+        return rpc('admin.wa.pratinjau', { jenis: t.jenis, templat: $('[data-templat="' + t.k + '"]', el).value }).then(function (r) {
+          modal({ judul: 'Pratinjau — ' + t.judul, isi: '<p class="muted small" style="margin-bottom:8px">Contoh dengan pertemuan terdekat' + (r.kelasNama ? ' (' + esc(r.kelasNama) + ')' : '') + '.</p>' + waBubble(r.pesan), tombol: [{ teks: 'Tutup' }] });
+        });
+      });
+    };
+  });
+
+  $all('[data-lihat]', el).forEach(function (b) {
+    b.onclick = function () {
+      var r = d.pesan[+b.dataset.lihat];
+      modal({
+        judul: WA_JENIS[r.jenis] || r.jenis,
+        isi: '<p class="small" style="margin-bottom:8px">' + badgeStatus(r.status) + ' · ' + (r.kelasNama && r.kelasNama !== '-' ? esc(r.kelasNama) + ' · ' : '') + '<code>' + esc(r.tujuan) + '</code></p>' + waBubble(r.pesan) +
+          '<p class="muted small" style="margin-top:10px">Dibuat ' + fmtWaktu(r.dibuat) + ' oleh ' + esc(r.oleh || 'Otomasi') + (r.dikirim ? ' · dikirim ' + fmtWaktu(r.dikirim) : '') + (r.percobaan ? ' · percobaan ' + r.percobaan : '') + '</p>' +
+          (r.respons ? '<p class="small" style="margin-top:6px">Respons layanan:</p><code class="copy">' + esc(r.respons) + '</code>' : ''),
+        tombol: [{ teks: 'Salin teks', kelas: 'out', aksi: function () { salinTeks(r.pesan); toast('Teks disalin.', 'ok'); return false; } }, { teks: 'Tutup' }],
+      });
+    };
+  });
+  $all('[data-ulang]', el).forEach(function (b) {
+    b.onclick = function () {
+      var r = d.pesan[+b.dataset.ulang];
+      sibuk(b, function () { return rpc('admin.wa.proses', { ids: [r.id] }).then(function (h) { waToastHasil(h, 'Pesan terkirim.'); renderView(); }); });
+    };
+  });
+  $all('[data-batal]', el).forEach(function (b) {
+    b.onclick = function () {
+      var r = d.pesan[+b.dataset.batal];
+      sibuk(b, function () { return rpc('admin.wa.batal', { id: r.id }).then(function () { toast('Pesan dibatalkan.', 'ok'); renderView(); }); });
+    };
+  });
+}
 </script>

@@ -11,14 +11,15 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
 **Siswa**
 - Login dengan username & kata sandi dari admin (tidak perlu akun Google)
 - Beranda: jadwal 7 hari ke depan (termasuk ruang), evaluasi aktif, materi terbaru, rata-rata nilai
-- Materi kapan saja: file (PDF/Office/gambar), video YouTube/Google Drive langsung diputar, dan bacaan
-- Kuis berwaktu dengan hitung mundur, jawaban tersimpan sementara di perangkat, terkumpul otomatis saat waktu habis
-- Tugas: jawaban teks, tautan, atau unggah file
+- Materi kapan saja: **file jenis apa pun** (PDF, Word, Excel, PowerPoint, gambar, audio, video, ZIP, GeoGebra, dll.), video YouTube/Google Drive langsung diputar, dan bacaan
+- Kuis berwaktu dengan hitung mundur, jawaban tersimpan sementara di perangkat, terkumpul otomatis saat waktu habis. Lampiran soal (gambar, audio *listening*, PDF) tampil di dalam soal. Soal esai dapat dijawab dengan **mengunggah file** (mis. foto jawaban tulisan tangan)
+- Tugas / latihan soal: buka file lampiran dari trainer, lalu jawab dengan teks, tautan, atau unggah file
 - Nilai, umpan balik, kunci & pembahasan (bila diizinkan trainer), riwayat presensi
 
 **Trainer**
 - Unggah materi (file/tautan/teks) untuk kelas yang diampu, simpan sebagai draf atau terbitkan
 - Buat kuis pilihan ganda & esai, atau **tempel banyak soal sekaligus** dari Word/teks
+- **Lampirkan file apa pun** ke kuis maupun tugas/latihan soal (hingga 10 file per evaluasi) dan ke **setiap soal** (gambar grafik, audio listening, dll.). Lampiran kuis baru terlihat siswa setelah kuis dimulai
 - Pengolahan hasil: statistik (rata-rata, tertinggi, terendah, % tuntas KKM), **analisis butir soal**, penilaian esai & tugas dengan umpan balik, reset jawaban agar siswa mengulang, **ekspor ke Google Sheets**
 - Jadwal mengajar, **presensi** (Hadir/Izin/Sakit/Alpa) & jurnal pertemuan, rekap nilai & kehadiran per kelas
 
@@ -26,7 +27,8 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
 - Kelola **siswa, trainer, admin**: tambah, ubah, reset sandi, nonaktifkan, hapus permanen, **impor massal** dari Excel/Sheets
 - Kelola **kelas** (trainer pengampu, anggota) dan **ruang** (kapasitas, urutan rotasi)
 - **Jadwal & rotasi ruang otomatis** (lihat di bawah) dengan deteksi bentrok
-- Pengaturan, pemicu otomatis (mingguan & harian), dan log aktivitas
+- **Pengingat jadwal tatap muka ke grup WhatsApp kelas** — otomatis & manual (lihat di bawah)
+- Pengaturan (termasuk batas ukuran file dan daftar ekstensi yang diblokir), pemicu otomatis (mingguan & harian), dan log aktivitas
 
 ## Jadwal & rotasi ruang: otomatis + manual
 
@@ -49,6 +51,39 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
    - **manual**: tombol di aplikasi atau menu **Nura LMS** di Google Sheets.
 
 Data juga dapat diperiksa dan diubah langsung di Google Sheets bila diperlukan. Aplikasi membaca perubahan itu dalam waktu paling lama 2 menit.
+
+## Pengingat jadwal ke grup WhatsApp
+
+Menu **WhatsApp** (admin) mengirim pesan ke **grup WhatsApp setiap kelas**:
+
+| Pesan | Kapan | Isi |
+|---|---|---|
+| **Pengingat H-1** | sehari sebelum tatap muka, pada jam yang diatur (bawaan 19:00) | semua pertemuan kelas itu besok: jam, mapel, ruang, trainer |
+| **Pengingat hari-H** | beberapa saat sebelum pertemuan dimulai (bawaan 2 jam) | jam mulai, ruang, mapel, trainer |
+| **Kabar perubahan** | saat admin mengubah jam/tanggal/ruang/trainer, membatalkan, mengaktifkan kembali, atau menambah pertemuan dan mencentang *Kabari grup WhatsApp* | rincian sebelum → sesudah |
+| **Manual** | kapan saja: tombol *Kirim pengingat* pada pertemuan (teks dapat disunting) atau *Kirim pengumuman* ke beberapa grup | bebas |
+
+- Otomatis: pemicu Apps Script memeriksa setiap 10 menit. Hanya pertemuan berstatus *Terjadwal* yang diingatkan, dan setiap pengingat **hanya dikirim sekali** (tidak dobel walau pemicu berjalan berulang).
+- Bila pengiriman gagal (mis. HP pengirim mati), pesan dicoba ulang otomatis hingga 3 kali. Admin juga dapat **Kirim ulang** atau **Batalkan** dari **Riwayat pesan**.
+- Per kelas dapat diberi **Jeda** (mis. kelas sedang libur) tanpa menghapus ID grupnya.
+- Teks pesan dapat diubah lewat **Templat pesan** dengan penanda seperti `{kelas}`, `{tanggal}`, `{mulai}`, `{ruang}`, `{trainer}`. Tombol *Pratinjau* menampilkan contoh hasilnya.
+
+### Menyambungkan WhatsApp (Fonnte)
+
+WhatsApp resmi (Cloud API Meta) **tidak dapat mengirim ke grup**, sehingga aplikasi memakai *gateway* WhatsApp. Bawaannya adalah **Fonnte** (layanan Indonesia yang memakai nomor WhatsApp biasa):
+
+1. Siapkan **satu nomor WhatsApp khusus lembaga** (bukan nomor pribadi), lalu **masukkan nomor itu ke semua grup kelas**.
+2. Daftar di [fonnte.com](https://fonnte.com), tambahkan perangkat, dan pindai kode QR dengan nomor tersebut.
+3. Salin **token** perangkat dari dashboard Fonnte.
+4. Di aplikasi: **WhatsApp → Koneksi & jadwal** → tempel token → **Simpan**.
+5. **Grup WhatsApp per kelas → Ambil daftar grup**, lalu pilih ID grup (berakhiran `@g.us`) untuk setiap kelas → **Simpan** → **Uji**. Pastikan pesan uji masuk ke grup.
+6. Centang **Kirim pengingat otomatis**, atur jam H-1 dan waktu hari-H, lalu **Simpan**. Pemicu 10 menit terpasang otomatis.
+
+> Integrasi Fonnte dibuat berdasarkan format API Fonnte (`POST https://api.fonnte.com/send` dengan header `Authorization: <token>`). Bila Fonnte mengubah API-nya, gunakan tombol **Uji kirim** untuk memeriksa. Pesan galat dari Fonnte ditampilkan apa adanya di riwayat.
+
+**Gateway lain**: pilih *Webhook kustom* dan isi alamat https. Aplikasi mengirim `POST` JSON `{"target": "<nomor atau ID grup>", "message": "<teks>"}`. Token (bila diisi) dikirim di header `Authorization`. Layanan perantara apa pun (Wablas, WATZAP, server Baileys sendiri, Make/Zapier) dapat disesuaikan ke format ini.
+
+**Risiko yang perlu diketahui**: gateway berbasis WhatsApp biasa bukan layanan resmi Meta. Nomor yang mengirim pesan massal ke banyak orang tak dikenal dapat diblokir WhatsApp. Pengingat ke grup kelas sendiri (beberapa pesan per hari) umumnya aman, tetapi tetap gunakan nomor khusus lembaga. Token disimpan di *Script Properties* (tidak di Spreadsheet) dan tidak pernah dikirim kembali ke browser.
 
 ---
 
@@ -79,7 +114,7 @@ Klik **Simpan 💾**.
 2. Berikan izin yang diminta (Spreadsheet, Drive, pemicu, dsb.). Untuk akun baru, klik *Advanced → Go to … (unsafe)*. Ini wajar untuk skrip buatan sendiri.
 3. Buka **Log eksekusi**, lalu catat baris: `AKUN ADMIN DIBUAT → username: admin | kata sandi: ……`
 
-Spreadsheet kini berisi tab: Pengguna, Kelas, Ruang, PolaJadwal, Pertemuan, Presensi, Materi, Evaluasi, Soal, Jawaban, Sesi, Pengaturan, Log. Folder **Nura LMS - File** juga dibuat di Google Drive.
+Spreadsheet kini berisi tab: Pengguna, Kelas, Ruang, PolaJadwal, Pertemuan, Presensi, Materi, Evaluasi, Soal, Jawaban, PesanWA, Sesi, Pengaturan, Log. Folder **Nura LMS - File** (berisi Materi, Tugas Siswa, Lampiran Evaluasi, Jawaban Siswa, Ekspor) juga dibuat di Google Drive.
 
 ### 4. Terbitkan sebagai aplikasi web
 
@@ -95,11 +130,14 @@ Spreadsheet kini berisi tab: Pengguna, Kelas, Ruang, PolaJadwal, Pertemuan, Pres
 4. **Kelas** → buat kelas, pilih trainer pengampu, atur **Anggota**.
 5. **Jadwal & Rotasi → Pola mingguan** → isi jadwal tiap kelas. Pertemuan & ruang langsung terisi.
 6. **Pengaturan & Otomasi** → aktifkan *jadwal mingguan* dan *pemeliharaan harian*.
-7. Bagikan username & kata sandi awal (ditampilkan sekali) ke siswa/trainer. Mereka wajib menggantinya saat login pertama.
+7. (Opsional) **WhatsApp** → sambungkan gateway dan isi ID grup tiap kelas (lihat bagian *Pengingat jadwal ke grup WhatsApp*).
+8. Bagikan username & kata sandi awal (ditampilkan sekali) ke siswa/trainer. Mereka wajib menggantinya saat login pertama.
 
 ### Memperbarui ke versi baru
 
-Tempel ulang `Kode.gs` dan `Index.html`, simpan, lalu **Terapkan → Kelola penerapan → ✏️ → Versi: Versi baru → Terapkan**. URL tetap sama. Jalankan `setup` sekali lagi bila versi baru menambah kolom. Data lama aman.
+Tempel ulang `Kode.gs` dan `Index.html`, simpan, lalu **Terapkan → Kelola penerapan → ✏️ → Versi: Versi baru → Terapkan**. URL tetap sama. Data lama aman: tab dan kolom baru ditambahkan otomatis.
+
+**Dari versi 1.0 ke 1.1** (lampiran & WhatsApp): setelah menempel kode, jalankan fungsi **`setup`** sekali dari editor dan **berikan izin baru** *"Terhubung ke layanan eksternal"*. Izin ini dibutuhkan untuk mengirim WhatsApp. Tanpa langkah ini, pengiriman WhatsApp akan gagal karena izin belum diberikan.
 
 ### Untuk pengembang (clasp)
 
@@ -125,6 +163,7 @@ src/
   06_ApiSiswa.js    07_ApiTrainer.js    08_ApiAdmin.js
   09_Otomasi.js     penjadwalan, pemeliharaan, pemicu waktu
   10_Main.js        doGet, setup, menu Spreadsheet
+  11_WhatsApp.js    antrean pesan, pengingat H-1/hari-H, kabar perubahan, gateway Fonnte/webhook
   Index.html, Styles.html, App.html, ViewsSiswa.html, ViewsTrainer.html, ViewsAdmin.html
 tools/build.mjs     menyusun dist/ (versi salin-tempel)
 tools/build-sim.mjs menyusun sim/dist/index.html (simulasi di browser)
@@ -149,7 +188,8 @@ Pratinjau lokal menjalankan kode server yang sama di atas tiruan Google Sheets/D
 - **Akses fungsi**: semua fungsi internal bersifat privat (diakhiri `_`), sehingga browser hanya dapat memanggil `api()`. Setiap aksi di `api()` memeriksa sesi dan peran. Fungsi `setup` dan menu hanya dapat dijalankan pemilik/editor Spreadsheet.
 - **Kata sandi** disimpan sebagai hash SHA-256 berulang dengan garam per pengguna. Percobaan login dibatasi 6 kali per 10 menit per username. Sesi berlaku 14 hari dan diakhiri saat kata sandi diganti atau akun dinonaktifkan.
 - **Database Spreadsheet**: jangan bagikan Spreadsheet ke siswa. Bagikan hanya ke staf yang boleh mengubah data secara manual.
+- **Jenis file**: semua jenis file boleh diunggah. Admin dapat memblokir ekstensi tertentu (mis. `exe, bat, apk`) dan mengatur ukuran maksimal (bawaan 10 MB, paling besar 25 MB) di **Pengaturan & Otomasi**. Video besar sebaiknya diunggah ke YouTube/Drive lalu dibagikan sebagai tautan.
 - **File materi & tugas** di Google Drive dibagikan "siapa saja yang memiliki tautan" agar siswa tanpa akun Google bisa membukanya. Tautan hanya ditampilkan ke siswa di kelas terkait, tetapi siapa pun yang memegang tautan tetap dapat membuka file. Jangan unggah dokumen rahasia. Pada akun Google Workspace yang melarang berbagi publik, file tetap tersimpan, tetapi siswa perlu login Google untuk membukanya.
-- **Kuota Google (akun gratis)**: sekitar 30 eksekusi bersamaan per pemilik skrip, waktu pemicu total ±90 menit/hari, dan ukuran unggahan maks. 10 MB per file. Cocok untuk lembaga hingga ratusan siswa. Bila pada jam sibuk muncul pesan "Server sedang sibuk", minta pengguna mencoba lagi beberapa detik kemudian. Untuk ribuan pengguna aktif bersamaan, gunakan versi Next.js di root repositori.
+- **Kuota Google (akun gratis)**: sekitar 30 eksekusi bersamaan per pemilik skrip, waktu pemicu total ±90 menit/hari (pemicu WhatsApp 10 menit memakai sebagian kecil kuota ini), dan ±20.000 panggilan layanan eksternal per hari. Cocok untuk lembaga hingga ratusan siswa. Bila pada jam sibuk muncul pesan "Server sedang sibuk", minta pengguna mencoba lagi beberapa detik kemudian. Untuk ribuan pengguna aktif bersamaan, gunakan versi Next.js di root repositori.
 - **Akun Google Workspace for Education** kadang membatasi opsi "Anyone" menjadi "Siapa saja di domain". Hubungi admin Workspace bila siswa tidak bisa membuka tautan.
 - **Lupa kata sandi**: admin mengatur ulang dari menu Pengguna (aplikasi tidak mengirim email).

@@ -455,3 +455,93 @@ function logicShuffle_(items, seed) {
   }
   return arr;
 }
+
+// ---------------------------------------------------------------------------
+// Pengingat WhatsApp
+// ---------------------------------------------------------------------------
+
+var BULAN_PANJANG = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+/** "2026-12-07" -> "7 Desember 2026" */
+function logicTanggalPanjang_(dateStr) {
+  var p = String(dateStr).split('-');
+  return Number(p[2]) + ' ' + BULAN_PANJANG[Number(p[1]) - 1] + ' ' + p[0];
+}
+
+/** Ganti {penanda} dalam templat dengan data. Penanda yang tidak dikenal dibiarkan apa adanya. */
+function logicIsiTemplat_(templat, data) {
+  return String(templat || '').replace(/\{(\w+)\}/g, function (semua, k) {
+    var v = Object.prototype.hasOwnProperty.call(data, k) ? data[k] : undefined;
+    return v === undefined || v === null ? semua : String(v);
+  });
+}
+
+/**
+ * Tentukan pengingat yang jatuh tempo dan belum pernah dibuat.
+ * p = {
+ *   meetings: [{id, kelasId, tanggal, mulai, status}],
+ *   classes: {kelasId: {aktif, waGrup, waDijeda}},
+ *   now: ms, toMs: function(tanggal, jam) -> ms (zona waktu lembaga),
+ *   h1: {aktif, jam}, hariH: {aktif, menit},
+ *   sent: {kunciUnik: true}, windowMs: lama jendela kirim H-1 (agar pengingat basi tidak terkirim)
+ * }
+ * Hasil: [{jenis: 'H1'|'HARI_H', kunciUnik, kelasId, tanggal, pertemuanIds}]
+ * H-1 dikirim satu pesan per kelas per tanggal (berisi semua pertemuan hari itu);
+ * hari-H dikirim per pertemuan. Kunci memuat tanggal & jam sehingga jadwal yang dipindah mendapat pengingat baru.
+ */
+function logicDueReminders_(p) {
+  var out = [];
+  var sent = p.sent || {};
+  var windowMs = p.windowMs || 3 * 3600 * 1000;
+  var aktif = p.meetings.filter(function (m) {
+    var k = p.classes[m.kelasId];
+    return m.status === 'TERJADWAL' && k && k.aktif !== false && k.waGrup && !k.waDijeda && logicIsDate_(m.tanggal) && logicIsTime_(m.mulai);
+  });
+  if (p.h1 && p.h1.aktif) {
+    var grup = {};
+    var urutan = [];
+    aktif.forEach(function (m) {
+      var key = m.kelasId + '|' + m.tanggal;
+      if (!grup[key]) {
+        grup[key] = [];
+        urutan.push(key);
+      }
+      grup[key].push(m);
+    });
+    urutan.forEach(function (key) {
+      var list = grup[key].slice().sort(function (a, b) { return a.mulai.localeCompare(b.mulai); });
+      var first = list[0];
+      var kirim = p.toMs(logicAddDays_(first.tanggal, -1), p.h1.jam);
+      var mulai = p.toMs(first.tanggal, first.mulai);
+      var kunci = 'H1|' + first.kelasId + '|' + first.tanggal;
+      if (p.now >= kirim && p.now < kirim + windowMs && p.now < mulai && !sent[kunci]) {
+        out.push({ jenis: 'H1', kunciUnik: kunci, kelasId: first.kelasId, tanggal: first.tanggal, pertemuanIds: list.map(function (m) { return m.id; }) });
+      }
+    });
+  }
+  if (p.hariH && p.hariH.aktif) {
+    aktif.forEach(function (m) {
+      var mulai = p.toMs(m.tanggal, m.mulai);
+      var kirim = mulai - p.hariH.menit * 60000;
+      var kunci = 'HH|' + m.id + '|' + m.tanggal + '|' + m.mulai;
+      if (p.now >= kirim && p.now < mulai && !sent[kunci]) {
+        out.push({ jenis: 'HARI_H', kunciUnik: kunci, kelasId: m.kelasId, tanggal: m.tanggal, pertemuanIds: [m.id] });
+      }
+    });
+  }
+  return out;
+}
+
+/**
+ * Normalisasi tujuan WhatsApp: ID grup ("1203…@g.us") atau nomor ("0812…" -> "62812…").
+ * Mengembalikan '' bila tidak valid.
+ */
+function logicNormalWaTujuan_(v) {
+  var s = String(v === undefined || v === null ? '' : v).trim().replace(/\s+/g, '');
+  if (!s) return '';
+  if (s.indexOf('@') >= 0) return /^[\w.-]{5,60}@[a-z.]{4,20}$/i.test(s) ? s : '';
+  var angka = s.replace(/[^\d]/g, '');
+  if (/^0/.test(angka)) angka = '62' + angka.slice(1);
+  if (angka.length >= 17 && angka.length <= 30) return angka + '@g.us'; // ID grup tanpa akhiran
+  return angka.length >= 9 && angka.length <= 16 ? angka : '';
+}

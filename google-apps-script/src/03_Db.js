@@ -23,9 +23,27 @@ function dbSpreadsheet_() {
 }
 
 function dbSheet_(tabel) {
-  var sh = dbSpreadsheet_().getSheetByName(tabel);
+  var ss = dbSpreadsheet_();
+  var sh = ss.getSheetByName(tabel);
+  if (!sh && SKEMA[tabel]) {
+    // Tabel baru dari versi yang lebih baru: buat otomatis agar pembaruan tidak memerlukan setup ulang.
+    sh = ss.insertSheet(tabel);
+    sh.getRange(1, 1, 1, SKEMA[tabel].kolom.length).setValues([SKEMA[tabel].kolom]);
+    sh.setFrozenRows(1);
+  }
   if (!sh) gagal_('Tab "' + tabel + '" tidak ditemukan. Jalankan setup() untuk memperbaiki database.');
   return sh;
+}
+
+/** Tambahkan kolom skema yang belum ada di baris judul (migrasi otomatis antarversi). */
+function dbLengkapiKolom_(tabel, sh, header) {
+  var kurang = SKEMA[tabel].kolom.filter(function (c) { return header.indexOf(c) < 0; });
+  if (!kurang.length || !header.some(Boolean)) return header;
+  var awal = header.length + 1;
+  // Kolom kosong di ujung kanan judul dipakai lebih dulu.
+  while (awal > 1 && !header[awal - 2]) awal--;
+  sh.getRange(1, awal, 1, kurang.length).setValues([kurang]);
+  return header.slice(0, awal - 1).concat(kurang);
 }
 
 // ---------------------------------------------------------------------------
@@ -114,6 +132,7 @@ function dbBacaSheet_(tabel) {
   var sh = dbSheet_(tabel);
   var values = sh.getDataRange().getValues();
   var header = (values[0] || []).map(function (h) { return String(h).trim(); });
+  header = dbLengkapiKolom_(tabel, sh, header);
   var skema = SKEMA[tabel];
   var idx = {};
   skema.kolom.forEach(function (c) { idx[c] = header.indexOf(c); });
@@ -313,6 +332,25 @@ function pengaturanSemua_() {
     sinkronOtomatis: String(out.sinkronOtomatis).toUpperCase() !== 'FALSE',
     tandaiSelesaiOtomatis: String(out.tandaiSelesaiOtomatis).toUpperCase() !== 'FALSE',
     kkmDefault: Math.min(100, Math.max(0, Number(out.kkmDefault) || 70)),
+    maksUnggahMb: Math.min(APP.MAKS_UNGGAH_MB, Math.max(1, Number(out.maksUnggahMb) || 10)),
+    ekstensiDiblokir: String(out.ekstensiDiblokir || '')
+      .toLowerCase()
+      .split(/[\s,;]+/)
+      .map(function (x) { return x.replace(/^\./, ''); })
+      .filter(Boolean),
+    wa: {
+      aktif: String(out.waAktif).toUpperCase() === 'TRUE',
+      penyedia: out.waPenyedia === 'KUSTOM' ? 'KUSTOM' : 'FONNTE',
+      urlKustom: String(out.waUrlKustom || ''),
+      h1Aktif: String(out.waH1Aktif).toUpperCase() !== 'FALSE',
+      h1Jam: logicIsTime_(String(out.waH1Jam)) ? String(out.waH1Jam) : '19:00',
+      hariHAktif: String(out.waHariHAktif).toUpperCase() !== 'FALSE',
+      hariHMenit: Math.min(720, Math.max(15, Number(out.waHariHMenit) || 120)),
+      kabarPerubahan: String(out.waKabarPerubahan).toUpperCase() !== 'FALSE',
+      templatH1: String(out.waTemplateH1 || ''),
+      templatHariH: String(out.waTemplateHariH || ''),
+      templatPerubahan: String(out.waTemplatePerubahan || ''),
+    },
     otomasiTerakhirMingguan: out.otomasiTerakhirMingguan || '',
     otomasiTerakhirHarian: out.otomasiTerakhirHarian || '',
   };

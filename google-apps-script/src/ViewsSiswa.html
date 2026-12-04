@@ -33,7 +33,8 @@ function bukaMateri(m) {
     if (m.deskripsi) isi += '<p class="pre" style="margin-bottom:12px">' + linkify(m.deskripsi) + '</p>';
     if (yt) isi += '<div class="embed"><iframe src="https://www.youtube-nocookie.com/embed/' + esc(yt) + '" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture"></iframe></div>';
     else if (dr) isi += '<div class="embed" style="padding-top:70%"><iframe src="https://drive.google.com/file/d/' + esc(dr) + '/preview" allow="autoplay"></iframe></div>';
-    isi += '<p style="margin-top:12px"><a class="btn sec" href="' + esc(m.url) + '" target="_blank" rel="noopener">' + ikon('ext') + (m.tipe === 'FILE' ? 'Buka / unduh file' : 'Buka tautan') + '</a>' +
+    isi += '<p style="margin-top:12px" class="actions"><a class="btn sec" href="' + esc(m.url) + '" target="_blank" rel="noopener">' + ikon('ext') + (m.tipe === 'FILE' ? 'Buka file' : 'Buka tautan') + '</a>' +
+      (m.fileId ? '<a class="btn out" href="' + esc(urlUnduh(m.fileId)) + '" target="_blank" rel="noopener">Unduh</a>' : '') +
       (m.namaFile ? ' <span class="muted small">' + esc(m.namaFile) + ' ' + ukuranTeks(m.ukuran) + '</span>' : '') + '</p>';
   }
   modal({ judul: m.judul, isi: isi, lebar: true });
@@ -63,7 +64,7 @@ VIEWS['SISWA:beranda'] = {
         (d.materi.length ? '<div class="grid g2">' + d.materi.map(kartuMateriHtml).join('') + '</div>' : kosongHtml('Belum ada materi.')) + '</div></div></div>' +
         '<div class="card" style="align-self:start"><div class="card-head"><h2>Evaluasi aktif</h2></div>' +
         (d.evaluasi.length ? '<ul class="list">' + d.evaluasi.map(function (e) {
-          return '<li><div class="grow"><b>' + esc(e.judul) + '</b><div class="muted small">' + esc(e.kelasNama) + ' · ' + (e.tipe === 'KUIS' ? 'Kuis' : 'Tugas') +
+          return '<li><div class="grow"><b>' + esc(e.judul) + '</b><div class="muted small">' + esc(e.kelasNama) + ' · ' + labelTipeEv(e.tipe) +
             (e.tenggat ? ' · tenggat ' + fmtWaktu(e.tenggat) : '') + '</div></div><button class="btn sm" data-ev="' + esc(e.id) + '">' + (e.statusSaya === 'DIKERJAKAN' ? 'Lanjutkan' : 'Kerjakan') + '</button></li>';
         }).join('') + '</ul>' : kosongHtml('Tidak ada evaluasi yang perlu dikerjakan. 🎉')) + '</div></div>';
       $all('[data-go]', el).forEach(function (b) { b.onclick = function () { go(b.dataset.go); }; });
@@ -114,7 +115,7 @@ VIEWS['SISWA:evaluasi'] = {
         '<div class="card"><div class="table-wrap"><table class="t"><thead><tr><th>Judul</th><th>Jenis</th><th>Kelas</th><th>Tenggat</th><th>Status</th><th>Nilai</th><th></th></tr></thead><tbody>' +
         (list.length ? list.map(function (e) {
           var aksi = { TERBUKA: 'Kerjakan', DIKERJAKAN: 'Lanjutkan', DIKUMPULKAN: 'Lihat', DINILAI: 'Lihat hasil', BELUM_DIBUKA: 'Detail', DITUTUP: 'Detail' }[e.statusSaya];
-          return '<tr><td><b>' + esc(e.judul) + '</b>' + (e.mapel ? '<div class="muted small">' + esc(e.mapel) + '</div>' : '') + '</td><td>' + (e.tipe === 'KUIS' ? 'Kuis' : 'Tugas') + '</td><td>' + esc(e.kelasNama) +
+          return '<tr><td><b>' + esc(e.judul) + '</b>' + (e.mapel ? '<div class="muted small">' + esc(e.mapel) + '</div>' : '') + '</td><td>' + labelTipeEv(e.tipe) + '</td><td>' + esc(e.kelasNama) +
             '</td><td class="nowrap">' + (e.tenggat ? fmtWaktu(e.tenggat) : '–') + '</td><td>' + badgeStatus(e.statusSaya) + (e.jawaban && e.jawaban.terlambat ? ' <span class="badge b-warn">Terlambat</span>' : '') +
             '</td><td><b>' + nilaiTeks(e.jawaban ? e.jawaban.nilaiAkhir : null) + '</b></td><td class="right"><button class="btn sm ' + (e.statusSaya === 'TERBUKA' || e.statusSaya === 'DIKERJAKAN' ? '' : 'out') + '" data-ev="' + esc(e.id) + '">' + aksi + '</button></td></tr>';
         }).join('') : '<tr><td colspan="7">' + kosongHtml('Belum ada evaluasi.') + '</td></tr>') + '</tbody></table></div></div>';
@@ -133,11 +134,11 @@ VIEWS['SISWA:evaluasi-detail'] = {
     hentikanTimer();
     return rpc('siswa.evaluasi.detail', { id: params.id }).then(function (d) {
       var ev = d.evaluasi;
-      var info = '<div class="pill-list" style="margin-bottom:12px">' + badgeStatus(d.statusSaya) + '<span class="badge">' + (ev.tipe === 'KUIS' ? 'Kuis' : 'Tugas') + '</span>' +
+      var info = '<div class="pill-list" style="margin-bottom:12px">' + badgeStatus(d.statusSaya) + '<span class="badge">' + labelTipeEv(ev.tipe) + '</span>' +
         (ev.mapel ? '<span class="badge">' + esc(ev.mapel) + '</span>' : '') + (ev.tenggat ? '<span class="badge b-warn">Tenggat ' + fmtWaktu(ev.tenggat) + '</span>' : '') +
         (ev.durasiMenit ? '<span class="badge b-info">' + ev.durasiMenit + ' menit</span>' : '') + '<span class="badge">KKM ' + nilaiTeks(ev.kkm) + '</span></div>';
       var head = '<button class="linkbtn" id="kembali">← Kembali ke daftar evaluasi</button><div style="height:10px"></div>' + pageHead(ev.judul) + info;
-      var petunjuk = ev.deskripsi ? '<div class="card" style="margin-bottom:16px"><div class="card-body pre">' + linkify(ev.deskripsi) + '</div></div>' : '';
+      var petunjuk = (ev.deskripsi ? '<div class="card" style="margin-bottom:16px"><div class="card-body pre">' + linkify(ev.deskripsi) + '</div></div>' : '') + lampiranEvaluasiHtml(ev, d.statusSaya);
       var hasil = '';
       if (d.statusSaya === 'DINILAI') {
         var tuntas = d.jawaban.nilaiAkhir >= (ev.kkm || 0);
@@ -157,7 +158,7 @@ VIEWS['SISWA:evaluasi-detail'] = {
         el.innerHTML = head + hasil + petunjuk +
           (d.statusSaya === 'TERBUKA' ? '<div class="card"><div class="card-body"><p><b>' + (d.jumlahSoal || 0) + ' soal</b>' + (ev.durasiMenit ? ' · waktu ' + ev.durasiMenit + ' menit sejak dimulai' : '') + '.</p>' +
             '<p class="muted small" style="margin:6px 0 14px">Pastikan koneksi internet stabil. Jawaban tersimpan sementara di perangkat ini dan dikumpulkan otomatis saat waktu habis. Kuis hanya dapat dikerjakan satu kali.</p>' + tombol + '</div></div>' : tombol) +
-          (d.soal && d.soal.length ? '<h2 style="margin:22px 0 12px">Pembahasan</h2>' + d.soal.map(function (q) { return soalPembahasanHtml(q, d.jawabanSaya || {}, d.skorEsai || {}); }).join('') : '');
+          (d.soal && d.soal.length ? '<h2 style="margin:22px 0 12px">Pembahasan</h2>' + d.soal.map(function (q) { return soalPembahasanHtml(q, d.jawabanSaya || {}, d.skorEsai || {}, d.lampiranEsai || {}); }).join('') : '');
         if ($('#mulai', el)) $('#mulai', el).onclick = function () {
           konfirmasi('Mulai mengerjakan kuis sekarang?' + (ev.durasiMenit ? ' Waktu ' + ev.durasiMenit + ' menit akan langsung berjalan.' : ''), { ya: 'Mulai' }).then(function (ya) {
             if (!ya) return;
@@ -173,10 +174,26 @@ VIEWS['SISWA:evaluasi-detail'] = {
   },
 };
 
-function soalPembahasanHtml(q, jawabanSaya, skorEsai) {
-  var html = '<div class="q"><div class="q-head"><div class="q-num">' + q.nomor + '</div><div class="grow"><div class="pre">' + esc(q.pertanyaan) + '</div>';
+/** Lampiran evaluasi untuk siswa. Pada kuis, lampiran baru dikirim server setelah kuis dimulai. */
+function lampiranEvaluasiHtml(ev, status) {
+  var list = ev.lampiran || [];
+  if (list.length) {
+    return '<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Lampiran (' + list.length + ')</h2></div><div class="card-body lamp-list">' +
+      list.map(function (l) { return lampiranHtml(l, { pratinjau: true }); }).join('') + '</div></div>';
+  }
+  if (ev.jumlahLampiran && ev.tipe === 'KUIS' && status === 'TERBUKA') {
+    return alertHtml('Kuis ini memiliki ' + ev.jumlahLampiran + ' lampiran yang dapat dibuka setelah kuis dimulai.', 'info') + '<div style="height:16px"></div>';
+  }
+  return '';
+}
+
+function soalPembahasanHtml(q, jawabanSaya, skorEsai, lampiranEsai) {
+  var html = '<div class="q"><div class="q-head"><div class="q-num">' + q.nomor + '</div><div class="grow"><div class="pre">' + esc(q.pertanyaan) + '</div>' +
+    (q.lampiran ? lampiranHtml(q.lampiran, { pratinjau: true }) : '');
   if (q.tipe === 'ESAI') {
-    html += '<div class="alert info" style="margin-top:10px"><b>Jawaban Anda:</b><div class="pre">' + esc(jawabanSaya[q.id] || '(kosong)') + '</div></div>' +
+    var berkas = (lampiranEsai || {})[q.id];
+    html += '<div class="alert info" style="margin-top:10px"><b>Jawaban Anda:</b><div class="pre">' + esc(jawabanSaya[q.id] || (berkas ? '' : '(kosong)')) + '</div></div>' +
+      (berkas ? lampiranHtml(berkas) : '') +
       (skorEsai[q.id] !== undefined ? '<p class="small" style="margin-top:6px">Skor: <b>' + skorEsai[q.id] + '</b> / ' + q.bobot + '</p>' : '');
   } else {
     var pilih = jawabanSaya[q.id];
@@ -195,13 +212,17 @@ function renderKerjakanKuis(el, head, d) {
   var kunciDraf = 'nura_draf_' + d.jawaban.id;
   var draf = {};
   try { draf = JSON.parse(localStorage.getItem(kunciDraf) || '{}'); } catch (e) { draf = {}; }
-  el.innerHTML = head +
+  // File jawaban esai yang sudah diunggah (disimpan di draf agar tidak hilang saat halaman dimuat ulang).
+  var berkasEsai = draf.__lampiran || {};
+  el.innerHTML = head + lampiranEvaluasiHtml(ev, d.statusSaya) +
     '<div class="timer"><span><b id="terjawab">0</b> / ' + d.soal.length + ' soal terjawab</span>' + (d.batasWaktu ? '<span class="clock" id="jam">--:--</span>' : '') + '</div>' +
     '<form id="form-kuis">' + d.soal.map(function (q) {
       var isi = '<div class="q" data-q="' + esc(q.id) + '"><div class="q-head"><div class="q-num">' + q.nomor + '</div><div class="grow"><div class="pre">' + esc(q.pertanyaan) + '</div>' +
+        (q.lampiran ? lampiranHtml(q.lampiran, { pratinjau: true }) : '') +
         '<div class="muted small">' + q.bobot + ' poin' + (q.tipe === 'ESAI' ? ' · esai' : '') + '</div>';
       if (q.tipe === 'ESAI') {
-        isi += '<textarea class="input" style="margin-top:8px" name="' + esc(q.id) + '" rows="4" placeholder="Tulis jawaban Anda…">' + esc(draf[q.id] || '') + '</textarea>';
+        isi += '<textarea class="input" style="margin-top:8px" name="' + esc(q.id) + '" rows="4" placeholder="Tulis jawaban Anda…">' + esc(draf[q.id] || '') + '</textarea>' +
+          '<div class="berkas-esai" data-berkas="' + esc(q.id) + '"></div>';
       } else {
         isi += q.opsi.map(function (o, i) {
           var cek = String(draf[q.id]) === String(i);
@@ -213,6 +234,18 @@ function renderKerjakanKuis(el, head, d) {
     '<div class="actions" style="justify-content:flex-end;margin-top:16px"><button class="btn" type="submit" style="height:42px">Kumpulkan jawaban</button></div></form>';
   $('#kembali', el).onclick = function () { hentikanTimer(); go('evaluasi'); };
   var form = $('#form-kuis', el);
+  var simpanDraf = function () {};
+  var gambarBerkas = function (qid) {
+    var box = $('[data-berkas="' + qid + '"]', form);
+    var b = berkasEsai[qid];
+    box.innerHTML = b ? '<div style="margin-top:6px">' + lampiranHtml(b, { hapus: qid }) + '</div>' :
+      '<div style="margin-top:6px"><label class="linkbtn small file-btn">📎 Unggah file jawaban (foto, PDF, dll.)<input type="file" data-unggah-esai></label></div>';
+    var inp = $('[data-unggah-esai]', box);
+    if (inp) pasangUnggahBanyak(inp, 'ESAI', ev.id, function (meta) { berkasEsai[qid] = meta; gambarBerkas(qid); simpanDraf(); }, { label: $('label', box) });
+    var lepas = $('[data-hapus-lamp]', box);
+    if (lepas) lepas.onclick = function () { delete berkasEsai[qid]; gambarBerkas(qid); simpanDraf(); };
+  };
+  d.soal.forEach(function (q) { if (q.tipe === 'ESAI') gambarBerkas(q.id); });
   var kumpulkanJawaban = function () {
     var j = {};
     d.soal.forEach(function (q) {
@@ -226,11 +259,17 @@ function renderKerjakanKuis(el, head, d) {
     });
     return j;
   };
-  var perbarui = function () {
+  var terjawab = function (j) {
+    return d.soal.filter(function (q) { return j[q.id] !== undefined || berkasEsai[q.id]; }).length;
+  };
+  simpanDraf = function () {
     var j = kumpulkanJawaban();
-    $('#terjawab', el).textContent = Object.keys(j).length;
+    $('#terjawab', el).textContent = terjawab(j);
+    try { localStorage.setItem(kunciDraf, JSON.stringify(Object.assign({}, j, { __lampiran: berkasEsai }))); } catch (e) { /* abaikan */ }
+  };
+  var perbarui = function () {
     $all('.opt', form).forEach(function (o) { o.classList.toggle('sel', $('input', o).checked); });
-    try { localStorage.setItem(kunciDraf, JSON.stringify(j)); } catch (e) { /* abaikan */ }
+    simpanDraf();
   };
   form.oninput = perbarui;
   form.onchange = perbarui;
@@ -240,7 +279,7 @@ function renderKerjakanKuis(el, head, d) {
     if (terkirim) return Promise.resolve();
     terkirim = true;
     hentikanTimer();
-    return rpc('siswa.evaluasi.kirim', { id: ev.id, jawaban: kumpulkanJawaban() }).then(function (r) {
+    return rpc('siswa.evaluasi.kirim', { id: ev.id, jawaban: kumpulkanJawaban(), lampiranEsai: berkasEsai }).then(function (r) {
       try { localStorage.removeItem(kunciDraf); } catch (e) { /* abaikan */ }
       toast(otomatis ? 'Waktu habis — jawaban dikumpulkan otomatis.' : 'Jawaban berhasil dikumpulkan.', 'ok');
       renderView();
@@ -251,7 +290,7 @@ function renderKerjakanKuis(el, head, d) {
   };
   form.onsubmit = function (e) {
     e.preventDefault();
-    var belum = d.soal.length - Object.keys(kumpulkanJawaban()).length;
+    var belum = d.soal.length - terjawab(kumpulkanJawaban());
     konfirmasi(belum > 0 ? 'Masih ada <b>' + belum + '</b> soal belum dijawab. Kumpulkan sekarang?' : 'Kumpulkan jawaban sekarang? Jawaban tidak dapat diubah lagi.', { ya: 'Kumpulkan' }).then(function (ya) {
       if (ya) sibuk($('button[type=submit]', form), function () { return kirim(false); });
     });
@@ -283,7 +322,7 @@ function formTugasHtml(d) {
     (d.statusSaya === 'DITUTUP' ? alertHtml('Tenggat sudah lewat. Pengumpulan akan ditandai terlambat.', 'warn') + '<div style="height:12px"></div>' : '') +
     '<form class="form" id="form-tugas"><label class="field"><span>Jawaban</span><textarea class="input" name="teks" rows="6">' + esc(j.teks || '') + '</textarea></label>' +
     '<label class="field"><span>Tautan (opsional)</span><input class="input" name="url" type="url" placeholder="https://…" value="' + esc(j.url || '') + '"></label>' +
-    '<label class="field"><span>Unggah file (opsional)</span><input class="input" type="file" id="file-tugas" style="padding:6px"><small>PDF, Word, Excel, PowerPoint, gambar, atau ZIP. Maks. ' + S.info.maksUnggahMb + ' MB.' + (j.namaFile ? ' File baru akan menggantikan ' + esc(j.namaFile) + '.' : '') + '</small></label>' +
+    '<label class="field"><span>Unggah file (opsional)</span><input class="input" type="file" id="file-tugas" style="padding:6px"><small>' + teksBantuFile() + (j.namaFile ? ' File baru akan menggantikan ' + esc(j.namaFile) + '.' : '') + '</small></label>' +
     '<div><button class="btn" type="submit">' + (d.jawaban ? 'Perbarui' : 'Kumpulkan') + '</button></div></form></div></div>';
 }
 
@@ -319,7 +358,7 @@ VIEWS['SISWA:nilai'] = {
         '<div class="card"><div class="table-wrap"><table class="t"><thead><tr><th>Evaluasi</th><th>Kelas</th><th>Jenis</th><th>Status</th><th>KKM</th><th>Nilai</th><th>Ketuntasan</th></tr></thead><tbody>' +
         (d.evaluasi.length ? d.evaluasi.map(function (e) {
           var n = e.jawaban ? e.jawaban.nilaiAkhir : null;
-          return '<tr><td><button class="linkbtn" data-ev="' + esc(e.id) + '">' + esc(e.judul) + '</button></td><td>' + esc(e.kelasNama) + '</td><td>' + (e.tipe === 'KUIS' ? 'Kuis' : 'Tugas') + '</td><td>' + badgeStatus(e.statusSaya) +
+          return '<tr><td><button class="linkbtn" data-ev="' + esc(e.id) + '">' + esc(e.judul) + '</button></td><td>' + esc(e.kelasNama) + '</td><td>' + labelTipeEv(e.tipe) + '</td><td>' + badgeStatus(e.statusSaya) +
             '</td><td>' + nilaiTeks(e.kkm) + '</td><td><b>' + nilaiTeks(n) + '</b></td><td>' + (n === null ? '–' : n >= (e.kkm || 0) ? '<span class="badge b-ok">Tuntas</span>' : '<span class="badge b-danger">Belum tuntas</span>') + '</td></tr>';
         }).join('') : '<tr><td colspan="7">' + kosongHtml('Belum ada evaluasi.') + '</td></tr>') + '</tbody></table></div></div>';
       $all('[data-ev]', el).forEach(function (b) { b.onclick = function () { go('evaluasi-detail', { id: b.dataset.ev }); }; });

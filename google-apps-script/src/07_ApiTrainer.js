@@ -180,6 +180,8 @@ function trainerEvaluasiDetail_(ctx) {
   return { evaluasi: ev, soal: soalEvaluasi_(ev.id), jumlahJawaban: adaJawaban };
 }
 
+var MAKS_LAMPIRAN_EVALUASI = 10;
+
 function validasiSoal_(q, i) {
   var label = 'Soal ' + (i + 1);
   var tipe = vPilihan_(q.tipe, ['PG', 'ESAI'], label + ': tipe');
@@ -191,6 +193,7 @@ function validasiSoal_(q, i) {
     pembahasan: vTeks_(q.pembahasan, label + ': pembahasan', { maks: 5000 }),
     opsi: [],
     kunci: null,
+    lampiran: q.lampiran && q.lampiran.fileId ? { fileId: String(q.lampiran.fileId), namaFile: q.lampiran.namaFile } : null,
   };
   if (tipe === 'PG') {
     out.opsi = (q.opsi || []).map(function (o) { return vTeks_(o, label + ': pilihan', { maks: 1000 }); }).filter(Boolean);
@@ -228,6 +231,20 @@ function trainerEvaluasiSimpan_(ctx) {
   if (tipe === 'KUIS' && data.terbit && soal.length === 0) gagal_('Tambahkan minimal satu soal sebelum menerbitkan kuis.');
   if (soal.length > 200) gagal_('Maksimal 200 soal per kuis.');
 
+  // Lampiran (file apa saja): yang sudah terpasang tetap sah; yang baru harus diunggah pengguna ini.
+  var soalLama = lama ? soalEvaluasi_(lama.id) : [];
+  var lampiranLama = {};
+  ((lama && lama.lampiran) || []).forEach(function (l) { lampiranLama[l.fileId] = l; });
+  soalLama.forEach(function (q) { if (q.lampiran && q.lampiran.fileId) lampiranLama[q.lampiran.fileId] = q.lampiran; });
+  var syarat = { untuk: 'EVALUASI' };
+  var daftarLampiran = Array.isArray(p.lampiran) ? p.lampiran : [];
+  if (daftarLampiran.length > MAKS_LAMPIRAN_EVALUASI) gagal_('Maksimal ' + MAKS_LAMPIRAN_EVALUASI + ' lampiran per evaluasi.');
+  data.lampiran = daftarLampiran.map(function (l) { return lampiranSah_(l, ctx.user, lampiranLama, syarat); }).filter(Boolean);
+  soal.forEach(function (q) { q.lampiran = lampiranSah_(q.lampiran, ctx.user, lampiranLama, syarat); });
+  var dipakaiFile = {};
+  idLampiran_(data.lampiran).forEach(function (id) { dipakaiFile[id] = true; });
+  soal.forEach(function (q) { idLampiran_(q.lampiran).forEach(function (id) { dipakaiFile[id] = true; }); });
+
   var id;
   if (lama) {
     id = lama.id;
@@ -243,7 +260,7 @@ function trainerEvaluasiSimpan_(ctx) {
     var ubah = [];
     var dipakai = {};
     soal.forEach(function (q, i) {
-      var row = { evaluasiId: id, urutan: i + 1, tipe: q.tipe, pertanyaan: q.pertanyaan, opsi: q.opsi, kunci: q.kunci, bobot: q.bobot, pembahasan: q.pembahasan };
+      var row = { evaluasiId: id, urutan: i + 1, tipe: q.tipe, pertanyaan: q.pertanyaan, opsi: q.opsi, kunci: q.kunci, bobot: q.bobot, pembahasan: q.pembahasan, lampiran: q.lampiran };
       if (q.id && ada[q.id]) {
         dipakai[q.id] = true;
         ubah.push(Object.assign({ id: q.id }, row));
@@ -258,6 +275,8 @@ function trainerEvaluasiSimpan_(ctx) {
   } else if (lama && lama.tipe === 'KUIS') {
     dbHapusBanyak_('Soal', soalEvaluasi_(id).map(function (q) { return q.id; }));
   }
+  // File yang dilepas dari evaluasi/soal dipindahkan ke sampah Google Drive.
+  Object.keys(lampiranLama).forEach(function (fid) { if (!dipakaiFile[fid]) buangFile_(fid); });
   catatLog_(ctx.user, lama ? 'EVALUASI_UBAH' : 'EVALUASI_TAMBAH', data.judul);
   return { id: id };
 }
@@ -287,9 +306,15 @@ function hapusEvaluasiBeserta_(ids) {
   var set = {};
   ids.forEach(function (id) { set[id] = true; });
   var jawaban = dbFilter_('Jawaban', function (j) { return set[j.evaluasiId]; });
-  jawaban.forEach(function (j) { buangFile_(j.fileId); });
+  jawaban.forEach(function (j) {
+    buangFile_(j.fileId);
+    idLampiran_(j.lampiranEsai).forEach(buangFile_);
+  });
   dbHapusBanyak_('Jawaban', jawaban.map(function (j) { return j.id; }));
-  dbHapusBanyak_('Soal', dbFilter_('Soal', function (q) { return set[q.evaluasiId]; }).map(function (q) { return q.id; }));
+  var soal = dbFilter_('Soal', function (q) { return set[q.evaluasiId]; });
+  soal.forEach(function (q) { idLampiran_(q.lampiran).forEach(buangFile_); });
+  dbHapusBanyak_('Soal', soal.map(function (q) { return q.id; }));
+  dbFilter_('Evaluasi', function (e) { return set[e.id]; }).forEach(function (e) { idLampiran_(e.lampiran).forEach(buangFile_); });
   dbHapusBanyak_('Evaluasi', ids);
 }
 
@@ -400,6 +425,7 @@ function trainerJawabanReset_(ctx) {
   if (!j) gagal_('Jawaban tidak ditemukan.');
   var ev = evaluasiStaf_(ctx.user, j.evaluasiId);
   buangFile_(j.fileId);
+  idLampiran_(j.lampiranEsai).forEach(buangFile_);
   dbHapus_('Jawaban', j.id);
   catatLog_(ctx.user, 'JAWABAN_RESET', ev.judul + ' — ' + j.siswaId);
   return true;
