@@ -6,6 +6,8 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
 
 > **Ingin mencoba dulu tanpa memasang?** Buka `sim/dist/index.html` — simulasi satu file yang menjalankan kode server asli di browser dengan data Nura Education (trainer, ruang, kelas reguler bergiliran, contoh PTS; nama siswa hanya contoh). Akun admin, trainer, dan siswa bisa dipilih dengan satu klik. Data simulasi kembali ke awal setiap halaman dimuat ulang.
 
+> **Ingin alamat di GitHub?** Tampilan yang sama dapat diterbitkan di GitHub Pages (mis. `https://nuraeducation.github.io/lms/`), sementara server & database tetap di Google. Lihat [Menjalankan tampilan dari GitHub Pages](#menjalankan-tampilan-dari-github-pages-opsional).
+
 ## Fitur per peran
 
 **Siswa**
@@ -214,6 +216,8 @@ Tempel ulang `Kode.gs` dan `Index.html`, simpan, lalu **Terapkan → Kelola pene
 2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
 3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
 
+**Dari versi 1.2 ke 1.3** (tampilan GitHub Pages): cukup tempel ulang & terapkan versi baru. Tidak ada izin baru dan tidak ada perubahan data. Server kini juga melayani halaman GitHub Pages (fungsi `doPost`) dengan pemeriksaan login & peran yang sama. Bila tidak memakai GitHub Pages, tidak ada yang berubah.
+
 ### Untuk pengembang (clasp)
 
 ```bash
@@ -221,6 +225,45 @@ npm install -g @google/clasp
 clasp login
 cp .clasp.json.example .clasp.json   # isi scriptId (Setelan proyek → ID skrip)
 clasp push                           # mengunggah src/ (tiap file terpisah)
+```
+
+---
+
+## Menjalankan tampilan dari GitHub Pages (opsional)
+
+Selain dibuka lewat URL Apps Script, tampilan LMS dapat diterbitkan di **GitHub Pages**, mis. `https://nuraeducation.github.io/lms/`. Halaman di GitHub hanya berisi tampilan (HTML/CSS/JavaScript). Login, data, file, jadwal, dan pengingat WhatsApp tetap diproses oleh Apps Script dan disimpan di Google Sheets/Drive.
+
+```
+Siswa / trainer / admin ──▶ nuraeducation.github.io/lms (tampilan)
+                                   │  fetch (HTTPS)
+                                   ▼
+                     script.google.com/…/exec (server Apps Script) ──▶ Google Sheets & Drive
+```
+
+Keuntungannya: alamat lebih rapi, tanpa bilah peringatan Google di atas halaman (pada akun Gmail biasa), dapat dipasang di layar utama HP sebagai aplikasi **Nura LMS**, dan dapat memakai domain sendiri. URL Apps Script lama tetap berfungsi, jadi keduanya bisa dipakai bersamaan.
+
+### Langkah penerbitan
+
+1. **Server versi 1.3 aktif di Google.** Tempel `dist/Kode.gs` dan `dist/Index.html` terbaru ke editor Apps Script, lalu **Terapkan → Kelola penerapan → ✏️ → Versi: Versi baru → Terapkan**. Pastikan *Siapa yang memiliki akses* = **Siapa saja (Anyone)**. Salin **URL aplikasi web** yang berakhiran `/exec` (bukan URL editor dan bukan `/dev`).
+2. **Aktifkan Pages.** Di GitHub, buka repositori → **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+3. **Isi alamat server.** **Settings → Secrets and variables → Actions → tab Variables → New repository variable**. *Name*: `NURA_API_URL`. *Value*: URL `/exec` dari langkah 1. Gunakan *Variable*, bukan *Secret*: URL ini memang tampil di halaman publik dan bukan rahasia, karena setiap aksi tetap membutuhkan login.
+4. **Terbitkan.** **Actions → Terbitkan Nura LMS ke GitHub Pages → Run workflow** pada cabang utama. Setelah selesai (±1 menit), tautan halaman tampil di ringkasan alur kerja. Berikutnya, setiap perubahan di folder `google-apps-script/` pada cabang utama diterbitkan otomatis. Alur kerja menjalankan tes server lebih dulu; bila tes gagal, halaman lama tetap tayang.
+5. **Buka** `https://nuraeducation.github.io/lms/` dan login dengan akun yang sama seperti biasa.
+
+### Hal yang perlu diperhatikan
+
+- **Repositori ini publik.** Siapa pun dapat melihat isinya. Jangan pernah meng-commit data siswa, kata sandi, token WhatsApp, atau file `.clasp.json`. Data tetap di Spreadsheet, dan token WhatsApp tetap di *Script Properties*. GitHub Pages gratis hanya untuk repositori publik (repositori privat membutuhkan GitHub Pro/Team).
+- **URL server berubah bila membuat "Penerapan baru".** Untuk pembaruan, selalu pakai **Kelola penerapan → ✏️ → Versi baru** agar URL tetap. Bila URL terlanjur berubah, perbarui variabel `NURA_API_URL` lalu jalankan ulang alur kerja.
+- **Akses harus "Siapa saja".** Opsi *Siapa saja yang memiliki akun Google* atau *Siapa saja di domain* (sering dibatasi pada Google Workspace for Education) tidak dapat dipakai untuk GitHub Pages, karena halaman memanggil server tanpa login Google.
+- **Login terpisah per alamat.** Sesi login disimpan di browser per alamat situs, jadi login di GitHub Pages tidak sama dengan login di URL Apps Script.
+- **Bila muncul "Gagal terhubung ke server"**: periksa koneksi internet, pastikan akses penerapan *Siapa saja*, dan pastikan versi yang diterapkan sudah 1.3 (memiliki fungsi `doPost`). Bila muncul "Alamat server belum diatur", isi variabel `NURA_API_URL` (langkah 3).
+- **Domain sendiri (opsional).** **Settings → Pages → Custom domain**, mis. `lms.nuraeducation.id`. Di pengelola DNS domain, buat rekaman `CNAME` dari `lms` ke `nuraeducation.github.io`, lalu centang **Enforce HTTPS**.
+- **Otomasi tidak terpengaruh.** Pemicu jadwal mingguan, pemeliharaan harian, dan pengingat WhatsApp tetap berjalan di Apps Script.
+
+Menyusun halaman secara lokal (hasilnya di `pages/dist/`, tidak di-commit):
+
+```bash
+NURA_API_URL=https://script.google.com/macros/s/AKfy…/exec npm run build:pages
 ```
 
 ---
@@ -237,13 +280,16 @@ src/
   05_Api.js         pintu masuk tunggal api() + hak akses per peran
   06_ApiSiswa.js    07_ApiTrainer.js    08_ApiAdmin.js
   09_Otomasi.js     penjadwalan, pemeliharaan, pemicu waktu
-  10_Main.js        doGet, setup, menu Spreadsheet
+  10_Main.js        doGet, doPost (untuk GitHub Pages), setup, menu Spreadsheet
   11_WhatsApp.js    antrean pesan, pengingat H-1/hari-H, kabar perubahan, gateway Fonnte/webhook
   12_DataAwal.js    data awal Nura Education (trainer, ruang utama/cadangan, pengampu)
   13_Pts.js         request Private Tutoring Session (siswa mengajukan, admin menjadwalkan/menolak)
   Index.html, Styles.html, App.html, ViewsSiswa.html, ViewsTrainer.html, ViewsAdmin.html
 tools/build.mjs     menyusun dist/ (versi salin-tempel)
 tools/build-sim.mjs menyusun sim/dist/index.html (simulasi di browser)
+tools/build-pages.mjs menyusun pages/dist/ (tampilan GitHub Pages; alamat server dari NURA_API_URL)
+pages/static/       ikon aplikasi untuk GitHub Pages
+../.github/workflows/pages.yml  alur kerja penerbitan GitHub Pages (di root repositori)
 sim/                tiruan Google untuk browser, worker server, data simulasi Nura, panel simulasi
 tests/              harness Google tiruan, tes logika, API, bundel, dan E2E Playwright
 ```
@@ -254,6 +300,7 @@ tests/              harness Google tiruan, tes logika, API, bundel, dan E2E Play
 npm test        # build + tes logika, API, bundel, dan E2E (butuh Playwright + Chromium)
 npm run dev     # pratinjau di http://localhost:8080 dengan data contoh
 npm run build:sim  # simulasi satu file: sim/dist/index.html (server berjalan di Web Worker)
+npm run build:pages  # tampilan GitHub Pages di pages/dist/ (isi NURA_API_URL lebih dulu)
 ```
 
 Pratinjau lokal menjalankan kode server yang sama di atas tiruan Google Sheets/Drive. Akun contoh: `admin/admin123`, `rina/trainer123`, `ahmad/siswa123`.
@@ -262,11 +309,12 @@ Pratinjau lokal menjalankan kode server yang sama di atas tiruan Google Sheets/D
 
 ## Keamanan & batasan yang perlu diketahui
 
-- **Akses fungsi**: semua fungsi internal bersifat privat (diakhiri `_`), sehingga browser hanya dapat memanggil `api()`. Setiap aksi di `api()` memeriksa sesi dan peran. Fungsi `setup` dan menu hanya dapat dijalankan pemilik/editor Spreadsheet.
+- **Akses fungsi**: semua fungsi internal bersifat privat (diakhiri `_`), sehingga browser hanya dapat memanggil `api()`, atau `doPost` untuk tampilan GitHub Pages yang meneruskan ke `api()` yang sama. Setiap aksi di `api()` memeriksa sesi dan peran. Fungsi `setup` dan menu hanya dapat dijalankan pemilik/editor Spreadsheet.
 - **Kata sandi** disimpan sebagai hash SHA-256 berulang dengan garam per pengguna. Percobaan login dibatasi 6 kali per 10 menit per username. Sesi berlaku 14 hari dan diakhiri saat kata sandi diganti atau akun dinonaktifkan.
 - **Database Spreadsheet**: jangan bagikan Spreadsheet ke siswa. Bagikan hanya ke staf yang boleh mengubah data secara manual.
 - **Jenis file**: semua jenis file boleh diunggah. Admin dapat memblokir ekstensi tertentu (mis. `exe, bat, apk`) dan mengatur ukuran maksimal (bawaan 10 MB, paling besar 25 MB) di **Pengaturan & Otomasi**. Video besar sebaiknya diunggah ke YouTube/Drive lalu dibagikan sebagai tautan.
 - **File materi & tugas** di Google Drive dibagikan "siapa saja yang memiliki tautan" agar siswa tanpa akun Google bisa membukanya. Tautan hanya ditampilkan ke siswa di kelas terkait, tetapi siapa pun yang memegang tautan tetap dapat membuka file. Jangan unggah dokumen rahasia. Pada akun Google Workspace yang melarang berbagi publik, file tetap tersimpan, tetapi siswa perlu login Google untuk membukanya.
 - **Kuota Google (akun gratis)**: sekitar 30 eksekusi bersamaan per pemilik skrip, waktu pemicu total ±90 menit/hari (pemicu WhatsApp 10 menit memakai sebagian kecil kuota ini), dan ±20.000 panggilan layanan eksternal per hari. Cocok untuk lembaga hingga ratusan siswa. Bila pada jam sibuk muncul pesan "Server sedang sibuk", minta pengguna mencoba lagi beberapa detik kemudian. Untuk ribuan pengguna aktif bersamaan, gunakan versi Next.js di root repositori.
 - **Akun Google Workspace for Education** kadang membatasi opsi "Anyone" menjadi "Siapa saja di domain". Hubungi admin Workspace bila siswa tidak bisa membuka tautan.
+- **Tampilan GitHub Pages**: token sesi disimpan di browser (bukan cookie) dan dikirim di badan permintaan, sehingga situs lain tidak dapat menumpang sesi pengguna. Halaman memakai *Content Security Policy* yang hanya mengizinkan koneksi ke `script.google.com` dan `script.googleusercontent.com`.
 - **Lupa kata sandi**: admin mengatur ulang dari menu Pengguna (aplikasi tidak mengirim email).

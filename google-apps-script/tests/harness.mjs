@@ -404,7 +404,16 @@ export function createGas(options = {}) {
     }),
   };
 
+  const ContentService = {
+    MimeType: { JSON: "application/json", TEXT: "text/plain" },
+    createTextOutput: (isi) => {
+      const out = { mime: "text/plain", getContent: () => isi, getMimeType: () => out.mime, setMimeType: (m) => ((out.mime = m), out) };
+      return out;
+    },
+  };
+
   Object.assign(ctx, {
+    ContentService,
     SpreadsheetApp,
     PropertiesService,
     CacheService,

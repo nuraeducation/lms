@@ -17,6 +17,28 @@ function doGet() {
     .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1');
 }
 
+/**
+ * API untuk tampilan yang dihosting di luar Google (mis. GitHub Pages).
+ * Browser mengirim POST berisi JSON {action, token, payload} dengan Content-Type text/plain
+ * (permintaan "sederhana", tanpa preflight CORS). Permintaan hanya diteruskan ke api(), sehingga
+ * pemeriksaan sesi, peran, dan kunci tulis sama persis dengan google.script.run.
+ */
+function doPost(e) {
+  var hasil;
+  var req = null;
+  try {
+    req = JSON.parse(e && e.postData && typeof e.postData.contents === 'string' ? e.postData.contents : '');
+  } catch (err) {
+    req = null;
+  }
+  if (!req || typeof req !== 'object' || Array.isArray(req) || typeof req.action !== 'string') {
+    hasil = { ok: false, error: 'Permintaan tidak valid.' };
+  } else {
+    hasil = api({ action: req.action, token: typeof req.token === 'string' ? req.token : '', payload: req.payload && typeof req.payload === 'object' ? req.payload : {} });
+  }
+  return ContentService.createTextOutput(JSON.stringify(hasil)).setMimeType(ContentService.MimeType.JSON);
+}
+
 /** Dipakai di Index.html: <?!= include('Styles'); ?> */
 function include(nama) {
   if (['Styles', 'App', 'ViewsSiswa', 'ViewsTrainer', 'ViewsAdmin'].indexOf(nama) < 0) throw new Error('File tidak dikenal.');

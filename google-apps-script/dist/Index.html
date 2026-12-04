@@ -248,7 +248,8 @@
     <script>
 /* =========================================================================
  * Nura LMS — inti aplikasi di browser
- * Komunikasi ke server melalui google.script.run.api({action, token, payload}).
+ * Komunikasi ke server melalui google.script.run.api({action, token, payload}), atau, bila halaman
+ * dihosting di luar Google (mis. GitHub Pages), lewat POST ke URL /exec aplikasi web Apps Script.
  * ========================================================================= */
 var S = {
   token: '',
@@ -262,27 +263,55 @@ var KUNCI_TOKEN = 'nura_lms_token';
 try { S.token = localStorage.getItem(KUNCI_TOKEN) || ''; } catch (e) { S.token = ''; }
 
 /* ---------------------------------------------------------------- RPC */
+// true bila halaman disajikan Apps Script (HtmlService); false bila dihosting sendiri (GitHub Pages).
+var MODE_GAS = !!(window.google && google.script && google.script.run);
+var ALAMAT_API = (window.NURA_CONFIG && window.NURA_CONFIG.apiUrl) || '';
+
+/** Kirim satu permintaan api() ke server; menghasilkan respons {ok, data | error, kode}. */
+function kirimKeServer(req) {
+  if (MODE_GAS) {
+    return new Promise(function (resolve, reject) {
+      google.script.run
+        .withSuccessHandler(resolve)
+        .withFailureHandler(function (e) { reject(new Error('Gagal terhubung ke server: ' + (e && e.message ? e.message : e))); })
+        .api(req);
+    });
+  }
+  if (!ALAMAT_API) return Promise.reject(new Error('Alamat server (URL aplikasi web Apps Script) belum diatur'));
+  // text/plain = permintaan "sederhana" sehingga browser tidak mengirim preflight CORS yang tidak didukung Apps Script.
+  return fetch(ALAMAT_API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(req), redirect: 'follow', credentials: 'omit' })
+    .then(
+      function (r) {
+        if (!r.ok) throw new Error('Server menjawab HTTP ' + r.status + '. Coba lagi sebentar lagi.');
+        return r.text();
+      },
+      function () {
+        throw new Error('Gagal terhubung ke server. Periksa koneksi internet. Bila masalah berlanjut, admin perlu memastikan aplikasi web Apps Script diterapkan dengan akses "Siapa saja"');
+      }
+    )
+    .then(function (teks) {
+      try {
+        return JSON.parse(teks);
+      } catch (e) {
+        throw new Error('Respons server tidak dikenali. Pastikan URL aplikasi web benar dan diterapkan dengan akses "Siapa saja"');
+      }
+    });
+}
+
 function rpc(action, payload) {
-  return new Promise(function (resolve, reject) {
-    google.script.run
-      .withSuccessHandler(function (res) {
-        if (!res) return reject(new Error('Tidak ada respons dari server.'));
-        if (res.ok) return resolve(res.data);
-        if (res.kode === 'AUTH') {
-          simpanToken('');
-          S.user = null;
-          renderLogin(res.error);
-        } else if (res.kode === 'GANTI_SANDI') {
-          renderGantiSandiWajib();
-        }
-        var err = new Error(res.error || 'Terjadi kesalahan.');
-        err.kode = res.kode;
-        reject(err);
-      })
-      .withFailureHandler(function (e) {
-        reject(new Error('Gagal terhubung ke server: ' + (e && e.message ? e.message : e)));
-      })
-      .api({ action: action, token: S.token, payload: payload || {} });
+  return kirimKeServer({ action: action, token: S.token, payload: payload || {} }).then(function (res) {
+    if (!res) throw new Error('Tidak ada respons dari server.');
+    if (res.ok) return res.data;
+    if (res.kode === 'AUTH') {
+      simpanToken('');
+      S.user = null;
+      renderLogin(res.error);
+    } else if (res.kode === 'GANTI_SANDI') {
+      renderGantiSandiWajib();
+    }
+    var err = new Error(res.error || 'Terjadi kesalahan.');
+    err.kode = res.kode;
+    throw err;
   });
 }
 
@@ -654,7 +683,11 @@ function go(name, params, gantiRiwayat) {
   S.route = { name: name, params: params || {} };
   var h = hashDari(name, params);
   try {
-    if (!gantiRiwayat && google.script.history) google.script.history.push({ h: h }, null, h);
+    if (MODE_GAS) {
+      if (!gantiRiwayat && google.script.history) google.script.history.push({ h: h }, null, h);
+    } else if (location.hash.replace(/^#/, '') !== h) {
+      history[gantiRiwayat ? 'replaceState' : 'pushState'](null, '', '#' + h);
+    }
   } catch (e) { /* tidak tersedia */ }
   renderView();
 }
@@ -838,9 +871,20 @@ function mulaiAplikasi() {
         renderView();
       }).catch(function (e) { if (e.kode !== 'AUTH') renderLogin(e.message); });
     }).catch(function (e) {
-      document.getElementById('app').innerHTML = '<div class="content">' + alertHtml('Aplikasi belum siap: ' + esc(e.message) + '. Pastikan admin telah menjalankan fungsi <b>setup</b>.', 'err') + '</div>';
+      document.getElementById('app').innerHTML = '<div class="content">' + alertHtml('Aplikasi belum siap: ' + esc(e.message) + '. ' +
+        (MODE_GAS ? 'Pastikan admin telah menjalankan fungsi <b>setup</b>.' : 'Pastikan admin telah menjalankan fungsi <b>setup</b> dan mengatur alamat server (lihat README bagian GitHub Pages). <button class="btn sm out" id="coba-lagi">Coba lagi</button>'), 'err') + '</div>';
+      if ($('#coba-lagi')) $('#coba-lagi').onclick = function () { location.reload(); };
     });
   };
+  if (!MODE_GAS) {
+    // Tombol kembali/maju browser & tautan langsung ke halaman tertentu.
+    window.addEventListener('popstate', function () {
+      if (!S.user) return;
+      S.route = parseHash(location.hash.replace(/^#/, ''));
+      renderView();
+    });
+    return awal(location.hash.replace(/^#/, ''));
+  }
   try {
     google.script.history.setChangeHandler(function (e) {
       if (!S.user) return;

@@ -1,0 +1,60 @@
+# Menerbitkan tampilan Nura LMS ke GitHub Pages.
+# Server & database tetap di Google (Apps Script + Sheets); halaman ini memanggil URL aplikasi web
+# Apps Script yang diisi di Settings → Secrets and variables → Actions → Variables → NURA_API_URL.
+# Panduan lengkap: google-apps-script/README.md → "Menjalankan tampilan dari GitHub Pages".
+name: Terbitkan Nura LMS ke GitHub Pages
+
+on:
+  push:
+    paths:
+      - "google-apps-script/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Tes & susun halaman
+    # Hanya cabang utama repositori yang diterbitkan.
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tes server (logika, API, bundel, fitur)
+        working-directory: google-apps-script
+        run: node tools/build.mjs && node --test --test-concurrency=1 tests/logic.test.mjs tests/api.test.mjs tests/bundle.test.mjs tests/fitur.test.mjs tests/nura.test.mjs
+      - name: Peringatan bila alamat server belum diisi
+        if: vars.NURA_API_URL == ''
+        run: echo "::warning title=NURA_API_URL belum diisi::Halaman tetap terbit, tetapi hanya menampilkan petunjuk. Isi variabel NURA_API_URL (URL aplikasi web Apps Script yang berakhiran /exec) di Settings → Secrets and variables → Actions → Variables, lalu jalankan ulang alur kerja ini."
+      - name: Susun halaman GitHub Pages
+        working-directory: google-apps-script
+        env:
+          NURA_API_URL: ${{ vars.NURA_API_URL }}
+        run: node tools/build-pages.mjs
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: google-apps-script/pages/dist
+
+  deploy:
+    name: Terbitkan
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

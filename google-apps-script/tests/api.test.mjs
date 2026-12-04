@@ -36,7 +36,7 @@ describe("Nura LMS — API server (Apps Script tiruan)", () => {
     const publik = Object.keys(g.ctx)
       .filter((k) => typeof g.ctx[k] === "function" && !k.endsWith("_"))
       .sort();
-    assert.deepEqual(publik, ["api", "doGet", "include", "menuBuatJadwal", "menuPemeliharaan", "menuRotasiUlang", "menuTautan", "menuWhatsApp", "onEdit", "onOpen", "otomasiHarian", "otomasiMingguan", "otomasiWhatsApp", "setup"]);
+    assert.deepEqual(publik, ["api", "doGet", "doPost", "include", "menuBuatJadwal", "menuPemeliharaan", "menuRotasiUlang", "menuTautan", "menuWhatsApp", "onEdit", "onOpen", "otomasiHarian", "otomasiMingguan", "otomasiWhatsApp", "setup"]);
     // setup & menu ditolak bila dipanggil pengunjung web (tanpa identitas Google pemilik/editor)
     g.users.active = "";
     assert.throws(() => g.ctx.setup(), /pemilik\/editor/);
@@ -57,6 +57,27 @@ describe("Nura LMS — API server (Apps Script tiruan)", () => {
     const html = g.ctx.doGet();
     assert.match(html.getContent(), /<html/i);
     assert.match(html.title, /Nura Education/);
+  });
+
+  it("doPost (tampilan di GitHub Pages) meneruskan ke api() dengan hak akses yang sama", () => {
+    const kirim = (isi) => {
+      g.users.active = ""; // pengunjung web app tanpa identitas Google
+      try {
+        const out = g.ctx.doPost({ postData: { contents: typeof isi === "string" ? isi : JSON.stringify(isi), type: "text/plain" } });
+        assert.equal(out.getMimeType(), "application/json");
+        return JSON.parse(out.getContent());
+      } finally {
+        g.users.active = "pemilik@contoh.id";
+      }
+    };
+    const info = kirim({ action: "app.info" });
+    assert.equal(info.ok, true);
+    assert.equal(info.data.nama, "Nura Education");
+    for (const rusak of ["", "bukan json", "[]", "null", '{"token":"x"}', '{"action":1}']) assert.deepEqual(kirim(rusak), { ok: false, error: "Permintaan tidak valid." });
+    assert.equal(g.ctx.doPost(undefined).getContent(), JSON.stringify({ ok: false, error: "Permintaan tidak valid." }));
+    assert.equal(kirim({ action: "setup" }).error, "Aksi tidak dikenal.", "hanya aksi api() yang dapat dipanggil");
+    assert.equal(kirim({ action: "admin.pengguna", token: "palsu", payload: {} }).kode, "AUTH");
+    assert.equal(kirim({ action: "auth.login", payload: { username: "tidak.ada", sandi: "salah" } }).ok, false);
   });
 
   it("login admin, wajib ganti sandi, sesi & pembatasan percobaan login", () => {
