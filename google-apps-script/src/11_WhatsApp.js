@@ -404,7 +404,7 @@ function adminWa_() {
     pesan: semua
       .sort(function (a, b) { return String(b.dibuat).localeCompare(String(a.dibuat)); })
       .slice(0, 150)
-      .map(function (r) { return Object.assign(r, { kelasNama: namaDari_(peta.kelas, r.kelasId) }); }),
+      .map(function (r) { return Object.assign(r, { kelasNama: r.jenis === 'PTS' ? 'Pribadi (PTS)' : namaDari_(peta.kelas, r.kelasId) }); }),
   };
 }
 

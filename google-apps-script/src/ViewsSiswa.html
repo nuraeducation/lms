@@ -7,7 +7,7 @@ function itemPertemuanHtml(m, opts) {
   opts = opts || {};
   var p = m.tanggal.split('-');
   return '<li><div class="datebox"><span>' + HARI_PENDEK[new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay()] + '</span><b>' + Number(p[2]) + '</b><span>' + BULAN[+p[1] - 1] + '</span></div>' +
-    '<div class="grow"><b>' + esc(m.mapel || 'Pertemuan') + '</b> <span class="muted">· ' + esc(m.kelasNama) + '</span>' +
+    '<div class="grow"><b>' + esc(m.mapel || 'Pertemuan') + '</b> ' + (m.jenis === 'PTS' ? '<span class="badge b-accent">PTS</span> ' : '') + '<span class="muted">· ' + esc(m.kelasNama) + '</span>' +
     '<div class="muted small">' + esc(m.mulai) + '–' + esc(m.selesai) + ' · ' + (m.ruangNama ? '📍 <b>' + esc(m.ruangNama) + '</b>' : 'Ruang belum ditentukan') +
     (m.trainerNama ? ' · ' + esc(m.trainerNama) : '') + '</div>' + (m.status === 'BATAL' && m.catatan ? '<div class="small" style="color:var(--danger)">' + esc(m.catatan) + '</div>' : '') + '</div>' +
     '<div class="actions">' + (m.status !== 'TERJADWAL' ? badgeStatus(m.status) : '') + (opts.ekstra ? opts.ekstra(m) : '') + '</div></li>';
@@ -58,7 +58,7 @@ VIEWS['SISWA:beranda'] = {
         '<div class="card stat"><div class="label">Evaluasi perlu dikerjakan</div><div class="value">' + d.evaluasi.length + '</div></div>' +
         '<div class="card stat"><div class="label">Rata-rata nilai</div><div class="value">' + nilaiTeks(d.rataRata) + '</div></div></div>' +
         '<div class="grid g-main"><div class="stack">' +
-        '<div class="card"><div class="card-head"><h2>Jadwal minggu ini</h2><button class="linkbtn" data-go="jadwal">Semua jadwal</button></div>' +
+        '<div class="card"><div class="card-head"><h2>Jadwal minggu ini</h2><div class="actions"><button class="linkbtn" data-go="pts">Ajukan PTS</button><button class="linkbtn" data-go="jadwal">Semua jadwal</button></div></div>' +
         (d.jadwal.length ? '<ul class="list">' + d.jadwal.map(function (m) { return itemPertemuanHtml(m); }).join('') + '</ul>' : kosongHtml('Tidak ada pertemuan dalam 7 hari ke depan.')) + '</div>' +
         '<div class="card"><div class="card-head"><h2>Materi terbaru</h2><button class="linkbtn" data-go="materi">Semua materi</button></div><div class="card-body">' +
         (d.materi.length ? '<div class="grid g2">' + d.materi.map(kartuMateriHtml).join('') + '</div>' : kosongHtml('Belum ada materi.')) + '</div></div></div>' +
@@ -405,4 +405,83 @@ VIEWS['SISWA:jadwal'] = {
     });
   },
 };
+/* ---------------------------------------------------------------- Request PTS (Private Tutoring Session) */
+function tambahMenit(jam, n) {
+  var p = String(jam || '00:00').split(':');
+  var t = Math.min(23 * 60 + 59, (+p[0] * 60 + +p[1]) + n);
+  return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
+}
+function dateboxHtml(tanggal) {
+  var p = tanggal.split('-');
+  return '<div class="datebox"><span>' + HARI_PENDEK[new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay()] + '</span><b>' + Number(p[2]) + '</b><span>' + BULAN[+p[1] - 1] + '</span></div>';
+}
+
+VIEWS['SISWA:pts'] = {
+  render: function (el) {
+    return rpc('siswa.pts').then(function (d) {
+      var aktif = d.daftar.filter(function (x) { return x.status === 'MENUNGGU' || x.status === 'DIJADWALKAN'; });
+      var riwayat = d.daftar.filter(function (x) { return aktif.indexOf(x) < 0; });
+      var item = function (x) {
+        var i = d.daftar.indexOf(x);
+        var m = x.pertemuan;
+        var bisaBatal = x.status === 'MENUNGGU' || (x.status === 'DIJADWALKAN' && m && m.tanggal >= hariIniLokal());
+        return '<li>' + dateboxHtml(m && x.status !== 'MENUNGGU' ? m.tanggal : x.tanggal) + '<div class="grow"><b>' + esc(x.mapel) + '</b> ' + badgeStatus(x.status) +
+          '<div class="small pre" style="margin-top:2px">' + esc(x.topik) + '</div>' +
+          (m && x.status !== 'MENUNGGU'
+            ? '<div class="small" style="margin-top:4px">🗓 <b>' + esc(m.hari) + ', ' + fmtTgl(m.tanggal, { tanpaHari: true }) + ' · ' + esc(m.mulai) + '–' + esc(m.selesai) + '</b>' + (m.trainerNama ? ' · 👤 ' + esc(m.trainerNama) : '') + (m.ruangNama ? ' · 📍 ' + esc(m.ruangNama) : '') + '</div>'
+            : '<div class="muted small" style="margin-top:4px">Usulan: ' + fmtTgl(x.tanggal) + ' · ' + esc(x.mulai) + ' · ' + x.durasi + ' menit' + (x.alternatif ? ' · alternatif: ' + esc(x.alternatif) : '') + '</div>') +
+          (x.alasan && (x.status === 'DITOLAK' || x.status === 'DIBATALKAN') ? '<div class="small" style="color:var(--danger);margin-top:2px">' + esc(x.alasan) + '</div>' : '') +
+          '</div><div class="actions">' + (bisaBatal ? '<button class="btn sm ghost" data-batal="' + i + '" style="color:var(--danger)">Batalkan</button>' : '') + '</div></li>';
+      };
+      el.innerHTML = pageHead('Request PTS', 'Private Tutoring Session — sesi belajar privat bersama trainer Nura. Ajukan mapel, topik, dan waktu yang Anda inginkan; admin mengonfirmasi trainer, waktu, dan ruangnya.',
+        d.aktif ? '<button class="btn" id="ajukan">' + ikon('plus') + 'Ajukan PTS</button>' : '') +
+        (!d.aktif ? alertHtml('Pengajuan PTS sedang ditutup.' + (d.info ? '<div style="margin-top:4px">' + linkify(d.info) + '</div>' : ''), 'warn') + '<div style="height:12px"></div>'
+          : d.info ? alertHtml(linkify(d.info), 'info') + '<div style="height:12px"></div>' : '') +
+        (d.aktif && !d.adaTelepon ? alertHtml('💬 Isi nomor WhatsApp di <a href="#profil" data-go-profil>Profil Saya</a> agar konfirmasi PTS juga dikirim ke WhatsApp Anda.', 'info') + '<div style="height:12px"></div>' : '') +
+        '<div class="card" style="margin-bottom:16px"><div class="card-head"><h2>Permintaan aktif</h2><span class="muted small">' + aktif.length + '</span></div>' +
+        (aktif.length ? '<ul class="list">' + aktif.map(item).join('') + '</ul>' : kosongHtml(d.aktif ? 'Belum ada permintaan. Klik "Ajukan PTS" untuk meminta sesi privat.' : 'Belum ada permintaan.')) + '</div>' +
+        (riwayat.length ? '<div class="card"><div class="card-head"><h2>Riwayat</h2></div><ul class="list">' + riwayat.map(item).join('') + '</ul></div>' : '');
+
+      if ($('#ajukan', el)) $('#ajukan', el).onclick = function () { formAjukanPts(d); };
+      $all('[data-batal]', el).forEach(function (b) {
+        b.onclick = function () {
+          var x = d.daftar[+b.dataset.batal];
+          konfirmasi('Batalkan permintaan PTS <b>' + esc(x.mapel) + '</b>' + (x.status === 'DIJADWALKAN' ? ' yang sudah dijadwalkan? Sesi dengan trainer juga dibatalkan.' : '?'), { ya: 'Batalkan PTS', bahaya: true }).then(function (ya) {
+            if (ya) rpc('siswa.pts.batal', { id: x.id }).then(function () { toast('Permintaan PTS dibatalkan.', 'ok'); renderView(); }).catch(function (e) { toast(e.message, 'err'); });
+          });
+        };
+      });
+    });
+  },
+};
+
+function formAjukanPts(d) {
+  var besok = tambahHari(hariIniLokal(), 1);
+  modal({
+    judul: 'Ajukan Private Tutoring Session',
+    lebar: true,
+    isi: '<form class="form" id="form-pts">' +
+      '<label class="field"><span>Mata pelajaran</span><input class="input" name="mapel" list="dl-mapel-pts" required maxlength="80" placeholder="Pilih atau ketik, mis. Matematika, Penalaran UTBK, TPA Kedinasan"></label>' +
+      '<datalist id="dl-mapel-pts">' + d.mapel.map(function (m) { return '<option value="' + esc(m) + '">'; }).join('') + '</datalist>' +
+      '<label class="field"><span>Topik / materi yang ingin dibahas</span><textarea class="input" name="topik" rows="3" required maxlength="1000" placeholder="mis. Latihan soal Hukum Newton untuk ulangan Jumat; pembahasan tryout UTBK no. 12–20"></textarea></label>' +
+      '<div class="row"><label class="field"><span>Tanggal yang diinginkan</span><input class="input" type="date" name="tanggal" required min="' + besok + '" max="' + tambahHari(hariIniLokal(), 60) + '" value="' + besok + '"></label>' +
+      '<label class="field"><span>Jam mulai</span><input class="input" type="time" name="mulai" required value="15:30"></label>' +
+      '<label class="field"><span>Durasi</span><select class="input" name="durasi">' + d.durasi.map(function (n) { return '<option value="' + n + '"' + (n === 90 ? ' selected' : '') + '>' + n + ' menit</option>'; }).join('') + '</select></label></div>' +
+      '<label class="field"><span>Waktu alternatif (opsional)</span><input class="input" name="alternatif" maxlength="300" placeholder="mis. Sabtu pagi atau Minggu sore"><small>Membantu admin bila waktu utama tidak tersedia.</small></label></form>',
+    tombol: [
+      { teks: 'Batal', kelas: 'out' },
+      {
+        teks: 'Kirim permintaan',
+        aksi: function (m) {
+          var f = $('#form-pts', m.el);
+          if (!f.reportValidity()) return false;
+          return rpc('siswa.pts.ajukan', bacaForm(f)).then(function () {
+            toast('Permintaan PTS terkirim. Admin akan mengonfirmasi jadwalnya.', 'ok');
+            renderView();
+          });
+        },
+      },
+    ],
+  });
+}
 </script>

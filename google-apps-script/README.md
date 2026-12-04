@@ -4,7 +4,7 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
 
 > Folder ini berdiri sendiri dan terpisah dari aplikasi Next.js di root repositori.
 
-> **Ingin mencoba dulu tanpa memasang?** Buka `sim/dist/index.html` — simulasi satu file yang menjalankan kode server asli di browser dengan data contoh (akun admin, trainer, dan siswa bisa dipilih dengan satu klik). Data simulasi kembali ke awal setiap halaman dimuat ulang.
+> **Ingin mencoba dulu tanpa memasang?** Buka `sim/dist/index.html` — simulasi satu file yang menjalankan kode server asli di browser dengan data Nura Education (trainer, ruang, kelas reguler bergiliran, contoh PTS; nama siswa hanya contoh). Akun admin, trainer, dan siswa bisa dipilih dengan satu klik. Data simulasi kembali ke awal setiap halaman dimuat ulang.
 
 ## Fitur per peran
 
@@ -15,18 +15,21 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
 - Kuis berwaktu dengan hitung mundur, jawaban tersimpan sementara di perangkat, terkumpul otomatis saat waktu habis. Lampiran soal (gambar, audio *listening*, PDF) tampil di dalam soal. Soal esai dapat dijawab dengan **mengunggah file** (mis. foto jawaban tulisan tangan)
 - Tugas / latihan soal: buka file lampiran dari trainer, lalu jawab dengan teks, tautan, atau unggah file
 - Nilai, umpan balik, kunci & pembahasan (bila diizinkan trainer), riwayat presensi
+- **Request PTS (Private Tutoring Session)**: ajukan sesi privat (mapel, topik, tanggal, jam, durasi 60/90/120 menit, waktu alternatif), pantau statusnya, dan batalkan bila perlu. Sesi yang dijadwalkan admin muncul di jadwal siswa
 
 **Trainer**
 - Unggah materi (file/tautan/teks) untuk kelas yang diampu, simpan sebagai draf atau terbitkan
 - Buat kuis pilihan ganda & esai, atau **tempel banyak soal sekaligus** dari Word/teks
 - **Lampirkan file apa pun** ke kuis maupun tugas/latihan soal (hingga 10 file per evaluasi) dan ke **setiap soal** (gambar grafik, audio listening, dll.). Lampiran kuis baru terlihat siswa setelah kuis dimulai
 - Pengolahan hasil: statistik (rata-rata, tertinggi, terendah, % tuntas KKM), **analisis butir soal**, penilaian esai & tugas dengan umpan balik, reset jawaban agar siswa mengulang, **ekspor ke Google Sheets**
-- Jadwal mengajar, **presensi** (Hadir/Izin/Sakit/Alpa) & jurnal pertemuan, rekap nilai & kehadiran per kelas
+- Jadwal mengajar, **presensi** (Hadir/Izin/Sakit/Alpa) & jurnal pertemuan, rekap nilai & kehadiran per kelas. Sesi PTS yang diampu ikut tampil, dan presensinya hanya berisi siswa yang meminta sesi itu
 
 **Admin**
 - Kelola **siswa, trainer, admin**: tambah, ubah, reset sandi, nonaktifkan, hapus permanen, **impor massal** dari Excel/Sheets
-- Kelola **kelas** (trainer pengampu, anggota) dan **ruang** (kapasitas, urutan rotasi)
-- **Jadwal & rotasi ruang otomatis** (lihat di bawah) dengan deteksi bentrok
+- Kelola **kelas** (trainer pengampu, anggota, mapel bergiliran) dan **ruang** (kapasitas, urutan prioritas, ruang **utama/cadangan**)
+- **Jadwal & rotasi ruang otomatis** (lihat di bawah) dengan deteksi bentrok, **mapel bergiliran** untuk kelas reguler, dan **pengampu mapel** (trainer dipilih otomatis per mapel & jenjang)
+- **Request PTS**: tinjau permintaan siswa, jadwalkan (trainer & ruang dapat dipilih otomatis, bentrok diperiksa) atau tolak dengan alasan, dan kabari siswa lewat WhatsApp pribadi
+- Tombol **Isi data awal Nura** untuk mengisi trainer, ruang, dan pengampu Nura Education sekali klik
 - **Pengingat jadwal tatap muka ke grup WhatsApp kelas** — otomatis & manual (lihat di bawah)
 - Pengaturan (termasuk batas ukuran file dan daftar ekstensi yang diblokir), pemicu otomatis (mingguan & harian), dan log aktivitas
 
@@ -52,6 +55,72 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
 
 Data juga dapat diperiksa dan diubah langsung di Google Sheets bila diperlukan. Aplikasi membaca perubahan itu dalam waktu paling lama 2 menit.
 
+### Ruang utama & cadangan
+
+Setiap ruang dapat ditandai **cadangan**. Ruang utama dipakai bergiliran; ruang cadangan baru dipakai bila jumlah kelas yang belajar **bersamaan** melebihi jumlah ruang utama. Untuk Nura Education:
+
+| Ruang | Peran |
+|---|---|
+| Ruang 1, Ruang 4, Teras Cafe | utama (urutan prioritas 1–3), dipakai bergiliran |
+| Ruang 2 | cadangan, hanya dipakai bila ada 4 kelas pada jam yang sama |
+
+Sesi PTS ikut dihitung karena juga memakai ruang. Bila semua kelas dalam sehari dimulai pada jam yang sama, aturan ini sama dengan "Ruang 2 hanya dipakai bila ada 4 kelas dalam sehari". Bila kelas-kelas dalam sehari berbeda jam, satu ruang utama dapat dipakai bergantian sehingga Ruang 2 tidak diperlukan.
+
+### Kelas reguler: 3× sepekan, mapel bergiliran
+
+Kelas reguler (X, XI, XII) belajar 3 kali sepekan dengan mata pelajaran bergantian:
+
+1. **Kelas → Ubah → Mata pelajaran bergiliran** → klik **Isi 6 mapel reguler** (Matematika, Fisika, Kimia, Biologi, Bahasa Inggris, Bahasa Indonesia). Urutan dapat diubah atau diulang (mis. Matematika dua kali).
+2. **Jadwal & Rotasi → Pola mingguan**: buat 3 slot untuk kelas itu (mis. Senin, Rabu, Jumat 15:30–17:00) dan **kosongkan mata pelajaran** serta pilih trainer **Otomatis**.
+3. Setiap pertemuan mendapat mapel berikutnya dalam urutan. Dengan 6 mapel dan 3 pertemuan sepekan, setiap mapel muncul sekali setiap 2 pekan:
+
+   | Pekan | Senin | Rabu | Jumat |
+   |---|---|---|---|
+   | 1 | Matematika | Fisika | Kimia |
+   | 2 | Biologi | Bahasa Inggris | Bahasa Indonesia |
+   | 3 | Matematika | Fisika | Kimia |
+
+4. **Pekan pertama rotasi** menentukan pekan mana yang dimulai dari mapel pertama. Bila dua kelas belajar pada jam yang sama, beri pekan pertama yang berbeda (selisih 1 pekan) agar trainer yang sama tidak dijadwalkan dua kali.
+
+Slot yang mapelnya diisi (mis. UTBK: *Penalaran Matematika*) tidak ikut bergiliran.
+
+### Pengampu mapel (trainer otomatis)
+
+**Jadwal & Rotasi → Pengampu mapel** berisi trainer untuk setiap mapel, dan dapat dibedakan per jenjang. Pengampu khusus jenjang didahulukan daripada pengampu "semua jenjang". Pengampu Nura Education:
+
+| Mapel | Jenjang | Trainer |
+|---|---|---|
+| Fisika | semua | Mr. Miswar |
+| Matematika | semua | Mr. Asmar |
+| Kimia | semua | Ms. Wahyuni |
+| Bahasa Inggris | Kelas X, Kelas XI | Mr. Yoga |
+| Bahasa Inggris | Kelas XII | Riana |
+| Biologi | semua | Ms. Novita |
+| Bahasa Indonesia | semua | Ms. Meylissa |
+
+Trainer pertemuan otomatis diambil dari tabel ini, sesuai mapel dan jenjang kelas. Bila pengampu diganti, pertemuan otomatis yang akan datang ikut diperbarui. Trainer yang dijadwalkan otomatis juga ditambahkan sebagai pengampu kelas agar dapat mengunggah materi & evaluasi. Pertemuan yang sudah lewat atau dikunci tidak diubah.
+
+### Data awal Nura Education
+
+**Pengaturan & Otomasi → Isi data awal Nura** (juga muncul di Beranda bila ruang/trainer masih kosong) membuat sekaligus:
+- 4 ruang di atas (Ruang 2 sebagai cadangan);
+- 7 akun trainer: `miswar`, `asmar`, `wahyuni`, `yoga`, `riana`, `novita`, `meylissa`. Kata sandi awal ditampilkan **sekali**, dan trainer wajib menggantinya saat login pertama;
+- tabel pengampu di atas.
+
+Tombol ini aman diklik ulang. Ruang, trainer (dicocokkan dari username atau nama tanpa sapaan Mr./Ms.), dan pengampu yang sudah ada tidak digandakan.
+
+## Request PTS (Private Tutoring Session)
+
+1. **Siswa** membuka **Request PTS → Ajukan PTS** dan mengisi mapel, topik, tanggal & jam yang diinginkan, durasi (60/90/120 menit), serta waktu alternatif. Tanggal paling cepat besok dan paling lambat 60 hari ke depan. Satu siswa dapat memiliki paling banyak 3 permintaan yang menunggu.
+2. **Admin** melihat jumlah permintaan di Beranda, lalu membuka **Request PTS**:
+   - **Jadwalkan**: atur tanggal, jam, trainer (bawaan: *Otomatis* dari pengampu mapel sesuai jenjang kelas siswa), dan ruang (bawaan: *Pilih otomatis*, ruang utama didahulukan). Sistem memperingatkan bila trainer atau ruang sudah terpakai, atau bila siswa sedang ada kelas pada jam itu.
+   - **Tolak** dengan alasan yang dibaca siswa. Pada sesi yang sudah dijadwalkan, tombol ini menjadi **Batalkan**.
+   - Centang **Kabari siswa lewat WhatsApp pribadi** untuk mengirim konfirmasi ke nomor di profil siswa. Ini memerlukan menu WhatsApp yang sudah tersambung dan siswa yang sudah mengisi nomor di **Profil Saya**.
+3. Sesi terjadwal menjadi pertemuan berlabel **🎓 PTS** di jadwal siswa, trainer, dan admin. Sesi ini selalu dikunci, sehingga tidak digeser oleh rotasi otomatis. Ubah sesi dari menu Request PTS. Menghapus sesi dari menu jadwal mengembalikan permintaannya ke status *menunggu*.
+4. Trainer mengisi presensi & jurnal sesi PTS seperti pertemuan biasa.
+
+Admin dapat menutup sementara pengajuan PTS dan menulis keterangan untuk siswa (mis. biaya atau ketentuan) di **Pengaturan & Otomasi**.
+
 ## Pengingat jadwal ke grup WhatsApp
 
 Menu **WhatsApp** (admin) mengirim pesan ke **grup WhatsApp setiap kelas**:
@@ -62,6 +131,7 @@ Menu **WhatsApp** (admin) mengirim pesan ke **grup WhatsApp setiap kelas**:
 | **Pengingat hari-H** | beberapa saat sebelum pertemuan dimulai (bawaan 2 jam) | jam mulai, ruang, mapel, trainer |
 | **Kabar perubahan** | saat admin mengubah jam/tanggal/ruang/trainer, membatalkan, mengaktifkan kembali, atau menambah pertemuan dan mencentang *Kabari grup WhatsApp* | rincian sebelum → sesudah |
 | **Manual** | kapan saja: tombol *Kirim pengingat* pada pertemuan (teks dapat disunting) atau *Kirim pengumuman* ke beberapa grup | bebas |
+| **PTS (pribadi)** | saat admin menjadwalkan, mengubah, menolak, atau membatalkan PTS dan mencentang *Kabari siswa* | dikirim ke nomor WhatsApp siswa, bukan ke grup |
 
 - Otomatis: pemicu Apps Script memeriksa setiap 10 menit. Hanya pertemuan berstatus *Terjadwal* yang diingatkan, dan setiap pengingat **hanya dikirim sekali** (tidak dobel walau pemicu berjalan berulang).
 - Bila pengiriman gagal (mis. HP pengirim mati), pesan dicoba ulang otomatis hingga 3 kali. Admin juga dapat **Kirim ulang** atau **Batalkan** dari **Riwayat pesan**.
@@ -114,7 +184,7 @@ Klik **Simpan 💾**.
 2. Berikan izin yang diminta (Spreadsheet, Drive, pemicu, dsb.). Untuk akun baru, klik *Advanced → Go to … (unsafe)*. Ini wajar untuk skrip buatan sendiri.
 3. Buka **Log eksekusi**, lalu catat baris: `AKUN ADMIN DIBUAT → username: admin | kata sandi: ……`
 
-Spreadsheet kini berisi tab: Pengguna, Kelas, Ruang, PolaJadwal, Pertemuan, Presensi, Materi, Evaluasi, Soal, Jawaban, PesanWA, Sesi, Pengaturan, Log. Folder **Nura LMS - File** (berisi Materi, Tugas Siswa, Lampiran Evaluasi, Jawaban Siswa, Ekspor) juga dibuat di Google Drive.
+Spreadsheet kini berisi tab: Pengguna, Kelas, Ruang, Pengampu, PolaJadwal, Pertemuan, PTS, Presensi, Materi, Evaluasi, Soal, Jawaban, PesanWA, Sesi, Pengaturan, Log. Folder **Nura LMS - File** (berisi Materi, Tugas Siswa, Lampiran Evaluasi, Jawaban Siswa, Ekspor) juga dibuat di Google Drive.
 
 ### 4. Terbitkan sebagai aplikasi web
 
@@ -125,10 +195,10 @@ Spreadsheet kini berisi tab: Pengguna, Kelas, Ruang, PolaJadwal, Pertemuan, Pres
 ### 5. Mulai gunakan
 
 1. Buka URL, login sebagai `admin` dengan sandi dari langkah 3, lalu buat kata sandi baru.
-2. **Ruang** → tambahkan ruang kelas.
-3. **Pengguna** → tambahkan trainer, lalu siswa (satu per satu atau **Impor siswa**).
-4. **Kelas** → buat kelas, pilih trainer pengampu, atur **Anggota**.
-5. **Jadwal & Rotasi → Pola mingguan** → isi jadwal tiap kelas. Pertemuan & ruang langsung terisi.
+2. **Beranda → Isi data awal Nura**: ruang (Ruang 1, Ruang 4, Teras Cafe, Ruang 2 cadangan), 7 akun trainer, dan pengampu mapel dibuat sekaligus. Catat kata sandi awal trainer yang ditampilkan. Ruang & trainer lain dapat ditambah dari menu **Ruang** dan **Pengguna**.
+3. **Pengguna** → tambahkan siswa (satu per satu atau **Impor siswa**).
+4. **Kelas** → buat kelas (mis. *X Reguler*, jenjang *Kelas X*), lalu atur **Anggota**. Untuk kelas reguler, klik **Isi 6 mapel reguler** pada *Mata pelajaran bergiliran*.
+5. **Jadwal & Rotasi → Pola mingguan** → isi jadwal tiap kelas. Untuk kelas reguler, buat 3 slot sepekan dengan mapel kosong & trainer otomatis. Pertemuan, mapel, trainer, dan ruang langsung terisi.
 6. **Pengaturan & Otomasi** → aktifkan *jadwal mingguan* dan *pemeliharaan harian*.
 7. (Opsional) **WhatsApp** → sambungkan gateway dan isi ID grup tiap kelas (lihat bagian *Pengingat jadwal ke grup WhatsApp*).
 8. Bagikan username & kata sandi awal (ditampilkan sekali) ke siswa/trainer. Mereka wajib menggantinya saat login pertama.
@@ -138,6 +208,11 @@ Spreadsheet kini berisi tab: Pengguna, Kelas, Ruang, PolaJadwal, Pertemuan, Pres
 Tempel ulang `Kode.gs` dan `Index.html`, simpan, lalu **Terapkan → Kelola penerapan → ✏️ → Versi: Versi baru → Terapkan**. URL tetap sama. Data lama aman: tab dan kolom baru ditambahkan otomatis.
 
 **Dari versi 1.0 ke 1.1** (lampiran & WhatsApp): setelah menempel kode, jalankan fungsi **`setup`** sekali dari editor dan **berikan izin baru** *"Terhubung ke layanan eksternal"*. Izin ini dibutuhkan untuk mengirim WhatsApp. Tanpa langkah ini, pengiriman WhatsApp akan gagal karena izin belum diberikan.
+
+**Dari versi 1.1 ke 1.2** (ruang cadangan, mapel bergiliran, pengampu, PTS): cukup tempel ulang & terapkan versi baru. Tidak ada izin baru. Tab *Pengampu* dan *PTS* serta kolom baru dibuat otomatis. Lalu:
+1. Klik **Isi data awal Nura**. Bila ruang/trainer Nura sudah dibuat manual, data itu dipakai, tidak digandakan, dan Ruang 2 ditandai cadangan.
+2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
+3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
 
 ### Untuk pengembang (clasp)
 
@@ -164,10 +239,12 @@ src/
   09_Otomasi.js     penjadwalan, pemeliharaan, pemicu waktu
   10_Main.js        doGet, setup, menu Spreadsheet
   11_WhatsApp.js    antrean pesan, pengingat H-1/hari-H, kabar perubahan, gateway Fonnte/webhook
+  12_DataAwal.js    data awal Nura Education (trainer, ruang utama/cadangan, pengampu)
+  13_Pts.js         request Private Tutoring Session (siswa mengajukan, admin menjadwalkan/menolak)
   Index.html, Styles.html, App.html, ViewsSiswa.html, ViewsTrainer.html, ViewsAdmin.html
 tools/build.mjs     menyusun dist/ (versi salin-tempel)
 tools/build-sim.mjs menyusun sim/dist/index.html (simulasi di browser)
-sim/                tiruan Google untuk browser, worker server, panel simulasi
+sim/                tiruan Google untuk browser, worker server, data simulasi Nura, panel simulasi
 tests/              harness Google tiruan, tes logika, API, bundel, dan E2E Playwright
 ```
 

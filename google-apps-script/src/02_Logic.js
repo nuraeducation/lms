@@ -77,8 +77,11 @@ function logicDateRange_(startDate, endDate) {
  * Menyusun rencana perubahan tabel Pertemuan untuk rentang tanggal.
  *
  * @param {Object} p
- * @param {Array} p.slots     Pola mingguan: {id, kelasId, hari, mulai, selesai, mapel, trainerId, aktif}
- * @param {Array} p.classes   Kelas: {id, nama, aktif, modeRuang: 'ROTASI'|'TETAP', ruangTetapId, jumlahSiswa}
+ * @param {Array} p.slots     Pola mingguan: {id, kelasId, hari, mulai, selesai, mapel, trainerId, aktif}.
+ *                            Pola tanpa mapel pada kelas yang punya rotasiMapel mengikuti urutan mapel bergiliran.
+ * @param {Array} p.classes   Kelas: {id, nama, jenjang, aktif, modeRuang: 'ROTASI'|'TETAP', ruangTetapId, jumlahSiswa,
+ *                            rotasiMapel: [mapel...], mulaiRotasi: tanggal dalam pekan pertama rotasi}
+ * @param {Array} p.pengampu  Trainer per mapel: {mapel, jenjang, trainerId}; dipakai bila pola tidak menentukan trainer
  * @param {Array} p.rooms     Ruang: {id, nama, kapasitas, aktif, urutan}
  * @param {Array} p.existing  Pertemuan yang sudah ada
  * @param {string} p.startDate, p.endDate  Rentang (YYYY-MM-DD), inklusif
@@ -102,16 +105,34 @@ function logicPlanSchedule_(p) {
   var slotById = {};
   slots.forEach(function (s) { slotById[s.id] = s; });
 
-  // Urutan slot dalam seminggu per kelas (untuk rotasi per pertemuan).
+  // Urutan slot dalam seminggu per kelas (untuk rotasi per pertemuan & rotasi mapel).
   var slotOrdinal = {};
   var slotsPerClass = {};
+  var rotRank = {};
+  var rotPerClass = {};
   sortedClasses.forEach(function (c) {
     var own = slots
       .filter(function (s) { return s.kelasId === c.id; })
       .sort(function (a, b) { return a.hari - b.hari || logicTimeToMin_(a.mulai) - logicTimeToMin_(b.mulai); });
     slotsPerClass[c.id] = own.length;
     own.forEach(function (s, i) { slotOrdinal[s.id] = i; });
+    var bergilir = (c.rotasiMapel || []).length ? own.filter(function (s) { return !s.mapel; }) : [];
+    rotPerClass[c.id] = bergilir.length;
+    bergilir.forEach(function (s, i) { rotRank[s.id] = i; });
   });
+
+  /** Mapel & trainer sebuah slot pada tanggal tertentu (rotasi mapel + pengampu). */
+  var rencanaSlot = function (s, date) {
+    var c = classById[s.kelasId] || {};
+    var mapel = s.mapel || '';
+    if (!mapel && rotRank[s.id] !== undefined) {
+      var urutan = c.rotasiMapel;
+      var dasar = logicIsDate_(c.mulaiRotasi) ? logicWeekIndex_(c.mulaiRotasi) : 0;
+      var ke = (logicWeekIndex_(date) - dasar) * rotPerClass[c.id] + rotRank[s.id];
+      mapel = urutan[((ke % urutan.length) + urutan.length) % urutan.length];
+    }
+    return { mapel: mapel, trainerId: s.trainerId || logicCariPengampu_(p.pengampu, mapel, c.jenjang) };
+  };
 
   var inRange = function (m) { return m.tanggal >= p.startDate && m.tanggal <= p.endDate; };
   var existing = (p.existing || []).slice();
@@ -127,8 +148,9 @@ function logicPlanSchedule_(p) {
       remove.push(m);
       return;
     }
-    if (m.mulai !== s.mulai || m.selesai !== s.selesai || m.mapel !== s.mapel || m.trainerId !== s.trainerId) {
-      update.push({ id: m.id, mulai: s.mulai, selesai: s.selesai, mapel: s.mapel, trainerId: s.trainerId });
+    var r = rencanaSlot(s, m.tanggal);
+    if (m.mulai !== s.mulai || m.selesai !== s.selesai || (m.mapel || '') !== r.mapel || (m.trainerId || '') !== r.trainerId) {
+      update.push({ id: m.id, mulai: s.mulai, selesai: s.selesai, mapel: r.mapel, trainerId: r.trainerId });
     }
   });
   var removed = {};
@@ -147,14 +169,15 @@ function logicPlanSchedule_(p) {
     var wd = logicWeekday_(date);
     slots.forEach(function (s) {
       if (s.hari !== wd || have[s.id + '|' + date]) return;
+      var r = rencanaSlot(s, date);
       create.push({
         slotId: s.id,
         kelasId: s.kelasId,
         tanggal: date,
         mulai: s.mulai,
         selesai: s.selesai,
-        mapel: s.mapel || '',
-        trainerId: s.trainerId || '',
+        mapel: r.mapel,
+        trainerId: r.trainerId,
         ruangId: '',
         status: 'TERJADWAL',
         sumber: 'OTOMATIS',
@@ -214,14 +237,62 @@ function logicPlanSchedule_(p) {
   return { create: create, update: update, remove: remove, unassigned: unassigned };
 }
 
+function logicNormTeks_(s) {
+  return String(s === null || s === undefined ? '' : s).trim().toLowerCase().replace(/\s+/g, ' ');
+}
+/** "Kelas XII", "kelas xii", dan "XII" dianggap jenjang yang sama. */
+function logicNormJenjang_(s) {
+  return logicNormTeks_(s).replace(/^kelas\s+/, '');
+}
+
+/**
+ * Trainer pengampu untuk mapel & jenjang kelas. Pengampu khusus jenjang didahulukan,
+ * lalu pengampu untuk semua jenjang (jenjang kosong). '' bila tidak ada.
+ */
+function logicCariPengampu_(daftar, mapel, jenjang) {
+  var m = logicNormTeks_(mapel);
+  if (!m) return '';
+  var j = logicNormJenjang_(jenjang);
+  var cocok = (daftar || []).filter(function (x) { return x.trainerId && logicNormTeks_(x.mapel) === m; });
+  var persis = cocok.filter(function (x) { return logicNormJenjang_(x.jenjang) && logicNormJenjang_(x.jenjang) === j; })[0];
+  var umum = cocok.filter(function (x) { return !logicNormJenjang_(x.jenjang); })[0];
+  return (persis || umum || {}).trainerId || '';
+}
+
+/**
+ * Pratinjau rotasi mapel: mapel tiap pertemuan untuk beberapa pekan pertama.
+ * @returns {Array<Array<string>>} [pekan][pertemuan] -> mapel
+ */
+function logicPratinjauRotasi_(urutan, perPekan, jumlahPekan) {
+  var out = [];
+  if (!urutan || !urutan.length || !perPekan) return out;
+  for (var w = 0; w < jumlahPekan; w++) {
+    var pekan = [];
+    for (var i = 0; i < perPekan; i++) pekan.push(urutan[(w * perPekan + i) % urutan.length]);
+    out.push(pekan);
+  }
+  return out;
+}
+
 /**
  * Memilih ruang untuk setiap pertemuan secara bergiliran.
- * Ruang ke-(minggu + urutanKelas) mod jumlahRuang dicoba lebih dulu, lalu ruang berikutnya
- * sampai ditemukan ruang yang kosong pada jam tersebut dan cukup kapasitasnya.
+ * Ruang utama dipakai lebih dulu. Ruang cadangan (r.cadangan) baru ikut digilir bila jumlah kelas
+ * yang belajar bersamaan melebihi jumlah ruang utama (mis. 3 ruang utama + 1 cadangan untuk 4 kelas).
+ * Di dalam kelompok itu, ruang ke-(minggu + urutanKelas) mod jumlahRuang dicoba lebih dulu, lalu ruang
+ * berikutnya sampai ditemukan ruang yang kosong pada jam tersebut dan cukup kapasitasnya.
  * @returns {Map} pertemuan -> ruangId ('' bila tidak ada ruang tersedia)
  */
 function logicAssignRooms_(p) {
   var result = new Map();
+  // Jumlah pertemuan yang berlangsung bersamaan dengan m (termasuk m sendiri).
+  var perTanggal = {};
+  p.meetings.concat(p.occupying).forEach(function (x) {
+    if (x.status === 'BATAL') return;
+    (perTanggal[x.tanggal] = perTanggal[x.tanggal] || []).push(x);
+  });
+  var bersamaan = function (m) {
+    return (perTanggal[m.tanggal] || []).filter(function (o) { return o !== m && logicOverlaps_(o, m); }).length + 1;
+  };
   var busy = {}; // ruangId|tanggal -> [pertemuan]
   var markBusy = function (roomId, m) {
     var key = roomId + '|' + m.tanggal;
@@ -245,7 +316,13 @@ function logicAssignRooms_(p) {
     var size = Number(cls.jumlahSiswa) || 0;
     var eligible = p.rooms.filter(function (r) { return !Number(r.kapasitas) || Number(r.kapasitas) >= size; });
     if (eligible.length === 0) eligible = p.rooms.slice();
-    var n = eligible.length;
+    var utama = eligible.filter(function (r) { return !r.cadangan; });
+    var cadangan = eligible.filter(function (r) { return r.cadangan; });
+    var k = bersamaan(m);
+    var giliran = k <= utama.length ? utama : utama.concat(cadangan.slice(0, k - utama.length));
+    if (!giliran.length) giliran = cadangan.slice();
+    var sisa = eligible.filter(function (r) { return giliran.indexOf(r) < 0; });
+    var n = giliran.length;
     var chosen = '';
     if (n > 0) {
       var offset;
@@ -255,7 +332,7 @@ function logicAssignRooms_(p) {
         offset = logicWeekIndex_(m.tanggal);
       }
       offset = (((offset + (p.classIndex[m.kelasId] || 0)) % n) + n) % n;
-      var order = eligible.slice(offset).concat(eligible.slice(0, offset));
+      var order = giliran.slice(offset).concat(giliran.slice(0, offset), sisa);
       if (cls.modeRuang === 'TETAP' && cls.ruangTetapId) {
         var fixed = p.rooms.filter(function (r) { return r.id === cls.ruangTetapId; });
         order = fixed.concat(order.filter(function (r) { return r.id !== cls.ruangTetapId; }));

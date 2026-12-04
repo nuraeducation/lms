@@ -34,6 +34,9 @@ function daftarRute_() {
     'siswa.evaluasi.kirim': { peran: [PERAN.SISWA], tulis: true, fn: siswaEvaluasiKirim_ },
     'siswa.nilai': { peran: [PERAN.SISWA], fn: siswaNilai_ },
     'siswa.jadwal': { peran: [PERAN.SISWA], fn: siswaJadwal_ },
+    'siswa.pts': { peran: [PERAN.SISWA], fn: siswaPts_ },
+    'siswa.pts.ajukan': { peran: [PERAN.SISWA], tulis: true, fn: siswaPtsAjukan_ },
+    'siswa.pts.batal': { peran: [PERAN.SISWA], tulis: true, fn: siswaPtsBatal_ },
 
     // Trainer (admin juga boleh, untuk semua kelas)
     'trainer.beranda': { peran: STAF, fn: trainerBeranda_ },
@@ -70,6 +73,13 @@ function daftarRute_() {
     'admin.ruang': { peran: HANYA_ADMIN, fn: adminRuang_ },
     'admin.ruang.simpan': { peran: HANYA_ADMIN, tulis: true, fn: adminRuangSimpan_ },
     'admin.ruang.hapus': { peran: HANYA_ADMIN, tulis: true, fn: adminRuangHapus_ },
+    'admin.dataAwal.nura': { peran: HANYA_ADMIN, tulis: true, fn: function (ctx) { return ctx.payload.pratinjau ? DATA_AWAL_NURA : adminDataAwalNura_(ctx); } },
+    'admin.pengampu': { peran: HANYA_ADMIN, fn: adminPengampu_ },
+    'admin.pengampu.simpan': { peran: HANYA_ADMIN, tulis: true, fn: adminPengampuSimpan_ },
+    'admin.pengampu.hapus': { peran: HANYA_ADMIN, tulis: true, fn: adminPengampuHapus_ },
+    'admin.pts': { peran: HANYA_ADMIN, fn: adminPts_ },
+    'admin.pts.jadwalkan': { peran: HANYA_ADMIN, tulis: true, fn: adminPtsJadwalkan_ },
+    'admin.pts.tolak': { peran: HANYA_ADMIN, tulis: true, fn: adminPtsTolak_ },
     'admin.pola': { peran: HANYA_ADMIN, fn: adminPola_ },
     'admin.pola.simpan': { peran: HANYA_ADMIN, tulis: true, fn: adminPolaSimpan_ },
     'admin.pola.hapus': { peran: HANYA_ADMIN, tulis: true, fn: adminPolaHapus_ },
@@ -149,6 +159,7 @@ function apiInfo_() {
     versi: APP.VERSI,
     maksUnggahMb: p.maksUnggahMb,
     ekstensiDiblokir: p.ekstensiDiblokir,
+    mapelReguler: MAPEL_REGULER,
   };
 }
 
@@ -204,7 +215,7 @@ function kelasDaftarRingkas_(ctx) {
 function formatPertemuan_(m, peta) {
   return Object.assign({}, m, {
     hari: HARI[logicWeekday_(m.tanggal)],
-    kelasNama: namaDari_(peta.kelas, m.kelasId),
+    kelasNama: m.jenis === 'PTS' ? 'PTS · ' + (namaDari_(peta.pengguna, m.siswaId) || 'siswa') : namaDari_(peta.kelas, m.kelasId),
     ruangNama: namaDari_(peta.ruang, m.ruangId),
     trainerNama: namaDari_(peta.pengguna, m.trainerId),
   });

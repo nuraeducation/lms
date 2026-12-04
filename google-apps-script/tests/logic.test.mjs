@@ -180,3 +180,84 @@ test("pesan WhatsApp: templat, tanggal panjang, normalisasi tujuan", () => {
   assert.equal(L.logicNormalWaTujuan_("grup kelas"), "");
   assert.equal(L.logicNormalWaTujuan_("123"), "");
 });
+
+test("ruang cadangan hanya dipakai bila kelas bersamaan melebihi ruang utama", () => {
+  // Data Nura: Ruang 1, Ruang 4, Teras Cafe (utama) + Ruang 2 (cadangan)
+  const nura = [
+    { id: "R1", nama: "Ruang 1", aktif: true, urutan: 1 },
+    { id: "R4", nama: "Ruang 4", aktif: true, urutan: 2 },
+    { id: "TC", nama: "Teras Cafe", aktif: true, urutan: 3 },
+    { id: "R2", nama: "Ruang 2", aktif: true, urutan: 4, cadangan: true },
+  ];
+  const empat = [...classes, { id: "KD", nama: "Kedinasan", aktif: true, modeRuang: "ROTASI", jumlahSiswa: 10 }];
+  const slot = (c, hari, mulai = "15:30", selesai = "17:00") => ({ id: `S-${c.id}-${hari}-${mulai}`, kelasId: c.id, hari, mulai, selesai, mapel: "M", aktif: true });
+  const pola = [
+    // Senin: 3 kelas bersamaan → hanya ruang utama
+    ...classes.map((c) => slot(c, 1)),
+    // Rabu: 4 kelas bersamaan → ruang cadangan ikut dipakai
+    ...empat.map((c) => slot(c, 3)),
+    // Jumat: 3 kelas jam 15:30 + 1 kelas jam 19:00 → tetap tanpa ruang cadangan
+    ...classes.map((c) => slot(c, 5)),
+    slot(empat[3], 5, "19:00", "20:30"),
+  ];
+  const plan = L.logicPlanSchedule_({ slots: pola, classes: empat, rooms: nura, existing: [], startDate: "2026-12-07", endDate: "2027-01-03" });
+  assert.equal(plan.unassigned.length, 0);
+  const hari = (m) => L.logicWeekday_(m.tanggal);
+  const senin = plan.create.filter((m) => hari(m) === 1);
+  const rabu = plan.create.filter((m) => hari(m) === 3);
+  const jumat = plan.create.filter((m) => hari(m) === 5);
+  assert.ok(senin.every((m) => m.ruangId !== "R2"), "Senin (3 kelas) tidak memakai Ruang 2");
+  assert.ok(jumat.every((m) => m.ruangId !== "R2"), "Jumat (3 kelas bersamaan + 1 malam) tidak memakai Ruang 2");
+  for (const tgl of new Set(rabu.map((m) => m.tanggal))) {
+    const r = rabu.filter((m) => m.tanggal === tgl).map((m) => m.ruangId);
+    assert.deepEqual([...r].sort(), ["R1", "R2", "R4", "TC"], "Rabu (4 kelas) memakai keempat ruang");
+  }
+  // Ruang 2 digilir antarkelas, tidak selalu kelas yang sama.
+  assert.ok(new Set(rabu.filter((m) => m.ruangId === "R2").map((m) => m.kelasId)).size > 1);
+  // Ruang utama tetap bergiliran: kelas X-A mengunjungi ketiga ruang utama pada hari Senin.
+  assert.equal(new Set(senin.filter((m) => m.kelasId === "KA").map((m) => m.ruangId)).size, 3);
+  assert.equal(L.logicDetectConflicts_(plan.create.map((m, i) => ({ ...m, id: "M" + i }))).length, 0);
+});
+
+test("rotasi mapel 3× sepekan bergantian & trainer otomatis dari pengampu", () => {
+  const reguler = ["Matematika", "Fisika", "Kimia", "Biologi", "Bahasa Inggris", "Bahasa Indonesia"];
+  const kls = [
+    { id: "X", nama: "X Reguler", jenjang: "Kelas X", aktif: true, modeRuang: "ROTASI", rotasiMapel: reguler, mulaiRotasi: "2026-12-09" },
+    { id: "XII", nama: "XII Reguler", jenjang: "XII", aktif: true, modeRuang: "ROTASI", rotasiMapel: reguler, mulaiRotasi: "2026-12-07" },
+  ];
+  const pengampu = [
+    { mapel: "Matematika", jenjang: "", trainerId: "asmar" },
+    { mapel: "Fisika", jenjang: "", trainerId: "miswar" },
+    { mapel: "Kimia", jenjang: "", trainerId: "wahyuni" },
+    { mapel: "Biologi", jenjang: "", trainerId: "novita" },
+    { mapel: "bahasa  inggris", jenjang: "Kelas X", trainerId: "yoga" },
+    { mapel: "Bahasa Inggris", jenjang: "XI", trainerId: "yoga" },
+    { mapel: "Bahasa Inggris", jenjang: "Kelas XII", trainerId: "riana" },
+    { mapel: "Bahasa Indonesia", jenjang: "", trainerId: "meylissa" },
+  ];
+  const s = (k, hari) => ({ id: `${k}-${hari}`, kelasId: k, hari, mulai: "15:30", selesai: "17:00", mapel: "", trainerId: "", aktif: true });
+  const pola = [s("X", 1), s("X", 3), s("X", 5), s("XII", 2), s("XII", 4), s("XII", 6)];
+  const plan = L.logicPlanSchedule_({ slots: pola, classes: kls, pengampu, rooms, existing: [], startDate: "2026-12-07", endDate: "2026-12-20" });
+  const J = (v) => JSON.parse(JSON.stringify(v));
+  const urut = (k) => J(plan.create).filter((m) => m.kelasId === k).sort((a, b) => a.tanggal.localeCompare(b.tanggal));
+  const x = urut("X");
+  assert.deepEqual(x.map((m) => m.mapel), reguler, "2 pekan × 3 pertemuan = keenam mapel bergantian");
+  assert.deepEqual(x.map((m) => m.trainerId), ["asmar", "miswar", "wahyuni", "novita", "yoga", "meylissa"]);
+  assert.equal(urut("XII").find((m) => m.mapel === "Bahasa Inggris").trainerId, "riana", "Bahasa Inggris kelas XII → Riana");
+  assert.equal(L.logicCariPengampu_(pengampu, "Bahasa Inggris", "kelas xi"), "yoga");
+  assert.equal(L.logicCariPengampu_(pengampu, "Sejarah", "Kelas X"), "");
+
+  // Pekan berikutnya melanjutkan siklus; menambah pengampu memperbarui pertemuan otomatis yang sudah ada.
+  const lanjut = L.logicPlanSchedule_({ slots: pola, classes: kls, pengampu, rooms, existing: [], startDate: "2026-12-21", endDate: "2026-12-27" });
+  assert.deepEqual(J(lanjut.create).filter((m) => m.kelasId === "X").map((m) => m.mapel), reguler.slice(0, 3));
+  const ada = x.map((m, i) => ({ ...m, id: "M" + i, trainerId: "" }));
+  const sinkron = L.logicPlanSchedule_({ slots: pola.filter((p) => p.kelasId === "X"), classes: kls, pengampu, rooms, existing: ada, startDate: "2026-12-07", endDate: "2026-12-20" });
+  assert.equal(sinkron.create.length, 0);
+  assert.equal(sinkron.update.filter((u) => u.trainerId).length, 6, "trainer terisi dari pengampu");
+
+  // Pola dengan mapel tertentu tidak ikut bergilir; trainer pola lebih diutamakan daripada pengampu.
+  const campur = [{ ...s("X", 1), mapel: "Tryout", trainerId: "admin" }, s("X", 3)];
+  const p2 = L.logicPlanSchedule_({ slots: campur, classes: kls, pengampu, rooms, existing: [], startDate: "2026-12-07", endDate: "2026-12-20" });
+  assert.deepEqual(J(p2.create).map((m) => m.mapel + ":" + m.trainerId).sort(), ["Fisika:miswar", "Matematika:asmar", "Tryout:admin", "Tryout:admin"].sort());
+  assert.deepEqual(JSON.parse(JSON.stringify(L.logicPratinjauRotasi_(reguler, 3, 3))), [reguler.slice(0, 3), reguler.slice(3), reguler.slice(0, 3)]);
+});

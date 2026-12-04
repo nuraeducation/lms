@@ -33,6 +33,7 @@ function jadwalSinkron_(opts) {
   var rencana = logicPlanSchedule_({
     slots: dbSemua_('PolaJadwal'),
     classes: kelas,
+    pengampu: dbSemua_('Pengampu'),
     rooms: dbSemua_('Ruang'),
     existing: dbSemua_('Pertemuan'),
     startDate: mulai,
@@ -60,6 +61,7 @@ function jadwalSinkron_(opts) {
     'Pertemuan',
     rencana.create.map(function (m) { return Object.assign({ id: idBaru_('T'), jurnal: '' }, m, { diubah: now, diubahOleh: oleh }); }),
   );
+  lengkapiTrainerKelas_();
   return {
     dari: mulai,
     sampai: sampai,
@@ -68,6 +70,25 @@ function jadwalSinkron_(opts) {
     dihapus: hapus.length,
     tanpaRuang: rencana.unassigned.length,
   };
+}
+
+/**
+ * Trainer yang dijadwalkan otomatis (mis. dari pengampu mapel) ditambahkan sebagai pengampu kelas,
+ * agar dapat mengunggah materi & evaluasi untuk kelas itu. Tidak pernah menghapus trainer.
+ */
+function lengkapiTrainerKelas_() {
+  var hari = hariIni_();
+  var perKelas = {};
+  dbFilter_('Pertemuan', function (m) { return m.sumber === 'OTOMATIS' && m.tanggal >= hari && m.kelasId && m.trainerId && m.status !== 'BATAL'; }).forEach(function (m) {
+    (perKelas[m.kelasId] = perKelas[m.kelasId] || {})[m.trainerId] = true;
+  });
+  var ubah = [];
+  dbSemua_('Kelas').forEach(function (k) {
+    var ada = k.trainerIds || [];
+    var baru = Object.keys(perKelas[k.id] || {}).filter(function (id) { return ada.indexOf(id) < 0; });
+    if (baru.length) ubah.push({ id: k.id, trainerIds: ada.concat(baru) });
+  });
+  return dbUbahBanyak_('Kelas', ubah);
 }
 
 function sinkronJikaOtomatis_(user) {

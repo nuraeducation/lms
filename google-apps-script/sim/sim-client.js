@@ -56,11 +56,14 @@
 
   // ------------------------------------------------------------------ Panel simulasi
   var AKUN = [
-    { peran: 'Admin', u: 'admin', p: 'admin123', ket: 'Mengelola kelas, siswa, ruang & jadwal' },
-    { peran: 'Trainer', u: 'rina', p: 'trainer123', ket: 'Rina — Matematika, X IPA 1 & UTBK' },
-    { peran: 'Siswa', u: 'ahmad', p: 'siswa123', ket: 'Ahmad — X IPA 1, kuis belum dikerjakan' },
+    { peran: 'Admin', u: 'admin', p: 'admin123', ket: 'Kelas, ruang, jadwal bergiliran & permintaan PTS' },
+    { peran: 'Trainer', u: 'asmar', p: 'trainer123', ket: 'Mr. Asmar — Matematika (semua jenjang)' },
+    { peran: 'Trainer', u: 'yoga', p: 'trainer123', ket: 'Mr. Yoga — Bahasa Inggris Kelas X & XI' },
+    { peran: 'Siswa', u: 'ahmad', p: 'siswa123', ket: 'Ahmad — X Reguler, PTS menunggu konfirmasi' },
+    { peran: 'Siswa', u: 'rizky', p: 'siswa123', ket: 'Rizky — XII Reguler & UTBK, PTS sudah terjadwal' },
     { peran: 'Siswa baru', u: 'fajar', p: 'siswa123', ket: 'Fajar — login pertama, wajib ganti sandi' },
   ];
+
 
   function masukSebagai(u, p) {
     var keluar = S.token ? rpc('auth.logout').catch(function () {}) : Promise.resolve();
@@ -93,21 +96,20 @@
 
   function panduan() {
     var langkah = [
-      ['Admin', 'Buka <b>Beranda</b>: ada peringatan "Belum ada ruang" karena 4 kelas belajar Senin 15:30 sementara ruang hanya 3.'],
-      ['Admin', 'Buka <b>Ruang → Tambah ruang</b>, isi nama mis. "Ruang Al-Biruni". Jadwal langsung diperbarui otomatis dan peringatan hilang.'],
-      ['Admin', 'Buka <b>Jadwal & Rotasi</b>, klik → untuk minggu berikutnya: ruang tiap kelas bergiliran setiap minggu tanpa bentrok.'],
-      ['Admin', 'Klik <b>Ubah</b> pada satu pertemuan, pilih ruang yang sedang dipakai kelas lain → sistem memperingatkan bentrok. Pertemuan yang diubah manual dikunci 🔒.'],
-      ['Admin', 'Klik <b>Lainnya → Batalkan pertemuan</b> (mis. libur), atau <b>Pertemuan tambahan</b> dengan ruang "Pilih otomatis".'],
-      ['Admin', '<b>Pengguna → Impor siswa</b>: tempel beberapa baris "nama; username; kelas". Kata sandi awal dibuat otomatis.'],
-      ['Siswa', 'Masuk sebagai Ahmad. Buka <b>Materi</b>, lalu <b>Evaluasi → Kuis Eksponen → Mulai kuis</b> (ada hitung mundur), dan kumpulkan <b>Tugas Latihan Logaritma</b>.'],
-      ['Trainer', 'Masuk sebagai Rina. <b>Evaluasi → Hasil</b> pada Kuis Eksponen: statistik, analisis butir, lalu beri skor esai Ahmad. Coba <b>Ekspor ke Google Sheets</b>.'],
-      ['Trainer', '<b>Evaluasi → Buat evaluasi → Tempel soal</b> untuk membuat kuis dari teks. <b>Jadwal & Presensi</b>: isi presensi pertemuan hari ini.'],
-      ['Siswa', 'Masuk lagi sebagai Ahmad: lihat <b>Nilai Saya</b>, umpan balik, kunci & pembahasan.'],
+      ['Admin', '<b>Ruang</b>: Ruang 1, Ruang 4, dan Teras Cafe adalah ruang <b>utama</b>; Ruang 2 bertanda <b>Cadangan</b>. Trainer & ruang ini diisi dengan tombol <b>Isi data awal Nura</b> (Pengaturan).'],
+      ['Admin', '<b>Jadwal & Rotasi → Pertemuan</b>: hari Senin 15:30 ada 4 kelas bersamaan sehingga <b>Ruang 2</b> dipakai; hari Rabu hanya 3 kelas sehingga cukup ruang utama. Klik → untuk melihat ruang bergiliran tiap pekan.'],
+      ['Admin', 'Perhatikan kolom mapel X/XI/XII Reguler: 3 pertemuan sepekan, mapel <b>bergiliran</b> (Matematika → Fisika → Kimia → Biologi → Bahasa Inggris → Bahasa Indonesia) dan trainernya otomatis sesuai pengampu. Bahasa Inggris Kelas X/XI oleh Mr. Yoga, Kelas XII oleh Riana.'],
+      ['Admin', '<b>Kelas → Ubah</b> pada X Reguler: lihat urutan mapel bergiliran & pratinjau per pekan. Tab <b>Pola mingguan</b> menampilkan slot "🔁 Bergiliran".'],
+      ['Admin', '<b>Jadwal & Rotasi → Pengampu mapel → Tambah pengampu</b>: isi mapel "TIU (Tes Intelegensi Umum)" dan pilih trainer. Pertemuan Persiapan Kedinasan langsung mendapat trainer.'],
+      ['Admin', '<b>Request PTS</b>: klik <b>Jadwalkan</b> pada permintaan Ahmad. Trainer otomatis Mr. Yoga (pengampu Bahasa Inggris Kelas X), ruang dipilih otomatis, dan konfirmasi dikirim ke WhatsApp pribadi Ahmad. Permintaan Dinda (TIU) belum punya pengampu, jadi pilih trainernya secara manual atau <b>Tolak</b> dengan alasan.'],
+      ['Siswa', 'Masuk sebagai Ahmad. Buka <b>Request PTS</b> untuk melihat status & jadwal sesi, lalu coba <b>Ajukan PTS</b> baru. Sesi yang terjadwal juga muncul di <b>Jadwal</b> dengan tanda PTS.'],
+      ['Trainer', 'Masuk sebagai Mr. Yoga. <b>Jadwal & Presensi</b>: sesi "PTS · Ahmad Fauzi" tampil di jadwal, dan daftar presensinya hanya berisi Ahmad.'],
+      ['Siswa', 'Sebagai Ahmad: <b>Materi</b>, lalu <b>Evaluasi → Kuis Eksponen → Mulai kuis</b> (ada hitung mundur), dan kumpulkan <b>Latihan Soal Logaritma</b>.'],
+      ['Trainer', 'Masuk sebagai Mr. Asmar. <b>Evaluasi → Hasil</b> pada Kuis Eksponen: statistik, analisis butir, beri skor esai. <b>Buat evaluasi</b>: lampirkan file jenis apa saja (PDF, audio, GeoGebra, ZIP…).'],
+      ['Admin', '<b>WhatsApp</b>: grup X/XI/XII Reguler tersambung ke gateway tiruan; Kotak keluar berisi konfirmasi PTS pribadi ke Rizky. Untuk Persiapan Kedinasan, klik <b>Ambil daftar grup</b>, pilih grupnya, <b>Simpan</b>, lalu <b>Uji</b>.'],
       ['Siswa baru', 'Masuk sebagai Fajar: aplikasi mewajibkan ganti kata sandi awal sebelum melanjutkan.'],
-      ['Trainer', '<b>Evaluasi → Buat evaluasi</b>: pilih <b>Tugas / latihan soal</b> atau <b>Kuis</b>, lalu lampirkan file jenis apa saja (PDF, audio, GeoGebra, ZIP…) ke evaluasi atau ke tiap soal.'],
-      ['Admin', '<b>WhatsApp</b>: tiga grup kelas sudah tersambung ke gateway tiruan. Coba <b>Pratinjau</b> templat dan <b>Kirim pengumuman</b>. Untuk kelas Persiapan Kedinasan, klik <b>Ambil daftar grup</b>, pilih grupnya, <b>Simpan</b>, lalu <b>Uji</b>.'],
-      ['Admin', '<b>Jadwal & Rotasi</b>: klik <b>Ubah</b> pada pertemuan minggu ini dan ganti jamnya. Opsi <b>Kabari grup WhatsApp</b> sudah tercentang. Atau klik <b>Lainnya ▾ → Kirim pengingat</b>. Semua pesan terlihat di panel Simulasi → <b>Kotak keluar WhatsApp</b>.'],
     ];
+
     modal({
       judul: 'Panduan simulasi',
       lebar: true,

@@ -5,7 +5,7 @@
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.1.0',
+  VERSI: '1.2.0',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
@@ -18,6 +18,9 @@ var APP = {
 };
 
 var PERAN = { ADMIN: 'ADMIN', TRAINER: 'TRAINER', SISWA: 'SISWA' };
+
+/** Mata pelajaran kelas reguler (Kelas X, XI, XII), urutan bawaan rotasi mapel. */
+var MAPEL_REGULER = ['Matematika', 'Fisika', 'Kimia', 'Biologi', 'Bahasa Inggris', 'Bahasa Indonesia'];
 
 /**
  * Skema tabel. `kunci` = kolom identitas; `tipe` = konversi nilai sel:
@@ -32,13 +35,19 @@ var SKEMA = {
   },
   Kelas: {
     kunci: 'id',
-    kolom: ['id', 'nama', 'program', 'jenjang', 'deskripsi', 'trainerIds', 'modeRuang', 'ruangTetapId', 'aktif', 'dibuat', 'waGrup', 'waDijeda'],
-    tipe: { trainerIds: 'list', aktif: 'bool', dibuat: 'ts', waDijeda: 'bool' },
+    kolom: ['id', 'nama', 'program', 'jenjang', 'deskripsi', 'trainerIds', 'modeRuang', 'ruangTetapId', 'aktif', 'dibuat', 'waGrup', 'waDijeda', 'rotasiMapel', 'mulaiRotasi'],
+    tipe: { trainerIds: 'list', aktif: 'bool', dibuat: 'ts', waDijeda: 'bool', rotasiMapel: 'list', mulaiRotasi: 'date' },
   },
   Ruang: {
     kunci: 'id',
-    kolom: ['id', 'nama', 'kapasitas', 'lokasi', 'urutan', 'aktif'],
-    tipe: { kapasitas: 'num', urutan: 'num', aktif: 'bool' },
+    kolom: ['id', 'nama', 'kapasitas', 'lokasi', 'urutan', 'aktif', 'cadangan'],
+    tipe: { kapasitas: 'num', urutan: 'num', aktif: 'bool', cadangan: 'bool' },
+  },
+  // Trainer pengampu per mata pelajaran (jenjang kosong = semua jenjang).
+  Pengampu: {
+    kunci: 'id',
+    kolom: ['id', 'mapel', 'jenjang', 'trainerId'],
+    tipe: {},
   },
   PolaJadwal: {
     kunci: 'id',
@@ -47,8 +56,15 @@ var SKEMA = {
   },
   Pertemuan: {
     kunci: 'id',
-    kolom: ['id', 'slotId', 'kelasId', 'tanggal', 'mulai', 'selesai', 'mapel', 'trainerId', 'ruangId', 'status', 'sumber', 'terkunci', 'catatan', 'jurnal', 'diubahOleh', 'diubah'],
+    // jenis: '' = pertemuan kelas, 'PTS' = Private Tutoring Session (kelasId kosong, siswaId & ptsId terisi)
+    kolom: ['id', 'slotId', 'kelasId', 'tanggal', 'mulai', 'selesai', 'mapel', 'trainerId', 'ruangId', 'status', 'sumber', 'terkunci', 'catatan', 'jurnal', 'diubahOleh', 'diubah', 'jenis', 'siswaId', 'ptsId'],
     tipe: { tanggal: 'date', mulai: 'time', selesai: 'time', terkunci: 'bool', diubah: 'ts' },
+  },
+  // Permintaan Private Tutoring Session dari siswa
+  PTS: {
+    kunci: 'id',
+    kolom: ['id', 'siswaId', 'mapel', 'topik', 'tanggal', 'mulai', 'durasi', 'alternatif', 'status', 'trainerId', 'pertemuanId', 'alasan', 'dibuat', 'diproses', 'diprosesOleh'],
+    tipe: { tanggal: 'date', mulai: 'time', durasi: 'num', dibuat: 'ts', diproses: 'ts' },
   },
   Presensi: {
     kunci: 'id',
@@ -130,6 +146,8 @@ var PENGATURAN_DEFAULT = {
   waTemplateH1: { nilai: '', ket: 'Templat pesan H-1 (kosong = bawaan). Lihat menu WhatsApp untuk daftar {penanda}' },
   waTemplateHariH: { nilai: '', ket: 'Templat pesan hari-H (kosong = bawaan)' },
   waTemplatePerubahan: { nilai: '', ket: 'Templat kabar perubahan/pembatalan jadwal (kosong = bawaan)' },
+  ptsAktif: { nilai: 'TRUE', ket: 'Siswa dapat mengajukan Private Tutoring Session (PTS)' },
+  ptsInfo: { nilai: '', ket: 'Keterangan PTS yang tampil di halaman siswa (biaya, ketentuan, dsb.)' },
   otomasiTerakhirMingguan: { nilai: '', ket: 'Diisi otomatis: waktu terakhir otomasi mingguan berjalan' },
   otomasiTerakhirHarian: { nilai: '', ket: 'Diisi otomatis: waktu terakhir otomasi harian berjalan' },
 };

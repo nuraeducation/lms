@@ -229,6 +229,7 @@ var IKON = {
   door: '<path d="M3 21h18M5 21V4a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v17"/><circle cx="15" cy="12" r="1"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  tutor: '<path d="M22 9 12 4 2 9l10 5 10-5z"/><path d="M6 11v5c3.5 2.5 8.5 2.5 12 0v-5M22 9v6"/>',
   chat: '<path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.5L3 21l2-5.6A8.5 8.5 0 1 1 21 11.5z"/>',
   logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
@@ -310,7 +311,7 @@ function konfirmasi(pesan, opts) {
   return new Promise(function (resolve) {
     modal({
       judul: opts.judul || 'Konfirmasi',
-      isi: '<p>' + pesan + '</p>',
+      isi: '<div>' + pesan + '</div>',
       tombol: [
         { teks: 'Batal', kelas: 'out', aksi: function () { resolve(false); } },
         { teks: opts.ya || 'Ya, lanjutkan', kelas: opts.bahaya ? 'danger' : '', aksi: function () { resolve(true); } },
@@ -343,6 +344,7 @@ var STATUS_LABEL = {
   TERBUKA: ['Terbuka', 'b-info'], BELUM_DIBUKA: ['Belum dibuka', ''], DITUTUP: ['Ditutup', 'b-danger'], DIKERJAKAN: ['Sedang dikerjakan', 'b-accent'],
   DIKUMPULKAN: ['Menunggu penilaian', 'b-warn'], DINILAI: ['Dinilai', 'b-ok'], BELUM: ['Belum mengumpulkan', ''],
   ANTRE: ['Antre', 'b-info'], MENGIRIM: ['Mengirim', 'b-accent'], TERKIRIM: ['Terkirim', 'b-ok'], GAGAL: ['Gagal', 'b-danger'],
+  MENUNGGU: ['Menunggu konfirmasi', 'b-warn'], DIJADWALKAN: ['Dijadwalkan', 'b-info'], DITOLAK: ['Ditolak', 'b-danger'], DIBATALKAN: ['Dibatalkan', 'b-danger'],
 };
 function badgeStatus(s) {
   var x = STATUS_LABEL[s] || [s, ''];
@@ -358,6 +360,7 @@ var NAV = {
     { r: 'evaluasi', t: 'Evaluasi', i: 'clip' },
     { r: 'nilai', t: 'Nilai Saya', i: 'chart' },
     { r: 'jadwal', t: 'Jadwal', i: 'cal' },
+    { r: 'pts', t: 'Request PTS', i: 'tutor' },
   ],
   TRAINER: [
     { r: 'beranda', t: 'Beranda', i: 'home' },
@@ -373,6 +376,7 @@ var NAV = {
     { r: 'kelas', t: 'Kelas', i: 'layers' },
     { r: 'ruang', t: 'Ruang', i: 'door' },
     { r: 'jadwal', t: 'Jadwal & Rotasi', i: 'cal' },
+    { r: 'pts', t: 'Request PTS', i: 'tutor' },
     { g: 'Pembelajaran' },
     { r: 'materi', t: 'Materi', i: 'book' },
     { r: 'evaluasi', t: 'Evaluasi', i: 'clip' },

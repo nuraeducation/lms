@@ -210,9 +210,9 @@ var SIM = (function () {
   // Pesan tidak benar-benar dikirim; semuanya masuk "kotak keluar" yang dapat dilihat di panel simulasi.
   var waKeluar = [];
   var grupWa = [
-    { id: '120363025550000001@g.us', name: 'X IPA 1 · Nura Education' },
-    { id: '120363025550000002@g.us', name: 'XI IPA 2 · Nura Education' },
-    { id: '120363025550000003@g.us', name: 'XII UTBK Intensif · Nura' },
+    { id: '120363025550000001@g.us', name: 'X Reguler · Nura Education' },
+    { id: '120363025550000002@g.us', name: 'XI Reguler · Nura Education' },
+    { id: '120363025550000003@g.us', name: 'XII Reguler · Nura Education' },
     { id: '120363025550000004@g.us', name: 'Kedinasan 2027 · Nura Education' },
   ];
   self.UrlFetchApp = {

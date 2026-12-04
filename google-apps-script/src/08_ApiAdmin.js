@@ -33,6 +33,7 @@ function adminBeranda_() {
       .sort(urutPertemuan_)
       .map(function (m) { return formatPertemuan_(m, peta); }),
     otomasi: statusOtomasi_(),
+    ptsMenunggu: dbFilter_('PTS', function (x) { return x.status === 'MENUNGGU'; }).length,
     log: dbSemua_('Log').slice(-8).reverse(),
   };
 }
@@ -129,6 +130,10 @@ function adminPenggunaHapus_(ctx) {
     jw.forEach(function (j) { buangFile_(j.fileId); });
     ringkasan.jawaban = dbHapusBanyak_('Jawaban', jw.map(function (j) { return j.id; }));
     ringkasan.presensi = dbHapusBanyak_('Presensi', dbFilter_('Presensi', function (p) { return p.siswaId === u.id; }).map(function (p) { return p.id; }));
+    var sesiPts = dbFilter_('Pertemuan', function (m) { return m.jenis === 'PTS' && m.siswaId === u.id; }).map(function (m) { return m.id; });
+    dbHapusBanyak_('Presensi', dbFilter_('Presensi', function (p) { return sesiPts.indexOf(p.pertemuanId) >= 0; }).map(function (p) { return p.id; }));
+    dbHapusBanyak_('Pertemuan', sesiPts);
+    ringkasan.pts = dbHapusBanyak_('PTS', dbFilter_('PTS', function (x) { return x.siswaId === u.id; }).map(function (x) { return x.id; }));
   } else {
     dbUbahBanyak_('Kelas', dbFilter_('Kelas', function (k) { return (k.trainerIds || []).indexOf(u.id) >= 0; }).map(function (k) {
       return { id: k.id, trainerIds: k.trainerIds.filter(function (t) { return t !== u.id; }) };
@@ -192,11 +197,14 @@ function adminKelas_() {
   return dbSemua_('Kelas')
     .sort(function (a, b) { return a.nama.localeCompare(b.nama); })
     .map(function (k) {
+      var milik = pola.filter(function (s) { return s.kelasId === k.id && s.aktif; });
       return Object.assign(k, {
         jumlahSiswa: jumlah[k.id] || 0,
         trainerNama: (k.trainerIds || []).map(function (id) { return namaDari_(peta.pengguna, id); }).filter(Boolean),
         ruangTetapNama: namaDari_(peta.ruang, k.ruangTetapId),
-        jumlahPola: pola.filter(function (s) { return s.kelasId === k.id; }).length,
+        jumlahPola: milik.length,
+        jumlahPolaBergilir: (k.rotasiMapel || []).length ? milik.filter(function (s) { return !s.mapel; }).length : 0,
+        rotasiMapel: k.rotasiMapel || [],
       });
     });
 }
@@ -212,6 +220,8 @@ function adminKelasSimpan_(ctx) {
   var trainerIds = unik_(p.trainerIds || []).filter(function (id) {
     return pengguna[id] && (pengguna[id].peran === PERAN.TRAINER || pengguna[id].peran === PERAN.ADMIN);
   });
+  var rotasiMapel = bacaDaftarMapel_(p.rotasiMapel);
+  var mulaiRotasi = rotasiMapel.length ? vTanggal_(p.mulaiRotasi, 'Pekan pertama rotasi') || (lama && lama.mulaiRotasi) || logicMondayOf_(hariIni_()) : '';
   var modeRuang = vPilihan_(p.modeRuang || 'ROTASI', ['ROTASI', 'TETAP'], 'Mode ruang');
   var ruangTetapId = modeRuang === 'TETAP' ? vTeks_(p.ruangTetapId, 'Ruang tetap', { wajib: true, maks: 40 }) : '';
   if (ruangTetapId && !dbCari_('Ruang', ruangTetapId)) gagal_('Ruang tetap tidak ditemukan.');
@@ -224,6 +234,8 @@ function adminKelasSimpan_(ctx) {
     modeRuang: modeRuang,
     ruangTetapId: ruangTetapId,
     aktif: p.aktif === undefined ? true : vBool_(p.aktif),
+    rotasiMapel: rotasiMapel,
+    mulaiRotasi: mulaiRotasi,
   };
   var id;
   if (lama) {
@@ -234,8 +246,72 @@ function adminKelasSimpan_(ctx) {
     dbTambah_('Kelas', Object.assign({ id: id, dibuat: sekarangIso_() }, data));
   }
   catatLog_(ctx.user, lama ? 'KELAS_UBAH' : 'KELAS_TAMBAH', nama);
-  var sinkron = lama && (lama.modeRuang !== modeRuang || lama.ruangTetapId !== ruangTetapId || lama.aktif !== data.aktif) ? sinkronJikaOtomatis_(ctx.user) : null;
-  return { id: id, sinkron: sinkron };
+  var berubah = lama && (
+    lama.modeRuang !== modeRuang || lama.ruangTetapId !== ruangTetapId || lama.aktif !== data.aktif || lama.jenjang !== data.jenjang ||
+    (lama.rotasiMapel || []).join('|') !== rotasiMapel.join('|') || (lama.mulaiRotasi || '') !== mulaiRotasi
+  );
+  return { id: id, sinkron: berubah ? sinkronJikaOtomatis_(ctx.user) : null };
+}
+
+/** Daftar mapel dari array atau teks (dipisah koma/baris baru). Mapel boleh berulang dalam rotasi. */
+function bacaDaftarMapel_(v) {
+  var arr = Array.isArray(v) ? v : String(v || '').split(/[,\n]/);
+  var out = arr.map(function (x) { return String(x === null || x === undefined ? '' : x).replace(/[,\s]+/g, ' ').trim(); }).filter(Boolean);
+  if (out.length > 24) gagal_('Urutan mapel bergiliran maksimal 24 butir.');
+  out.forEach(function (x) { if (x.length > 80) gagal_('Nama mapel terlalu panjang: ' + x.slice(0, 30) + '…'); });
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Pengampu mata pelajaran
+// ---------------------------------------------------------------------------
+
+function adminPengampu_() {
+  var peta = petaData_();
+  var jenjang = unik_(dbSemua_('Kelas').map(function (k) { return k.jenjang; }).filter(Boolean)).sort();
+  return {
+    pengampu: dbSemua_('Pengampu')
+      .map(function (x) { return Object.assign(x, { trainerNama: namaDari_(peta.pengguna, x.trainerId) }); })
+      .sort(function (a, b) { return a.mapel.localeCompare(b.mapel) || String(a.jenjang).localeCompare(String(b.jenjang)); }),
+    mapelReguler: MAPEL_REGULER,
+    jenjang: jenjang,
+    trainer: opsiJadwal_().trainer,
+  };
+}
+
+function adminPengampuSimpan_(ctx) {
+  var p = ctx.payload;
+  var lama = p.id ? dbCari_('Pengampu', p.id) : null;
+  if (p.id && !lama) gagal_('Data pengampu tidak ditemukan.');
+  var data = {
+    mapel: vTeks_(p.mapel, 'Mata pelajaran', { wajib: true, maks: 80 }).replace(/\s+/g, ' '),
+    jenjang: vTeks_(p.jenjang, 'Jenjang', { maks: 50 }),
+    trainerId: vTeks_(p.trainerId, 'Trainer', { wajib: true, maks: 40 }),
+  };
+  var t = dbCari_('Pengguna', data.trainerId);
+  if (!t || (t.peran !== PERAN.TRAINER && t.peran !== PERAN.ADMIN)) gagal_('Trainer tidak valid.');
+  var ganda = dbFilter_('Pengampu', function (x) {
+    return (!lama || x.id !== lama.id) && logicNormTeks_(x.mapel) === logicNormTeks_(data.mapel) && logicNormJenjang_(x.jenjang) === logicNormJenjang_(data.jenjang);
+  });
+  if (ganda.length) gagal_('Pengampu ' + data.mapel + (data.jenjang ? ' (' + data.jenjang + ')' : ' (semua jenjang)') + ' sudah ada. Ubah data yang ada.');
+  var id;
+  if (lama) {
+    id = lama.id;
+    dbUbah_('Pengampu', id, data);
+  } else {
+    id = idBaru_('G');
+    dbTambah_('Pengampu', Object.assign({ id: id }, data));
+  }
+  catatLog_(ctx.user, lama ? 'PENGAMPU_UBAH' : 'PENGAMPU_TAMBAH', data.mapel + (data.jenjang ? ' ' + data.jenjang : '') + ' → ' + t.nama);
+  return { id: id, sinkron: sinkronJikaOtomatis_(ctx.user) };
+}
+
+function adminPengampuHapus_(ctx) {
+  var x = dbCari_('Pengampu', ctx.payload.id);
+  if (!x) gagal_('Data pengampu tidak ditemukan.');
+  dbHapus_('Pengampu', x.id);
+  catatLog_(ctx.user, 'PENGAMPU_HAPUS', x.mapel + (x.jenjang ? ' ' + x.jenjang : ''));
+  return { sinkron: sinkronJikaOtomatis_(ctx.user) };
 }
 
 function adminKelasAnggota_(ctx) {
@@ -305,6 +381,7 @@ function adminRuangSimpan_(ctx) {
     lokasi: vTeks_(p.lokasi, 'Lokasi', { maks: 200 }),
     urutan: vAngka_(p.urutan, 'Urutan', { bulat: true, min: 0, maks: 999, bawaan: dbSemua_('Ruang').length + 1 }),
     aktif: p.aktif === undefined ? true : vBool_(p.aktif),
+    cadangan: vBool_(p.cadangan),
   };
   var id;
   if (lama) {
@@ -350,10 +427,12 @@ function adminPola_() {
   var peta = petaData_();
   return dbSemua_('PolaJadwal')
     .map(function (s) {
+      var k = peta.kelas[s.kelasId] || {};
       return Object.assign(s, {
         hariNama: HARI[s.hari] || '?',
         kelasNama: namaDari_(peta.kelas, s.kelasId),
         trainerNama: namaDari_(peta.pengguna, s.trainerId),
+        bergilir: !s.mapel && (k.rotasiMapel || []).length > 0,
       });
     })
     .sort(function (a, b) { return a.kelasNama.localeCompare(b.kelasNama) || a.hari - b.hari || a.mulai.localeCompare(b.mulai); });
@@ -449,7 +528,7 @@ function opsiJadwal_() {
     ruang: dbSemua_('Ruang')
       .filter(function (r) { return r.aktif; })
       .sort(function (a, b) { return (a.urutan || 0) - (b.urutan || 0); })
-      .map(function (r) { return { id: r.id, nama: r.nama, kapasitas: r.kapasitas }; }),
+      .map(function (r) { return { id: r.id, nama: r.nama + (r.cadangan ? ' (cadangan)' : ''), kapasitas: r.kapasitas, cadangan: !!r.cadangan }; }),
     trainer: dbSemua_('Pengguna')
       .filter(function (u) { return u.aktif && (u.peran === PERAN.TRAINER || u.peran === PERAN.ADMIN); })
       .map(function (u) { return { id: u.id, nama: u.nama, peran: u.peran }; })
@@ -461,6 +540,7 @@ function adminPertemuanSimpan_(ctx) {
   var p = ctx.payload;
   var lama = p.id ? dbCari_('Pertemuan', p.id) : null;
   if (p.id && !lama) gagal_('Pertemuan tidak ditemukan.');
+  if (lama && lama.jenis === 'PTS') gagal_('Sesi PTS diubah dari menu Request PTS.');
   var kelasId = vTeks_(p.kelasId, 'Kelas', { wajib: true, maks: 40 });
   if (!dbCari_('Kelas', kelasId)) gagal_('Kelas tidak ditemukan.');
   var data = {
@@ -474,28 +554,12 @@ function adminPertemuanSimpan_(ctx) {
     catatan: vTeks_(p.catatan, 'Catatan', { maks: 1000 }),
   };
   if (logicTimeToMin_(data.selesai) <= logicTimeToMin_(data.mulai)) gagal_('Jam selesai harus setelah jam mulai.');
+  if (data.trainerId === 'AUTO') data.trainerId = logicCariPengampu_(dbSemua_('Pengampu'), data.mapel, (dbCari_('Kelas', kelasId) || {}).jenjang);
   if (data.trainerId && !dbCari_('Pengguna', data.trainerId)) gagal_('Trainer tidak ditemukan.');
   var lainnya = dbFilter_('Pertemuan', function (m) { return m.tanggal === data.tanggal && (!lama || m.id !== lama.id) && m.status !== 'BATAL'; });
 
   if (data.ruangId === 'AUTO') {
-    var jumlah = jumlahSiswaPerKelas_();
-    var kelas = dbSemua_('Kelas').map(function (k) { return Object.assign(k, { jumlahSiswa: jumlah[k.id] || 0 }); });
-    var classIndex = {};
-    kelas.sort(function (a, b) { return a.nama.localeCompare(b.nama); }).forEach(function (k, i) { classIndex[k.id] = i; });
-    var target = Object.assign({ slotId: '' }, data);
-    var pilih = logicAssignRooms_({
-      meetings: [target],
-      occupying: lainnya,
-      rooms: dbSemua_('Ruang')
-        .filter(function (r) { return r.aktif; })
-        .sort(function (a, b) { return (a.urutan || 0) - (b.urutan || 0); }),
-      classById: indeksBy_(kelas),
-      classIndex: classIndex,
-      slotOrdinal: {},
-      slotsPerClass: {},
-      rotationUnit: 'MINGGUAN',
-    });
-    data.ruangId = pilih.get(target) || '';
+    data.ruangId = pilihRuangOtomatis_(Object.assign({ slotId: '', status: 'TERJADWAL' }, data), lainnya);
     if (!data.ruangId) gagal_('Tidak ada ruang kosong pada waktu tersebut.');
   } else if (data.ruangId && !dbCari_('Ruang', data.ruangId)) {
     gagal_('Ruang tidak ditemukan.');
@@ -541,6 +605,7 @@ function adminPertemuanStatus_(ctx) {
   var m = dbCari_('Pertemuan', p.id);
   if (!m) gagal_('Pertemuan tidak ditemukan.');
   var aksi = vPilihan_(p.aksi, ['BATAL', 'AKTIFKAN', 'SELESAI', 'KUNCI', 'BUKA_KUNCI'], 'Aksi');
+  if (m.jenis === 'PTS' && aksi === 'BUKA_KUNCI') gagal_('Sesi PTS selalu terkunci; ubah dari menu Request PTS.');
   var now = sekarangIso_();
   var patch = { diubah: now, diubahOleh: ctx.user.nama };
   if (aksi === 'BATAL') {
@@ -561,7 +626,15 @@ function adminPertemuanStatus_(ctx) {
   catatLog_(ctx.user, 'PERTEMUAN_' + aksi, m.tanggal + ' ' + m.mulai + ' ' + m.kelasId);
   var waId = '';
   if (vBool_(p.kabariWa) && (aksi === 'BATAL' || (aksi === 'AKTIFKAN' && m.status === 'BATAL'))) {
-    waId = waAntreKabar_(aksi, m, Object.assign({}, m, patch), ctx.user);
+    if (m.jenis === 'PTS') {
+      var siswa = dbCari_('Pengguna', m.siswaId);
+      var f = formatPertemuan_(m, petaData_());
+      if (siswa) waId = ptsAntreWa_(siswa, (aksi === 'BATAL' ? '❌ *Sesi PTS dibatalkan*' : '✅ *Sesi PTS kembali dijadwalkan*') + '\n\nHalo ' + siswa.nama + ', sesi PTS ' + (m.mapel || '') +
+        ' pada ' + f.hari + ', ' + logicTanggalPanjang_(m.tanggal) + ' pukul ' + m.mulai + '–' + m.selesai + (aksi === 'BATAL' ? ' dibatalkan.' + (patch.catatan ? '\nAlasan: ' + patch.catatan : '') : ' kembali dijadwalkan.') +
+        '\n— ' + pengaturanSemua_().namaLembaga, m.id, ctx.user);
+    } else {
+      waId = waAntreKabar_(aksi, m, Object.assign({}, m, patch), ctx.user);
+    }
   }
   var sinkron = aksi === 'BUKA_KUNCI' ? sinkronJikaOtomatis_(ctx.user) : null;
   return { sinkron: sinkron, waIds: waId ? [waId] : [] };
@@ -576,6 +649,9 @@ function adminPertemuanHapus_(ctx) {
   }
   dbHapusBanyak_('Presensi', dbFilter_('Presensi', function (p) { return p.pertemuanId === m.id; }).map(function (p) { return p.id; }));
   dbHapus_('Pertemuan', m.id);
+  // Sesi PTS yang dihapus: permintaannya kembali menunggu untuk dijadwalkan ulang.
+  var pts = m.ptsId ? dbCari_('PTS', m.ptsId) : null;
+  if (pts && pts.pertemuanId === m.id && pts.status === 'DIJADWALKAN') dbUbah_('PTS', pts.id, { status: 'MENUNGGU', pertemuanId: '', trainerId: '' });
   catatLog_(ctx.user, 'PERTEMUAN_HAPUS', m.tanggal + ' ' + m.mulai);
   return true;
 }
@@ -633,6 +709,12 @@ function adminPengaturanSimpan_(ctx) {
       .filter(function (x) { return /^[a-z0-9]{1,10}$/.test(x); })
       .join(','),
   });
+  if (p.ptsAktif !== undefined) {
+    pengaturanSimpan_({
+      ptsAktif: vBool_(p.ptsAktif) ? 'TRUE' : 'FALSE',
+      ptsInfo: vTeks_(p.ptsInfo, 'Keterangan PTS', { maks: 1000 }),
+    });
+  }
   catatLog_(ctx.user, 'PENGATURAN', '');
   return pengaturanSemua_();
 }

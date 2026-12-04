@@ -351,6 +351,10 @@ function pengaturanSemua_() {
       templatHariH: String(out.waTemplateHariH || ''),
       templatPerubahan: String(out.waTemplatePerubahan || ''),
     },
+    pts: {
+      aktif: String(out.ptsAktif).toUpperCase() !== 'FALSE',
+      info: String(out.ptsInfo || ''),
+    },
     otomasiTerakhirMingguan: out.otomasiTerakhirMingguan || '',
     otomasiTerakhirHarian: out.otomasiTerakhirHarian || '',
   };

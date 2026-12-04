@@ -13,8 +13,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 execFileSync(process.execPath, [path.join(root, "tools/build.mjs")], { stdio: "inherit" });
 const baca = (p) => fs.readFileSync(path.join(root, p), "utf8");
 
-const demo = baca("tests/demo-data.mjs").replace(/^export\s+/m, "");
-const worker = [baca("sim/gas-fakes.js"), baca("dist/Kode.gs"), demo, baca("sim/worker-main.js")].join("\n;\n");
+const worker = [baca("sim/gas-fakes.js"), baca("dist/Kode.gs"), baca("sim/seed-nura.js"), baca("sim/worker-main.js")].join("\n;\n");
 if (/<\/script/i.test(worker)) throw new Error("Kode worker mengandung </script");
 
 const gaya = `<style>

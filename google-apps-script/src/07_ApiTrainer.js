@@ -493,7 +493,7 @@ function trainerPresensi_(ctx) {
   var presensi = indeksBy_(dbFilter_('Presensi', function (p) { return p.pertemuanId === m.id; }), 'siswaId');
   return {
     pertemuan: formatPertemuan_(m, petaData_()),
-    siswa: siswaDiKelas_(m.kelasId).map(function (s) {
+    siswa: pesertaPertemuan_(m).map(function (s) {
       var p = presensi[s.id];
       return { id: s.id, nama: s.nama, username: s.username, status: p ? p.status : '', catatan: p ? p.catatan : '' };
     }),
@@ -505,7 +505,7 @@ function trainerPresensiSimpan_(ctx) {
   var m = pertemuanStaf_(ctx.user, p.pertemuanId);
   if (m.status === 'BATAL') gagal_('Pertemuan ini dibatalkan.');
   if (m.tanggal > hariIni_()) gagal_('Presensi hanya dapat diisi pada atau setelah tanggal pertemuan.');
-  var anggota = indeksBy_(siswaDiKelas_(m.kelasId));
+  var anggota = indeksBy_(pesertaPertemuan_(m));
   var ada = indeksBy_(dbFilter_('Presensi', function (x) { return x.pertemuanId === m.id; }), 'siswaId');
   var tambah = [];
   var ubah = [];
@@ -522,8 +522,7 @@ function trainerPresensiSimpan_(ctx) {
     jurnal: vTeks_(p.jurnal, 'Jurnal', { maks: 5000 }),
     status: m.status === 'TERJADWAL' || m.status === 'KONFLIK' ? 'SELESAI' : m.status,
   });
-  var kls = dbCari_('Kelas', m.kelasId);
-  catatLog_(ctx.user, 'PRESENSI', m.tanggal + ' ' + (kls ? kls.nama : m.kelasId));
+  catatLog_(ctx.user, 'PRESENSI', m.tanggal + ' ' + formatPertemuan_(m, petaData_()).kelasNama);
   return { tersimpan: tambah.length + ubah.length };
 }
 

@@ -97,7 +97,7 @@ function siswaBeranda_(ctx) {
   var hari = hariIni_();
   var akhir = logicAddDays_(hari, 6);
   var jadwal = dbFilter_('Pertemuan', function (m) {
-    return kelasIds.indexOf(m.kelasId) >= 0 && m.tanggal >= hari && m.tanggal <= akhir;
+    return (m.siswaId === user.id || kelasIds.indexOf(m.kelasId) >= 0) && m.tanggal >= hari && m.tanggal <= akhir;
   })
     .sort(urutPertemuan_)
     .map(function (m) { return formatPertemuan_(m, peta); });
@@ -326,7 +326,7 @@ function siswaJadwal_(ctx) {
   var sampai = ctx.payload.sampai && logicIsDate_(ctx.payload.sampai) ? ctx.payload.sampai : logicAddDays_(hari, 42);
   var presensi = indeksBy_(dbFilter_('Presensi', function (p) { return p.siswaId === ctx.user.id; }), 'pertemuanId');
   return dbFilter_('Pertemuan', function (m) {
-    return kelasIds.indexOf(m.kelasId) >= 0 && m.tanggal >= dari && m.tanggal <= sampai;
+    return (m.siswaId === ctx.user.id || kelasIds.indexOf(m.kelasId) >= 0) && m.tanggal >= dari && m.tanggal <= sampai;
   })
     .sort(urutPertemuan_)
     .map(function (m) {
