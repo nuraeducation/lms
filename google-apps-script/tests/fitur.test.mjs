@@ -206,14 +206,22 @@ describe("Pengingat jadwal ke grup WhatsApp", () => {
   });
 
   it("kelas dijeda atau pertemuan dibatalkan tidak diingatkan", () => {
-    const lusa = g.ctx.logicAddDays_(s.hari, 2);
-    const p3 = ok(g.call("admin.pertemuan.simpan", s.admin, { kelasId: s.demo.kelas.kA, tanggal: lusa, mulai: "10:00", selesai: "11:00", mapel: "Fisika", ruangId: "AUTO", paksa: true })).id;
+    // Hari uji: ≥ 2 hari lagi, tanpa pertemuan lain X IPA 1 (pola mingguan demo jatuh pada Senin & Rabu),
+    // agar hasilnya tidak bergantung pada hari tes dijalankan.
+    g.ctx.dbReset_();
+    const pertemuanKelasA = (tgl) => g.ctx.dbSemua_("Pertemuan").filter((m) => m.kelasId === s.demo.kelas.kA && m.tanggal === tgl && m.status !== "BATAL");
+    let hariUji = g.ctx.logicAddDays_(s.hari, 2);
+    while (pertemuanKelasA(hariUji).length) hariUji = g.ctx.logicAddDays_(hariUji, 1);
+    const malamSebelum = g.ctx.logicAddDays_(hariUji, -1);
+    const p3 = ok(g.call("admin.pertemuan.simpan", s.admin, { kelasId: s.demo.kelas.kA, tanggal: hariUji, mulai: "10:00", selesai: "11:00", mapel: "Fisika", ruangId: "AUTO", paksa: true })).id;
+    g.ctx.dbReset_();
+    assert.deepEqual(Array.from(pertemuanKelasA(hariUji), (m) => m.id), [p3], "hanya pertemuan uji pada hari itu");
     ok(g.call("admin.wa.kelas", s.admin, { kelasId: s.demo.kelas.kA, waGrup: "120363000000000001@g.us", waDijeda: true }));
-    assert.equal(jalankan(s.besok, "19:05").pengingatDibuat, 0);
+    assert.equal(jalankan(malamSebelum, "19:05").pengingatDibuat, 0, "kelas dijeda");
     ok(g.call("admin.wa.kelas", s.admin, { kelasId: s.demo.kelas.kA, waGrup: "120363000000000001@g.us", waDijeda: false }));
     ok(g.call("admin.pertemuan.status", s.admin, { id: p3, aksi: "BATAL", alasan: "Libur" }));
     const sebelum = pesanWa().length;
-    assert.equal(jalankan(s.besok, "19:05").pengingatDibuat, 0);
+    assert.equal(jalankan(malamSebelum, "19:05").pengingatDibuat, 0, "pertemuan dibatalkan");
     assert.equal(pesanWa().length, sebelum);
   });
 
