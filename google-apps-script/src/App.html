@@ -527,18 +527,23 @@ function pageHead(judul, deskripsi, aksiHtml) {
 }
 
 /* ---------------------------------------------------------------- Login & akun */
+/** Kepala halaman login: logo lengkap, judul, dan keterangan — rata tengah di atas formulir. */
+function kepalaLogin(judul, keterangan) {
+  return '<div class="login-head"><img class="login-logo" src="' + LOGO_PENUH + '" alt="Nura Education" width="150" height="155">' +
+    '<h1>' + esc(judul) + '</h1><p class="muted">' + esc(keterangan) + '</p></div>';
+}
 function renderLogin(pesan) {
   document.getElementById('app').innerHTML =
     '<div class="login-wrap"><div class="login-side"><div class="brand" style="padding:0"><div class="brand-logo">' + LOGO + '</div><div><div class="brand-name">' + esc(S.info.nama) + '</div><div class="brand-sub">Learning System</div></div></div>' +
     '<div><h2>Belajar kapan saja, di mana saja.</h2><p style="margin-top:12px;color:#a7e3d3">Akses materi, kerjakan evaluasi, dan pantau jadwal pertemuan dalam satu aplikasi.</p></div>' +
     '<p class="small" style="color:#7ddcc3">© ' + new Date().getFullYear() + ' ' + esc(S.info.nama) + '</p></div>' +
-    '<div class="login-form"><div class="box"><img class="login-logo" src="' + LOGO_PENUH + '" alt="Nura Education" width="150" height="155"><h1>Masuk</h1><p class="muted" style="margin:6px 0 22px">Gunakan username dan kata sandi dari admin.</p>' +
+    '<div class="login-form"><div class="box">' + kepalaLogin('Masuk', 'Gunakan username dan kata sandi dari admin.') +
     '<div id="login-msg">' + (pesan ? alertHtml(esc(pesan), 'warn') : '') + '</div>' +
     '<form class="form" id="form-login" autocomplete="on">' +
     '<label class="field"><span>Username</span><input class="input" name="username" id="username" autocomplete="username" required autocapitalize="none"></label>' +
     '<label class="field"><span>Kata sandi</span><input class="input" type="password" name="sandi" id="sandi" autocomplete="current-password" required></label>' +
-    '<button class="btn" type="submit" style="height:42px">Masuk</button></form>' +
-    '<p class="muted small" style="margin-top:18px">Lupa kata sandi? Hubungi admin untuk mengatur ulang.</p></div></div></div>';
+    '<button class="btn" type="submit">Masuk</button></form>' +
+    '<p class="muted small login-kaki">Lupa kata sandi? Hubungi admin untuk mengatur ulang.</p></div></div></div>';
   var form = $('#form-login');
   form.onsubmit = function (e) {
     e.preventDefault();
@@ -580,9 +585,9 @@ function pasangFormSandi(form, selesai) {
 
 function renderGantiSandiWajib() {
   document.getElementById('app').innerHTML =
-    '<div class="login-form" style="min-height:100vh"><div class="box"><h1>Buat kata sandi baru</h1>' +
-    '<p class="muted" style="margin:6px 0 20px">Demi keamanan, ganti kata sandi awal dari admin sebelum melanjutkan.</p>' +
-    formGantiSandiHtml() + '<p style="margin-top:14px"><button class="linkbtn" id="keluar">Keluar</button></p></div></div>';
+    '<div class="login-form" style="min-height:100vh"><div class="box">' +
+    kepalaLogin('Buat kata sandi baru', 'Demi keamanan, ganti kata sandi awal dari admin sebelum melanjutkan.') +
+    formGantiSandiHtml() + '<p class="login-kaki"><button class="linkbtn" id="keluar">Keluar</button></p></div></div>';
   pasangFormSandi($('#form-sandi'), function () { $('#app').innerHTML = ''; go('beranda', {}); });
   $('#keluar').onclick = function () { rpc('auth.logout').catch(function () {}); simpanToken(''); S.user = null; renderLogin(); };
 }

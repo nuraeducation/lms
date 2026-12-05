@@ -40,18 +40,48 @@ const lambang = await potong(kotak(0, BARIS_TULISAN));
 const penuh = await potong(kotak(0, info.height));
 
 const png = (s) => s.png({ palette: true, quality: 95, effort: 10, compressionLevel: 9 }).toBuffer();
-/** Gambar dimuat ke dalam lebar × tinggi (proporsional, latar transparan). */
-const muat = (buf, lebar, tinggi) => sharp(buf).resize(lebar, tinggi, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } });
+const TRANSPARAN = { r: 0, g: 0, b: 0, alpha: 0 };
 
-/** Ikon persegi: latar putih (sudut membulat bila radius > 0) dan lambang selebar `isi` piksel di tengah. */
+// Penyeimbangan optis: sinar matahari di atas tipis sedangkan buku di bawah berat, sehingga pusat massa lambang
+// berada di bawah pusat kotaknya. Bila diletakkan tepat di tengah, lambang tampak turun; karena itu lambang
+// dinaikkan sepertiga selisih tersebut (dibandingkan secara visual dengan 0 dan ½ — ⅓ paling seimbang).
+const OPTIS = 1 / 3;
+const infoLambang = await sharp(lambang).metadata();
+const condong = await (async () => {
+  const { data: d, info: i } = await sharp(lambang).raw().toBuffer({ resolveWithObject: true });
+  let jumlah = 0, sy = 0;
+  for (let y = 0; y < i.height; y++) for (let x = 0; x < i.width; x++) { const a = d[(y * i.width + x) * 4 + 3]; jumlah += a; sy += a * y; }
+  return (sy / jumlah - (i.height - 1) / 2) / i.height; // positif = pusat massa di bawah tengah
+})();
+
+/** Lambang selebar `lebarIsi` pada kanvas persegi `sisi`: di tengah mendatar, dinaikkan secara optis. */
+async function tempatkan(sisi, lebarIsi, latar) {
+  const tinggiIsi = Math.round((lebarIsi * infoLambang.height) / infoLambang.width);
+  const isi = await sharp(lambang).resize(lebarIsi, tinggiIsi).png().toBuffer();
+  const atas = Math.max(0, Math.round((sisi - tinggiIsi) / 2 - OPTIS * condong * tinggiIsi));
+  return sharp(latar || { create: { width: sisi, height: sisi, channels: 4, background: TRANSPARAN } }).composite([{ input: isi, left: Math.round((sisi - lebarIsi) / 2), top: atas }]);
+}
+
+/** Ikon persegi: latar putih (sudut membulat bila radius > 0) dengan lambang selebar `isi` piksel. */
 async function ikon(sisi, isi, radius) {
   const latar = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${sisi}" height="${sisi}"><rect width="${sisi}" height="${sisi}" rx="${radius}" fill="${PUTIH}"/></svg>`);
-  const isian = await muat(lambang, isi, isi).png().toBuffer();
-  return png(sharp(latar).composite([{ input: isian, gravity: "centre" }]));
+  return png(await tempatkan(sisi, isi, latar));
+}
+
+/** Ikon maskable: semua piksel lambang harus berada di dalam lingkaran aman (diameter 80% sisi). */
+async function pastikanZonaAman(buf) {
+  const { data: d, info: i } = await sharp(buf).raw().toBuffer({ resolveWithObject: true });
+  const c = (i.width - 1) / 2, r = 0.4 * i.width;
+  for (let y = 0; y < i.height; y++)
+    for (let x = 0; x < i.width; x++) {
+      const k = (y * i.width + x) * i.channels;
+      if (765 - d[k] - d[k + 1] - d[k + 2] > 30 && Math.hypot(x - c, y - c) > r) throw new Error(`Ikon maskable: piksel (${x},${y}) di luar zona aman`);
+    }
+  return buf;
 }
 
 // ------------------------------------------------------------------ Logo di halaman
-const ikonHalaman = await png(muat(lambang, 120, 120));
+const ikonHalaman = await png(await tempatkan(120, 120));
 const penuhHalaman = await png(sharp(penuh).resize({ width: 360 }));
 const uri = (b) => "data:image/png;base64," + b.toString("base64");
 fs.writeFileSync(
@@ -71,15 +101,17 @@ const tulis = async (nama, buf) => {
 };
 const hasil = [
   await tulis("favicon-32.png", ikon(32, 30, 6)),
-  await tulis("icon-192.png", ikon(192, 160, 40)),
-  await tulis("icon-512.png", ikon(512, 428, 108)),
+  // Lambang ±78% lebar ikon agar sisi buku tidak menempel ke tepi.
+  await tulis("icon-192.png", ikon(192, 150, 40)),
+  await tulis("icon-512.png", ikon(512, 400, 108)),
   // Maskable: Android memotong ikon menjadi lingkaran/kotak; isi harus di dalam lingkaran aman (diameter 80%).
-  await tulis("icon-maskable-512.png", ikon(512, 300, 0)),
+  await tulis("icon-maskable-512.png", ikon(512, 300, 0).then(pastikanZonaAman)),
   // iPhone membulatkan sudutnya sendiri; latar harus penuh (tanpa transparansi).
   await tulis("apple-touch-icon.png", ikon(180, 140, 0)),
 ];
 
 console.log(
-  `src/Logo.html (ikon ${(ikonHalaman.length / 1024).toFixed(1)} KB, penuh ${(penuhHalaman.length / 1024).toFixed(1)} KB)\n` +
+  `lambang dinaikkan ${(OPTIS * condong * 100).toFixed(1)}% tingginya (pusat massa ${(condong * 100).toFixed(1)}% di bawah tengah)\n` +
+    `src/Logo.html (ikon ${(ikonHalaman.length / 1024).toFixed(1)} KB, penuh ${(penuhHalaman.length / 1024).toFixed(1)} KB)\n` +
     hasil.map((h) => "pages/static/" + h).join("\n"),
 );

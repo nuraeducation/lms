@@ -219,7 +219,7 @@ Tempel ulang `Kode.gs` dan `Index.html`, simpan, lalu **Terapkan → Kelola pene
 2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
 3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
 
-**Versi 1.3.2** memasang logo Nura Education (halaman login, menu samping, ikon tab & ikon aplikasi di HP). Untuk URL Apps Script: tempel ulang `Index.html` & `Kode.gs`, lalu terapkan versi baru. Untuk GitHub Pages: terbit otomatis.
+**Versi 1.3.2–1.3.3** memasang logo Nura Education (halaman login, menu samping, ikon tab & ikon aplikasi di HP) dengan posisi yang seimbang: kepala halaman login rata tengah, lambang diseimbangkan secara optis di petak & ikon. Untuk URL Apps Script: tempel ulang `Index.html` & `Kode.gs`, lalu terapkan versi baru. Untuk GitHub Pages: terbit otomatis.
 
 **Versi 1.3.1** menambah menu **Nura LMS → Atur ulang sandi admin** (cukup tempel ulang `Kode.gs`, simpan, lalu muat ulang Spreadsheet; untuk menu ini tidak perlu menerapkan versi baru).
 
