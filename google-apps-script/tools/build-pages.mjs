@@ -5,6 +5,9 @@
  * Alamat server dibaca dari variabel lingkungan NURA_API_URL. Di GitHub, isi lewat
  * Settings → Secrets and variables → Actions → Variables → NURA_API_URL.
  *
+ * Opsional: NURA_APK_URL — alamat unduhan aplikasi Android (.apk). Alur kerja GitHub mengisinya otomatis dari
+ * rilis terbaru (lihat .github/workflows/android.yml); bila kosong, tombol "Unduh aplikasi Android" tidak tampil.
+ *
  * Jalankan: NURA_API_URL=https://script.google.com/macros/s/…/exec node tools/build-pages.mjs [folder-keluaran]
  */
 import fs from "node:fs";
@@ -28,6 +31,12 @@ if (apiUrl && !POLA_GAS.test(apiUrl) && !lokal) {
   );
 }
 if (!apiUrl) console.warn("⚠️  NURA_API_URL belum diisi: halaman akan menampilkan petunjuk pengaturan alamat server.");
+
+// ------------------------------------------------------------------ Tautan unduh aplikasi Android (opsional)
+const apkUrl = String(process.env.NURA_APK_URL || "").trim();
+if (apkUrl && !/^https:\/\/[A-Za-z0-9.-]+\/[A-Za-z0-9._~%\/-]+\.apk$/.test(apkUrl)) {
+  throw new Error("NURA_APK_URL tidak valid (harus https://… berakhiran .apk): " + apkUrl);
+}
 
 // Apps Script menjawab POST dengan pengalihan ke script.googleusercontent.com; CSP berlaku juga untuk tujuan pengalihan.
 // (Mode uji lokal meniru ini dengan 127.0.0.1 → localhost pada port yang sama.)
@@ -68,7 +77,7 @@ const kepala = [
   '<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">',
   '<link rel="icon" href="icon-192.png" sizes="192x192" type="image/png">',
   '<link rel="apple-touch-icon" href="apple-touch-icon.png">',
-  `<script>window.NURA_CONFIG = ${json({ apiUrl })};</script>`,
+  `<script>window.NURA_CONFIG = ${json({ apiUrl, apkUrl })};</script>`,
 ].join("\n    ");
 const viewport = '<meta name="viewport" content="width=device-width, initial-scale=1">';
 if (!html.includes(viewport)) throw new Error("Penanda viewport tidak ditemukan di dist/Index.html");
@@ -102,4 +111,4 @@ fs.writeFileSync(
   ),
 );
 fs.writeFileSync(path.join(keluaran, ".nojekyll"), "");
-console.log(path.relative(process.cwd(), keluaran) + "/ (server: " + (apiUrl || "belum diatur") + ")");
+console.log(path.relative(process.cwd(), keluaran) + "/ (server: " + (apiUrl || "belum diatur") + (apkUrl ? "; aplikasi Android: " + apkUrl : "") + ")");

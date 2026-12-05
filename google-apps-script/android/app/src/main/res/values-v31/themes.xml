@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Layar pembuka Android 12+: latar putih dengan ikon aplikasi. -->
+    <style name="Tema" parent="Tema.Navigasi">
+        <item name="android:windowSplashScreenBackground">@color/latar</item>
+    </style>
+</resources>

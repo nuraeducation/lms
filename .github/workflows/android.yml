@@ -1,0 +1,104 @@
+# Menyusun aplikasi Android Nura LMS (google-apps-script/android) dan menerbitkannya sebagai GitHub Release:
+# nura-lms.apk (dipasang langsung di HP) dan nura-lms.aab (untuk Google Play bila kelak diperlukan).
+# Setelah rilis, halaman GitHub Pages diterbitkan ulang agar tombol "Unduh aplikasi Android" mengarah ke rilis terbaru.
+#
+# Butuh dua secret (Settings → Secrets and variables → Actions → Secrets):
+#   ANDROID_KEYSTORE_BASE64    isi file kunci tanda tangan (.p12) dalam bentuk base64
+#   ANDROID_KEYSTORE_PASSWORD  kata sandi file kunci tersebut
+# Opsional (Variables): NURA_WEB_URL bila tampilan web tidak di https://<pemilik>.github.io/<repositori>/,
+#   NURA_HOST_TAMBAHAN untuk host lain yang juga dibuka di dalam aplikasi.
+# Panduan lengkap: google-apps-script/README.md → "Aplikasi Android".
+name: Rilis aplikasi Android
+
+on:
+  push:
+    paths:
+      - "google-apps-script/android/**"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write # membuat GitHub Release
+  actions: write # menjalankan ulang alur kerja GitHub Pages
+
+concurrency:
+  group: android-rilis
+  cancel-in-progress: false
+
+jobs:
+  rilis:
+    name: Tes, susun & rilis APK
+    # Hanya cabang utama repositori yang dirilis.
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: google-apps-script/android
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Periksa kunci tanda tangan
+        env:
+          KUNCI: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SANDI: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KUNCI" ] || [ -z "$SANDI" ]; then
+            echo "::error title=Kunci tanda tangan belum diisi::Tambahkan secret ANDROID_KEYSTORE_BASE64 dan ANDROID_KEYSTORE_PASSWORD di Settings → Secrets and variables → Actions → Secrets, lalu jalankan ulang alur kerja ini. Lihat README bagian Aplikasi Android."
+            exit 1
+          fi
+          printf '%s' "$KUNCI" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/nura.p12"
+          if ! keytool -list -keystore "$RUNNER_TEMP/nura.p12" -storetype PKCS12 -storepass:env SANDI > /dev/null 2>&1; then
+            echo "::error title=Kunci tanda tangan tidak dapat dibuka::Isi ANDROID_KEYSTORE_BASE64 atau ANDROID_KEYSTORE_PASSWORD keliru. Salin ulang keduanya persis seperti di file yang diberikan."
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # Termasuk pemeriksaan keaslian gradle-wrapper.jar.
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Tes unit, lint & susun APK/AAB bertanda tangan
+        env:
+          NURA_KEYSTORE: ${{ runner.temp }}/nura.p12
+          NURA_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          NURA_WEB_URL: ${{ vars.NURA_WEB_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
+          NURA_HOST_TAMBAHAN: ${{ vars.NURA_HOST_TAMBAHAN }}
+        run: |
+          # Nomor versi = menit sejak 1 Januari 2026 (UTC): selalu naik, sehingga HP mau memasang pembaruan.
+          export NURA_VERSION_CODE=$(( ($(date -u +%s) - 1767225600) / 60 ))
+          ./gradlew --no-daemon testReleaseUnitTest lintRelease assembleRelease bundleRelease
+          mkdir -p "$RUNNER_TEMP/rilis"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/rilis/nura-lms.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/rilis/nura-lms.aab"
+
+      - name: Periksa tanda tangan APK
+        id: periksa
+        run: |
+          ALAT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$ALAT/apksigner" verify --print-certs "$RUNNER_TEMP/rilis/nura-lms.apk" | grep -E 'DN|SHA-256'
+          PAKET=$("$ALAT/aapt2" dump badging "$RUNNER_TEMP/rilis/nura-lms.apk" | head -1)
+          echo "$PAKET"
+          echo "nama=$(sed -E "s/.*versionName='([^']+)'.*/\1/" <<< "$PAKET")" >> "$GITHUB_OUTPUT"
+          echo "kode=$(sed -E "s/.*versionCode='([0-9]+)'.*/\1/" <<< "$PAKET")" >> "$GITHUB_OUTPUT"
+
+      - name: Terbitkan GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NAMA: ${{ steps.periksa.outputs.nama }}
+          KODE: ${{ steps.periksa.outputs.kode }}
+        run: |
+          gh release create "android-$NAMA-$KODE" "$RUNNER_TEMP/rilis/nura-lms.apk" "$RUNNER_TEMP/rilis/nura-lms.aab" \
+            --target "$GITHUB_SHA" --latest \
+            --title "Nura LMS Android $NAMA (build $KODE)" \
+            --notes "Aplikasi Android Nura LMS. Unduh **nura-lms.apk** di HP Android lalu pasang (izinkan pemasangan dari sumber ini bila diminta). Pembaruan materi, jadwal, dan fitur LMS tampil otomatis tanpa memasang ulang aplikasi. Tautan tetap ke versi terbaru: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/nura-lms.apk"
+
+      - name: Perbarui tautan unduh di GitHub Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run pages.yml --ref "$GITHUB_REF_NAME"

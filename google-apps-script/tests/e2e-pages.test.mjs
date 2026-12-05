@@ -84,11 +84,11 @@ function serverStatis(dir) {
   return dengar(server).then((port) => ({ server, url: `http://127.0.0.1:${port}/` }));
 }
 
-function susunPages(apiUrl, lokal = true) {
+function susunPages(apiUrl, lokal = true, apkUrl = "") {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nura-pages-"));
   execFileSync(process.execPath, ["tools/build-pages.mjs", dir], {
     cwd: ROOT,
-    env: { ...process.env, NURA_API_URL: apiUrl, NURA_IZINKAN_LOKAL: lokal ? "1" : "" },
+    env: { ...process.env, NURA_API_URL: apiUrl, NURA_IZINKAN_LOKAL: lokal ? "1" : "", NURA_APK_URL: apkUrl },
     stdio: "pipe",
   });
   return dir;
@@ -130,7 +130,7 @@ describe("Versi GitHub Pages (E2E lintas origin)", () => {
 
   it("susunan halaman: alamat server, CSP, manifest & ikon; URL yang salah ditolak", () => {
     const html = fs.readFileSync(path.join(dirPages, "index.html"), "utf8");
-    assert.ok(html.includes(`window.NURA_CONFIG = {"apiUrl":"${api.url}"}`));
+    assert.ok(html.includes(`window.NURA_CONFIG = {"apiUrl":"${api.url}","apkUrl":""}`));
     assert.match(html, /Content-Security-Policy" content="[^"]*connect-src http:\/\/127\.0\.0\.1:(\d+) http:\/\/localhost:\1;/);
     assert.ok(!html.includes('<base target="_top">'));
     assert.ok(!html.includes("<?"));
@@ -198,6 +198,40 @@ describe("Versi GitHub Pages (E2E lintas origin)", () => {
     await page.locator("text=Sesi Anda telah berakhir").waitFor();
     assert.deepEqual(page.errors, []);
     await page.close();
+  });
+
+  it("tombol Unduh aplikasi Android: hanya di HP Android, tidak di dalam aplikasi, dan hanya bila alamat APK diatur", async () => {
+    const APK = "https://github.com/contoh/lms/releases/latest/download/nura-lms.apk";
+    const dir = susunPages(api.url, true, APK);
+    assert.ok(fs.readFileSync(path.join(dir, "index.html"), "utf8").includes(`window.NURA_CONFIG = {"apiUrl":"${api.url}","apkUrl":"${APK}"}`));
+    for (const salah of ["http://contoh.com/a.apk", "https://contoh.com/a.exe", "javascript:alert(1)//a.apk", 'https://contoh.com/"><b>.apk', "https://contoh.com/a b.apk"]) {
+      assert.throws(() => susunPages(api.url, true, salah), /NURA_APK_URL tidak valid/, salah);
+    }
+
+    const situs = await serverStatis(dir);
+    const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+    const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+    async function tombol(url, userAgent, foto) {
+      const ctx = await browser.newContext({ userAgent, viewport: { width: 390, height: 844 }, deviceScaleFactor: SHOTS ? 2 : 1 });
+      const page = await ctx.newPage();
+      const galat = [];
+      page.on("pageerror", (e) => galat.push(e.message));
+      page.on("console", (m) => m.type() === "error" && galat.push(m.text()));
+      await page.goto(url);
+      await page.locator("#username").waitFor();
+      const t = page.locator(".unduh-android a");
+      const hasil = { jumlah: await t.count(), href: (await t.count()) ? await t.getAttribute("href") : null, teks: (await t.count()) ? (await t.innerText()).trim() : "", galat };
+      if (foto) await page.screenshot({ path: foto, fullPage: true });
+      await ctx.close();
+      return hasil;
+    }
+    const hp = await tombol(situs.url, ANDROID, SHOTS && path.join(SHOTS, "login-android.png"));
+    assert.deepEqual(hp, { jumlah: 1, href: APK, teks: "Unduh aplikasi Android", galat: [] });
+    assert.equal((await tombol(situs.url, ANDROID + " NuraLMS-Android/1.0.0")).jumlah, 0, "di dalam aplikasi");
+    assert.equal((await tombol(situs.url, IPHONE)).jumlah, 0, "iPhone");
+    assert.equal((await tombol(situs.url, undefined)).jumlah, 0, "komputer");
+    assert.equal((await tombol(web.url, ANDROID)).jumlah, 0, "alamat APK belum diatur");
+    situs.server.close();
   });
 
   it("alamat server belum diatur atau server tidak terjangkau: petunjuk tampil", async () => {

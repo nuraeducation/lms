@@ -3,6 +3,7 @@
  *   src/Logo.html          — LOGO_IKON (lambang tanpa tulisan) & LOGO_PENUH (dengan tulisan) sebagai data URI PNG,
  *                            disematkan di halaman (bekerja di Apps Script maupun GitHub Pages tanpa file terpisah)
  *   pages/static/*.png     — favicon & ikon aplikasi untuk GitHub Pages (Android, iPhone, desktop)
+ *   android/app/src/main/res/{mipmap-*,drawable-nodpi}/*.png — ikon peluncur & logo aplikasi Android
  *
  * Jalankan bila logo berganti: node tools/buat-logo.mjs   (butuh paket "sharp", terpasang bersama Next.js di root: npm install)
  * Hasilnya di-commit, jadi build & CI tidak membutuhkan sharp.
@@ -110,8 +111,58 @@ const hasil = [
   await tulis("apple-touch-icon.png", ikon(180, 140, 0)),
 ];
 
+// ------------------------------------------------------------------ Ikon aplikasi Android
+const resAndroid = path.join(root, "android/app/src/main/res");
+const KEPADATAN = { mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 };
+const hasilAndroid = [];
+const tulisAndroid = async (relatif, buf) => {
+  const f = path.join(resAndroid, relatif);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, await buf);
+  hasilAndroid.push(relatif + " " + (fs.statSync(f).size / 1024).toFixed(1) + " KB");
+};
+
+// Ikon adaptif (Android 8+): lapisan depan 108dp; peluncur memotongnya menjadi lingkaran/kotak/tetesan, dan hanya
+// lingkaran berdiameter 66dp di tengah yang pasti terlihat. Latarnya putih (mipmap-anydpi-v26/ic_launcher.xml).
+const LEBAR_ADAPTIF = 0.47; // lebar lambang terhadap sisi kanvas 108dp (0.48 adalah batas lingkaran aman)
+async function pastikanDalamLingkaran(buf, jariJari) {
+  const { data: d, info: i } = await sharp(buf).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  const c = (i.width - 1) / 2, r = jariJari * i.width;
+  for (let y = 0; y < i.height; y++)
+    for (let x = 0; x < i.width; x++)
+      if (d[(y * i.width + x) * 4 + 3] > 30 && Math.hypot(x - c, y - c) > r) throw new Error(`Ikon adaptif: piksel (${x},${y}) dari ${i.width}px di luar lingkaran aman`);
+  return buf;
+}
+/** Ikon tema (Android 13+): hanya bentuk lambang; warnanya diberikan oleh peluncur sesuai wallpaper. */
+async function satuWarna(buf) {
+  const { data: d, info: i } = await sharp(buf).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+  for (let k = 0; k < d.length; k += 4) d[k] = d[k + 1] = d[k + 2] = 0;
+  return png(sharp(d, { raw: { width: i.width, height: i.height, channels: 4 } }));
+}
+/** Ikon lama (Android 6–7): kotak/lingkaran putih 44dp di kanvas 48dp. */
+async function ikonLama(sisi, bulat) {
+  const tepi = Math.round((2 * sisi) / 48), lebar = sisi - 2 * tepi;
+  const bentuk = bulat
+    ? `<circle cx="${sisi / 2}" cy="${sisi / 2}" r="${lebar / 2}" fill="${PUTIH}"/>`
+    : `<rect x="${tepi}" y="${tepi}" width="${lebar}" height="${lebar}" rx="${Math.round(lebar * 0.2)}" fill="${PUTIH}"/>`;
+  const latar = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${sisi}" height="${sisi}">${bentuk}</svg>`);
+  return png(await tempatkan(sisi, Math.round(lebar * (bulat ? 0.66 : 0.78)), latar));
+}
+for (const [nama, k] of Object.entries(KEPADATAN)) {
+  const sisi = Math.round(108 * k);
+  const depan = await png(await tempatkan(sisi, Math.round(sisi * LEBAR_ADAPTIF)));
+  await pastikanDalamLingkaran(depan, 33 / 108);
+  await tulisAndroid(`mipmap-${nama}/ic_launcher_foreground.png`, depan);
+  await tulisAndroid(`mipmap-${nama}/ic_launcher_monochrome.png`, satuWarna(depan));
+  await tulisAndroid(`mipmap-${nama}/ic_launcher.png`, ikonLama(Math.round(48 * k), false));
+  await tulisAndroid(`mipmap-${nama}/ic_launcher_round.png`, ikonLama(Math.round(48 * k), true));
+}
+// Logo lengkap untuk layar "tidak ada koneksi" (ditampilkan ±150dp).
+await tulisAndroid("drawable-nodpi/logo_penuh.png", png(sharp(penuh).resize({ width: 600 })));
+
 console.log(
   `lambang dinaikkan ${(OPTIS * condong * 100).toFixed(1)}% tingginya (pusat massa ${(condong * 100).toFixed(1)}% di bawah tengah)\n` +
     `src/Logo.html (ikon ${(ikonHalaman.length / 1024).toFixed(1)} KB, penuh ${(penuhHalaman.length / 1024).toFixed(1)} KB)\n` +
-    hasil.map((h) => "pages/static/" + h).join("\n"),
+    hasil.map((h) => "pages/static/" + h).join("\n") + "\n" +
+    hasilAndroid.map((h) => "android/app/src/main/res/" + h).join("\n"),
 );

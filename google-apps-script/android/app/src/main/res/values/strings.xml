@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nura LMS</string>
+    <string name="offline_judul">Tidak dapat terhubung</string>
+    <string name="offline_keterangan">Periksa data seluler atau Wi-Fi, lalu coba lagi.</string>
+    <string name="coba_lagi">Coba lagi</string>
+    <string name="pilih_file">Pilih file</string>
+    <string name="tidak_ada_aplikasi">Tidak ada aplikasi untuk membuka tautan ini.</string>
+</resources>

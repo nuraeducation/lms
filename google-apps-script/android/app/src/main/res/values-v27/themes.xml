@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 8.1+: bilah navigasi putih dengan tombol gelap. -->
+    <style name="Tema.Navigasi" parent="Tema.Dasar">
+        <item name="android:navigationBarColor">@color/latar</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
+    <style name="Tema" parent="Tema.Navigasi" />
+</resources>

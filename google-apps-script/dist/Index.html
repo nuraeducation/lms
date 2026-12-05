@@ -55,6 +55,9 @@
   .login-head p { margin-top: 6px; }
   .login-logo { display: block; width: 150px; height: auto; margin: 0 auto 18px; }
   .login-kaki { text-align: center; margin-top: 18px; }
+  .unduh-android { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); text-align: center; }
+  .unduh-android .btn { width: 100%; height: 42px; }
+  .unduh-android p { margin-top: 8px; }
   .login-form button[type=submit] { width: 100%; height: 42px; }
   .brand-name { font-weight: 700; color: #fff; font-size: 15px; line-height: 1.2; }
   .brand-sub { font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: #7ddcc3; }
@@ -527,6 +530,7 @@ var IKON = {
   alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
   sheet: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>',
+  hp: '<rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 6v8M9 11l3 3 3-3M11 18h2"/>',
 };
 function ikon(nama) {
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (IKON[nama] || '') + '</svg>';
@@ -791,6 +795,18 @@ function kepalaLogin(judul, keterangan) {
   return '<div class="login-head"><img class="login-logo" src="' + LOGO_PENUH + '" alt="Nura Education" width="150" height="155">' +
     '<h1>' + esc(judul) + '</h1><p class="muted">' + esc(keterangan) + '</p></div>';
 }
+/**
+ * Tombol "Unduh aplikasi Android" di halaman masuk: hanya di HP Android, hanya bila alamat APK diatur
+ * (GitHub Pages: diisi otomatis dari rilis terbaru), dan tidak di dalam aplikasi Android itu sendiri.
+ */
+function tombolUnduhAndroid() {
+  var url = window.NURA_CONFIG && window.NURA_CONFIG.apkUrl;
+  var ua = navigator.userAgent || '';
+  if (!url || !/Android/i.test(ua) || /NuraLMS-Android/.test(ua)) return '';
+  return '<div class="unduh-android"><a class="btn out" href="' + esc(url) + '" rel="noopener">' + ikon('hp') + 'Unduh aplikasi Android</a>' +
+    '<p class="muted small">Gratis, ±0,2 MB. Bila diminta, izinkan pemasangan dari sumber ini.</p></div>';
+}
+
 function renderLogin(pesan) {
   document.getElementById('app').innerHTML =
     '<div class="login-wrap"><div class="login-side"><div class="brand" style="padding:0"><div class="brand-logo">' + LOGO + '</div><div><div class="brand-name">' + esc(S.info.nama) + '</div><div class="brand-sub">Learning System</div></div></div>' +
@@ -802,7 +818,7 @@ function renderLogin(pesan) {
     '<label class="field"><span>Username</span><input class="input" name="username" id="username" autocomplete="username" required autocapitalize="none"></label>' +
     '<label class="field"><span>Kata sandi</span><input class="input" type="password" name="sandi" id="sandi" autocomplete="current-password" required></label>' +
     '<button class="btn" type="submit">Masuk</button></form>' +
-    '<p class="muted small login-kaki">Lupa kata sandi? Hubungi admin untuk mengatur ulang.</p></div></div></div>';
+    '<p class="muted small login-kaki">Lupa kata sandi? Hubungi admin untuk mengatur ulang.</p>' + tombolUnduhAndroid() + '</div></div></div>';
   var form = $('#form-login');
   form.onsubmit = function (e) {
     e.preventDefault();

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sama dengan warna tampilan web (src/Styles.html). -->
+    <color name="merek">#146D5E</color>
+    <color name="teks">#1E293B</color>
+    <color name="teks_redup">#64748B</color>
+    <color name="latar">#FFFFFF</color>
+    <color name="ikon_latar">#FFFFFF</color>
+</resources>

@@ -10,6 +10,8 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
 
 > **Ingin alamat di GitHub?** Tampilan yang sama dapat diterbitkan di GitHub Pages (mis. `https://nuraeducation.github.io/lms/`), sementara server & database tetap di Google. Lihat [Menjalankan tampilan dari GitHub Pages](#menjalankan-tampilan-dari-github-pages-opsional).
 
+> **Aplikasi Android.** Aplikasi **Nura LMS** (±0,2 MB, Android 6 ke atas) membuka tampilan GitHub Pages di dalam aplikasi sendiri dan diterbitkan otomatis di GitHub Releases. Lihat [Aplikasi Android](#aplikasi-android).
+
 ## Fitur per peran
 
 **Siswa**
@@ -219,6 +221,8 @@ Tempel ulang `Kode.gs` dan `Index.html`, simpan, lalu **Terapkan → Kelola pene
 2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
 3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
 
+**Versi 1.4** menambah [aplikasi Android](#aplikasi-android) dan tombol **Unduh aplikasi Android** di halaman masuk GitHub Pages (hanya tampil di HP Android). Server tidak berubah, jadi menempel ulang kode Apps Script tidak wajib. GitHub Pages terbit otomatis.
+
 **Versi 1.3.2–1.3.3** memasang logo Nura Education (halaman login, menu samping, ikon tab & ikon aplikasi di HP) dengan posisi yang seimbang: kepala halaman login rata tengah, lambang diseimbangkan secara optis di petak & ikon. Untuk URL Apps Script: tempel ulang `Index.html` & `Kode.gs`, lalu terapkan versi baru. Untuk GitHub Pages: terbit otomatis.
 
 **Versi 1.3.1** menambah menu **Nura LMS → Atur ulang sandi admin** (cukup tempel ulang `Kode.gs`, simpan, lalu muat ulang Spreadsheet; untuk menu ini tidak perlu menerapkan versi baru).
@@ -279,6 +283,59 @@ NURA_API_URL=https://script.google.com/macros/s/AKfy…/exec npm run build:pages
 
 ---
 
+## Aplikasi Android
+
+Aplikasi **Nura LMS** untuk HP Android (6.0 ke atas, ±0,2 MB) membuka tampilan GitHub Pages (`https://nuraeducation.github.io/lms/`) di dalam aplikasi sendiri dengan ikon Nura di layar utama. Server dan data tetap di Apps Script & Google Sheets, jadi aplikasi selalu menampilkan data yang sama dengan versi web.
+
+- **Pembaruan LMS tampil otomatis.** Fitur baru, materi, jadwal, dan nilai langsung terlihat tanpa memasang ulang aplikasi. APK baru hanya dibuat bila folder `android/` berubah.
+- **Tetap masuk.** Sesi login tersimpan di aplikasi, terpisah dari browser, jadi pengguna cukup login sekali di aplikasi.
+- **Unggah file & foto.** Tombol pilih file membuka penyimpanan HP. Di Android 10 ke atas tersedia juga pilihan **Kamera**, dan fotonya disimpan di *Galeri › Pictures › Nura LMS*.
+- **Tautan luar.** Google Drive, YouTube, WhatsApp, telepon, dan situs lain dibuka di aplikasinya masing-masing. Hanya halaman LMS yang dibuka di dalam aplikasi.
+- **Tombol kembali** kembali ke halaman sebelumnya dan keluar dari video layar penuh. Bila koneksi terputus, tampil layar **Tidak dapat terhubung** dengan tombol **Coba lagi**.
+
+### Memasang di HP
+
+1. Di HP Android, buka `https://nuraeducation.github.io/lms/` di Chrome, lalu ketuk **Unduh aplikasi Android** di halaman masuk. Tautan langsung yang selalu mengarah ke versi terbaru: `https://github.com/nuraeducation/lms/releases/latest/download/nura-lms.apk`.
+2. Buka file `nura-lms.apk` yang terunduh. Bila muncul *"HP Anda tidak diizinkan memasang aplikasi tak dikenal dari sumber ini"*, ketuk **Setelan → Izinkan dari sumber ini**, kembali, lalu ketuk **Instal**.
+3. Bila **Google Play Protect** memperingatkan bahwa aplikasi tidak dikenal, ketuk **Detail selengkapnya → Tetap instal**. Peringatan ini wajar untuk aplikasi yang dipasang di luar Play Store.
+4. Buka **Nura LMS** dari layar utama dan login dengan akun yang sama seperti di web.
+
+Versi baru dipasang dengan cara yang sama, menimpa versi lama. Data login tetap tersimpan.
+
+### Menyiapkan rilis otomatis (sekali saja)
+
+APK harus ditandatangani dengan **kunci tanda tangan** yang sama setiap rilis. Bila kuncinya berbeda, HP menolak memasang pembaruan dan pengguna harus menghapus aplikasi lalu memasangnya ulang.
+
+1. **Siapkan kunci.** Kunci terdiri dari file `nura-lms-release.p12` dan kata sandinya. **Simpan cadangannya** di tempat aman, mis. Google Drive pribadi admin atau pengelola sandi. **Jangan pernah** meng-commit file ini ke repositori, karena repositori publik. Untuk membuat kunci baru (butuh Java/`keytool`):
+
+   ```bash
+   keytool -genkeypair -keystore nura-lms-release.p12 -storetype PKCS12 -alias nura -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Nura Education, O=Nura Education, C=ID"
+   ```
+
+   ```bash
+   base64 -w0 nura-lms-release.p12 > ANDROID_KEYSTORE_BASE64.txt
+   ```
+2. **Isi secret.** **Settings → Secrets and variables → Actions → tab Secrets → New repository secret**, dua kali:
+   - *Name* `ANDROID_KEYSTORE_BASE64`, *Secret*: seluruh isi `ANDROID_KEYSTORE_BASE64.txt` (satu baris panjang).
+   - *Name* `ANDROID_KEYSTORE_PASSWORD`, *Secret*: kata sandi kunci.
+
+   Gunakan *Secret*, bukan *Variable*. Secret tidak dapat dilihat siapa pun setelah disimpan, termasuk di log alur kerja.
+3. **Rilis.** **Actions → Rilis aplikasi Android → Run workflow** pada cabang utama. Dalam ±5 menit, halaman **Releases** berisi `nura-lms.apk` (untuk dipasang di HP) dan `nura-lms.aab` (untuk Google Play bila kelak diperlukan). Alur kerja lalu menerbitkan ulang GitHub Pages agar tombol **Unduh aplikasi Android** muncul di halaman masuk.
+4. Berikutnya, setiap perubahan di folder `google-apps-script/android/` pada cabang utama dirilis otomatis. Alur kerja menjalankan tes unit dan *lint* lebih dulu; bila gagal, rilis lama tetap berlaku.
+
+### Hal yang perlu diperhatikan
+
+- **Domain sendiri.** Aplikasi membuka alamat GitHub Pages bawaan repositori. Bila Pages dipindah ke domain sendiri (mis. `lms.nuraeducation.id`), isi variabel repositori `NURA_WEB_URL` = `https://lms.nuraeducation.id/` di **Settings → Secrets and variables → Actions → Variables**, lalu jalankan ulang **Rilis aplikasi Android**. Pengguna perlu memasang versi baru. Sebelum diperbarui, aplikasi lama akan membuka LMS di browser karena alamatnya berpindah.
+- **iPhone/iPad** tidak memakai APK. Buka LMS di Safari → **Bagikan → Tambahkan ke Layar Utama**; ikon Nura LMS akan muncul seperti aplikasi.
+- **Google Play (opsional).** Siapkan akun Google Play Console (biaya pendaftaran satu kali), unggah `nura-lms.aab`, dan lengkapi halaman toko serta kebijakan privasi. Akun pribadi baru biasanya wajib menjalani uji tertutup lebih dulu. Nama paket `id.nuraeducation.lms` bersifat permanen setelah diterbitkan di Play.
+- **Untuk pengembang.** Proyek berbahasa Java murni tanpa pustaka tambahan, dengan `minSdk` 23 dan `targetSdk` 36. Butuh JDK 17+ dan Android SDK (`ANDROID_HOME`). Ikon dibuat ulang dengan `node tools/buat-logo.mjs`. Tanpa variabel `NURA_KEYSTORE`, hasil build belum ditandatangani:
+
+  ```bash
+  cd android && ./gradlew testReleaseUnitTest lintRelease assembleRelease
+  ```
+
+---
+
 ## Struktur proyek
 
 ```
@@ -300,9 +357,11 @@ tools/build.mjs     menyusun dist/ (versi salin-tempel)
 tools/build-sim.mjs menyusun sim/dist/index.html (simulasi di browser)
 tools/build-pages.mjs menyusun pages/dist/ (tampilan GitHub Pages; alamat server dari NURA_API_URL)
 assets/             logo asli Nura Education (sumber semua turunan logo)
-tools/buat-logo.mjs membuat src/Logo.html & ikon GitHub Pages dari logo asli (jalankan bila logo berganti)
+tools/buat-logo.mjs membuat src/Logo.html, ikon GitHub Pages & ikon aplikasi Android dari logo asli (jalankan bila logo berganti)
 pages/static/       favicon & ikon aplikasi untuk GitHub Pages (hasil tools/buat-logo.mjs)
-../.github/workflows/pages.yml  alur kerja penerbitan GitHub Pages (di root repositori)
+android/            aplikasi Android (Java, WebView) yang membuka tampilan GitHub Pages; tes unit di app/src/test
+../.github/workflows/pages.yml    alur kerja penerbitan GitHub Pages (di root repositori)
+../.github/workflows/android.yml  alur kerja rilis aplikasi Android: APK & AAB di GitHub Releases
 sim/                tiruan Google untuk browser, worker server, data simulasi Nura, panel simulasi
 tests/              harness Google tiruan, tes logika, API, bundel, dan E2E Playwright
 ```

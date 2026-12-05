@@ -2,12 +2,14 @@
 # Server & database tetap di Google (Apps Script + Sheets); halaman ini memanggil URL aplikasi web
 # Apps Script yang diisi di Settings → Secrets and variables → Actions → Variables → NURA_API_URL.
 # Panduan lengkap: google-apps-script/README.md → "Menjalankan tampilan dari GitHub Pages".
+# Bila sudah ada rilis aplikasi Android (alur kerja android.yml), halaman masuk menampilkan tombol "Unduh aplikasi Android".
 name: Terbitkan Nura LMS ke GitHub Pages
 
 on:
   push:
     paths:
       - "google-apps-script/**"
+      - "!google-apps-script/android/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -38,10 +40,22 @@ jobs:
       - name: Peringatan bila alamat server belum diisi
         if: vars.NURA_API_URL == ''
         run: echo "::warning title=NURA_API_URL belum diisi::Halaman tetap terbit, tetapi hanya menampilkan petunjuk. Isi variabel NURA_API_URL (URL aplikasi web Apps Script yang berakhiran /exec) di Settings → Secrets and variables → Actions → Variables, lalu jalankan ulang alur kerja ini."
+      - name: Cari aplikasi Android terbaru
+        id: android
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Rilis terbaru yang memuat nura-lms.apk (dibuat oleh alur kerja android.yml); kosong bila belum ada.
+          if gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.assets[].name' 2>/dev/null | grep -qx 'nura-lms.apk'; then
+            echo "apk=https://github.com/$GITHUB_REPOSITORY/releases/latest/download/nura-lms.apk" >> "$GITHUB_OUTPUT"
+          else
+            echo "Belum ada rilis aplikasi Android; tombol unduh tidak ditampilkan."
+          fi
       - name: Susun halaman GitHub Pages
         working-directory: google-apps-script
         env:
           NURA_API_URL: ${{ vars.NURA_API_URL }}
+          NURA_APK_URL: ${{ steps.android.outputs.apk }}
         run: node tools/build-pages.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

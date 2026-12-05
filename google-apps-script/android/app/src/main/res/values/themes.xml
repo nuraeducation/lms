@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Tema.Dasar" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">@color/merek</item>
+        <item name="android:colorPrimaryDark">@color/latar</item>
+        <item name="android:colorAccent">@color/merek</item>
+        <item name="android:windowBackground">@color/latar</item>
+        <item name="android:statusBarColor">@color/latar</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+
+    <style name="Tema" parent="Tema.Dasar" />
+</resources>

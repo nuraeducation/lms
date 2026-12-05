@@ -1,0 +1,417 @@
+package id.nuraeducation.lms;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.ProgressBar;
+import android.widget.Toast;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
+
+/**
+ * Aplikasi Android Nura LMS: membuka tampilan web Nura LMS (GitHub Pages) di WebView.
+ * Server & data tetap di Google Apps Script; aplikasi tidak menyimpan data sendiri selain sesi login di WebView.
+ */
+public class MainActivity extends Activity {
+
+    private static final int KODE_PILIH_FILE = 7;
+
+    private FrameLayout akar;
+    private WebView web;
+    private View panelOffline;
+    private ProgressBar progres;
+    private Tautan tautan;
+
+    private ValueCallback<Uri[]> pilihFile;
+    private Uri fotoKamera;
+
+    private View layarPenuh;
+    private WebChromeClient.CustomViewCallback tutupLayarPenuh;
+    private boolean gagalMuat;
+    private boolean webMati; // mesin WebView berhenti; objek WebView ini tidak boleh dipakai lagi
+
+    private Object panggilKembali; // OnBackInvokedCallback (Android 13+); bertipe Object agar aman di Android lama
+    private boolean kembaliTerdaftar;
+
+    @Override
+    protected void onCreate(Bundle simpanan) {
+        super.onCreate(simpanan);
+        setContentView(R.layout.activity_main);
+        akar = findViewById(R.id.akar);
+        web = findViewById(R.id.web);
+        panelOffline = findViewById(R.id.offline);
+        progres = findViewById(R.id.progres);
+        tautan = new Tautan(BuildConfig.WEB_URL, BuildConfig.HOST_TAMBAHAN);
+
+        aturTepiLayar();
+        aturWebView();
+        findViewById(R.id.coba_lagi).setOnClickListener(v -> cobaLagi());
+
+        if (simpanan == null || web.restoreState(simpanan) == null) web.loadUrl(BuildConfig.WEB_URL);
+    }
+
+    // ------------------------------------------------------------------ WebView
+
+    @SuppressLint("SetJavaScriptEnabled") // tampilan LMS membutuhkan JavaScript; hanya halaman LMS sendiri yang dimuat
+    private void aturWebView() {
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true); // sesi login disimpan di localStorage
+        s.setAllowFileAccess(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        s.setSupportMultipleWindows(false); // tautan target="_blank" lewat shouldOverrideUrlLoading
+        // Penanda agar halaman web tahu sedang dibuka dari aplikasi (mis. menyembunyikan tombol "Unduh aplikasi").
+        s.setUserAgentString(s.getUserAgentString() + " NuraLMS-Android/" + BuildConfig.VERSION_NAME);
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
+
+        web.setWebViewClient(new Klien());
+        web.setWebChromeClient(new Chrome());
+        web.setDownloadListener((url, agen, disposisi, mime, panjang) -> bukaDiLuar(Uri.parse(url)));
+    }
+
+    private class Klien extends WebViewClient {
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+            if (!r.isForMainFrame()) return false; // iframe (YouTube, pratinjau Drive) tetap di halaman
+            return arahkan(r.getUrl());
+        }
+
+        @SuppressWarnings("deprecation") // Android 6 (API 23) memanggil versi lama ini
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView v, String url) {
+            return arahkan(Uri.parse(url));
+        }
+
+        @Override
+        public void onPageStarted(WebView v, String url, Bitmap ikon) {
+            gagalMuat = false;
+            progres.setVisibility(View.VISIBLE);
+        }
+
+        @Override
+        public void onPageFinished(WebView v, String url) {
+            progres.setVisibility(View.GONE);
+            if (!gagalMuat) panelOffline.setVisibility(View.GONE);
+            perbaruiTombolKembali();
+        }
+
+        @Override
+        public void doUpdateVisitedHistory(WebView v, String url, boolean muatUlang) {
+            perbaruiTombolKembali();
+        }
+
+        @Override
+        public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+            if (r.isForMainFrame()) {
+                gagalMuat = true;
+                panelOffline.setVisibility(View.VISIBLE);
+            }
+        }
+
+        @Override
+        public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+            // Mesin WebView berhenti (mis. memori HP penuh): buat ulang layar alih-alih menutup aplikasi.
+            webMati = true;
+            akar.removeView(web);
+            web.destroy();
+            recreate();
+            return true;
+        }
+    }
+
+    /** @return true bila navigasi ditangani di sini (tidak dimuat di WebView). */
+    private boolean arahkan(Uri uri) {
+        switch (tautan.tentukan(uri.toString())) {
+            case DALAM:
+                return false;
+            case LUAR:
+                bukaDiLuar(uri);
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    private void bukaDiLuar(Uri uri) {
+        if (tautan.tentukan(uri.toString()) == Tautan.Tujuan.ABAIKAN) return;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, R.string.tidak_ada_aplikasi, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void cobaLagi() {
+        panelOffline.setVisibility(View.GONE);
+        String url = web.getUrl();
+        if (url == null || tautan.tentukan(url) != Tautan.Tujuan.DALAM) web.loadUrl(BuildConfig.WEB_URL);
+        else web.reload();
+    }
+
+    // ------------------------------------------------------------------ Unggah file & kamera
+
+    private class Chrome extends WebChromeClient {
+        @Override
+        public void onProgressChanged(WebView v, int persen) {
+            progres.setProgress(persen);
+        }
+
+        @Override
+        public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> callback, FileChooserParams p) {
+            if (pilihFile != null) pilihFile.onReceiveValue(null);
+            pilihFile = callback;
+            hapusFotoKamera();
+
+            String[] jenis = jenisDiterima(p.getAcceptTypes());
+            Intent ambil = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE);
+            if (jenis.length == 1) {
+                ambil.setType(jenis[0]);
+            } else {
+                ambil.setType("*/*");
+                ambil.putExtra(Intent.EXTRA_MIME_TYPES, jenis);
+            }
+            if (p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE) ambil.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+
+            Intent pemilih = Intent.createChooser(ambil, getString(R.string.pilih_file));
+            Intent kamera = intentKamera(jenis);
+            if (kamera != null) pemilih.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[] {kamera});
+            try {
+                startActivityForResult(pemilih, KODE_PILIH_FILE);
+                return true;
+            } catch (ActivityNotFoundException e) {
+                hapusFotoKamera();
+                pilihFile = null;
+                Toast.makeText(MainActivity.this, R.string.tidak_ada_aplikasi, Toast.LENGTH_SHORT).show();
+                return false;
+            }
+        }
+
+        @Override
+        public void onShowCustomView(View tampilan, CustomViewCallback callback) {
+            if (layarPenuh != null) {
+                callback.onCustomViewHidden();
+                return;
+            }
+            layarPenuh = tampilan;
+            tutupLayarPenuh = callback;
+            akar.addView(tampilan, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            web.setVisibility(View.GONE);
+            bilahSistem(false);
+            perbaruiTombolKembali();
+        }
+
+        @Override
+        public void onHideCustomView() {
+            keluarLayarPenuh();
+        }
+    }
+
+    private static String[] jenisDiterima(String[] accept) {
+        java.util.List<String> hasil = new java.util.ArrayList<>();
+        if (accept != null) {
+            for (String a : accept) {
+                if (a == null) continue;
+                for (String bagian : a.split(",")) {
+                    String t = bagian.trim();
+                    if (t.contains("/")) hasil.add(t); // ekstensi seperti ".pdf" diabaikan: semua file boleh dipilih
+                }
+            }
+        }
+        return hasil.isEmpty() ? new String[] {"*/*"} : hasil.toArray(new String[0]);
+    }
+
+    /** Pilihan "Kamera" di pemilih file (Android 10+): foto disimpan di Galeri › Pictures › Nura LMS. */
+    private Intent intentKamera(String[] jenis) {
+        if (Build.VERSION.SDK_INT < 29) return null;
+        boolean gambar = false;
+        for (String j : jenis) if (j.equals("*/*") || j.startsWith("image/")) gambar = true;
+        if (!gambar) return null;
+        Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+        if (i.resolveActivity(getPackageManager()) == null) return null;
+        try {
+            ContentValues cv = new ContentValues();
+            cv.put(MediaStore.Images.Media.DISPLAY_NAME, "nura-" + System.currentTimeMillis() + ".jpg");
+            cv.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+            cv.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Nura LMS");
+            fotoKamera = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+        } catch (RuntimeException e) {
+            fotoKamera = null;
+        }
+        if (fotoKamera == null) return null;
+        i.putExtra(MediaStore.EXTRA_OUTPUT, fotoKamera);
+        i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        return i;
+    }
+
+    private void hapusFotoKamera() {
+        if (fotoKamera == null) return;
+        try {
+            getContentResolver().delete(fotoKamera, null, null);
+        } catch (RuntimeException e) {
+            // abaikan: baris galeri kosong yang tertinggal tidak berbahaya
+        }
+        fotoKamera = null;
+    }
+
+    @SuppressWarnings("deprecation") // Activity framework (tanpa AndroidX)
+    @Override
+    protected void onActivityResult(int kode, int hasil, Intent data) {
+        if (kode != KODE_PILIH_FILE) {
+            super.onActivityResult(kode, hasil, data);
+            return;
+        }
+        Uri[] berkas = null;
+        if (hasil == RESULT_OK) {
+            ClipData klip = data == null ? null : data.getClipData();
+            if (klip != null && klip.getItemCount() > 0) {
+                berkas = new Uri[klip.getItemCount()];
+                for (int i = 0; i < berkas.length; i++) berkas[i] = klip.getItemAt(i).getUri();
+            } else if (data != null && data.getData() != null) {
+                berkas = new Uri[] {data.getData()};
+            } else if (fotoKamera != null) {
+                berkas = new Uri[] {fotoKamera}; // kamera menyimpan langsung ke EXTRA_OUTPUT
+            }
+        }
+        boolean fotoDipakai = false;
+        if (berkas != null && fotoKamera != null) for (Uri u : berkas) if (fotoKamera.equals(u)) fotoDipakai = true;
+        if (fotoDipakai) fotoKamera = null;
+        else hapusFotoKamera();
+
+        if (pilihFile != null) pilihFile.onReceiveValue(berkas);
+        pilihFile = null;
+    }
+
+    // ------------------------------------------------------------------ Video layar penuh
+
+    private void keluarLayarPenuh() {
+        if (layarPenuh == null) return;
+        akar.removeView(layarPenuh);
+        layarPenuh = null;
+        web.setVisibility(View.VISIBLE);
+        bilahSistem(true);
+        if (tutupLayarPenuh != null) tutupLayarPenuh.onCustomViewHidden();
+        tutupLayarPenuh = null;
+        perbaruiTombolKembali();
+    }
+
+    @SuppressWarnings("deprecation")
+    private void bilahSistem(boolean tampil) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                if (tampil) {
+                    c.show(WindowInsets.Type.systemBars());
+                } else {
+                    c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                    c.hide(WindowInsets.Type.systemBars());
+                }
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(tampil ? View.SYSTEM_UI_FLAG_VISIBLE
+                    : View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
+        akar.requestApplyInsets();
+    }
+
+    // ------------------------------------------------------------------ Tepi layar (Android 15+)
+
+    /**
+     * Mulai Android 15 aplikasi digambar sampai ke balik bilah status & navigasi. Beri jarak sebesar bilah sistem
+     * dan keyboard agar isi halaman (termasuk kolom isian saat mengetik) tidak tertutup.
+     */
+    private void aturTepiLayar() {
+        if (Build.VERSION.SDK_INT < 35) return; // versi lebih lama: sistem sudah mengatur jarak (adjustResize)
+        akar.setOnApplyWindowInsetsListener((v, insets) -> {
+            if (layarPenuh != null) {
+                v.setPadding(0, 0, 0, 0);
+            } else {
+                Insets s = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                Insets k = insets.getInsets(WindowInsets.Type.ime());
+                v.setPadding(s.left, s.top, s.right, Math.max(s.bottom, k.bottom));
+            }
+            return WindowInsets.CONSUMED;
+        });
+    }
+
+    // ------------------------------------------------------------------ Tombol kembali
+
+    /**
+     * Android 13+: tombol/gerakan kembali hanya ditangkap selama ada halaman sebelumnya (atau video layar penuh).
+     * Di halaman pertama sistem yang menanganinya, sehingga animasi "kembali ke layar utama" tetap tampil.
+     */
+    private void perbaruiTombolKembali() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        boolean perlu = layarPenuh != null || (!webMati && web.canGoBack());
+        if (perlu == kembaliTerdaftar) return;
+        if (panggilKembali == null) panggilKembali = (OnBackInvokedCallback) this::kembali;
+        OnBackInvokedDispatcher d = getOnBackInvokedDispatcher();
+        if (perlu) d.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, (OnBackInvokedCallback) panggilKembali);
+        else d.unregisterOnBackInvokedCallback((OnBackInvokedCallback) panggilKembali);
+        kembaliTerdaftar = perlu;
+    }
+
+    /** Android 6–12. Android 13+ memakai {@link #perbaruiTombolKembali()} (enableOnBackInvokedCallback di manifest). */
+    @SuppressLint("GestureBackNavigation")
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onBackPressed() {
+        kembali();
+    }
+
+    private void kembali() {
+        if (layarPenuh != null) keluarLayarPenuh();
+        else if (!webMati && web.canGoBack()) web.goBack();
+        else moveTaskToBack(true); // seperti perilaku bawaan Android 12+: aplikasi ke latar belakang, sesi tetap
+    }
+
+    // ------------------------------------------------------------------ Siklus hidup
+
+    @Override
+    protected void onSaveInstanceState(Bundle keluar) {
+        super.onSaveInstanceState(keluar);
+        if (!webMati) web.saveState(keluar);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (!webMati) web.onResume();
+    }
+
+    @Override
+    protected void onPause() {
+        if (!webMati) web.onPause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (pilihFile != null) pilihFile.onReceiveValue(null);
+        pilihFile = null;
+        if (!webMati) web.destroy();
+        super.onDestroy();
+    }
+}

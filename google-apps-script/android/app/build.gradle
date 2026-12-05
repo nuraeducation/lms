@@ -1,0 +1,72 @@
+plugins {
+    id "com.android.application"
+}
+
+// Alamat tampilan web Nura LMS (GitHub Pages) yang dibuka aplikasi.
+// Ubah lewat variabel lingkungan NURA_WEB_URL (di GitHub: variabel repositori NURA_WEB_URL) atau -PnuraWebUrl=…
+def webUrl = (findProperty("nuraWebUrl") ?: System.getenv("NURA_WEB_URL") ?: "https://nuraeducation.github.io/lms/").toString().trim()
+if (!webUrl.endsWith("/")) webUrl += "/"
+if (!(webUrl ==~ /https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/[A-Za-z0-9._~\/-]*)?/)) {
+    throw new GradleException("NURA_WEB_URL tidak valid (harus https://…): " + webUrl)
+}
+// Host lain yang boleh dibuka di dalam aplikasi, dipisah koma (mis. domain sendiri bila GitHub Pages dialihkan ke sana).
+def hostTambahan = (findProperty("nuraHostTambahan") ?: System.getenv("NURA_HOST_TAMBAHAN") ?: "").toString().trim()
+if (!(hostTambahan ==~ /[A-Za-z0-9.,-]*/)) throw new GradleException("NURA_HOST_TAMBAHAN tidak valid: " + hostTambahan)
+
+// Kunci tanda tangan rilis: hanya dari variabel lingkungan (di GitHub: Secrets), tidak pernah disimpan di repositori.
+def berkasKunci = System.getenv("NURA_KEYSTORE")
+def sandiKunci = System.getenv("NURA_KEYSTORE_PASSWORD")
+
+android {
+    namespace "id.nuraeducation.lms"
+    compileSdk 36
+
+    defaultConfig {
+        applicationId "id.nuraeducation.lms"
+        minSdk 23
+        targetSdk 36
+        // Rilis dari GitHub Actions mengisi keduanya (versionCode harus selalu naik agar HP mau memperbarui aplikasi).
+        versionCode Integer.parseInt(System.getenv("NURA_VERSION_CODE") ?: "1")
+        versionName System.getenv("NURA_VERSION_NAME") ?: "1.0.0"
+        buildConfigField "String", "WEB_URL", "\"${webUrl}\""
+        buildConfigField "String", "HOST_TAMBAHAN", "\"${hostTambahan}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        if (berkasKunci) {
+            release {
+                storeFile file(berkasKunci)
+                storePassword sandiKunci
+                keyAlias System.getenv("NURA_KEY_ALIAS") ?: "nura"
+                keyPassword sandiKunci
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt")
+            if (berkasKunci) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError true
+        checkReleaseBuilds true
+    }
+}
+
+dependencies {
+    testImplementation "junit:junit:4.13.2"
+}
