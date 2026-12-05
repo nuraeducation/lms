@@ -4,6 +4,7 @@
  *                            disematkan di halaman (bekerja di Apps Script maupun GitHub Pages tanpa file terpisah)
  *   pages/static/*.png     — favicon & ikon aplikasi untuk GitHub Pages (Android, iPhone, desktop)
  *   android/app/src/main/res/{mipmap-*,drawable-nodpi}/*.png — ikon peluncur & logo aplikasi Android
+ *   ios/NuraLMS/Assets.xcassets/{AppIcon.appiconset,Logo.imageset}/*.png — ikon & logo aplikasi iPhone
  *
  * Jalankan bila logo berganti: node tools/buat-logo.mjs   (butuh paket "sharp", terpasang bersama Next.js di root: npm install)
  * Hasilnya di-commit, jadi build & CI tidak membutuhkan sharp.
@@ -160,9 +161,29 @@ for (const [nama, k] of Object.entries(KEPADATAN)) {
 // Logo lengkap untuk layar "tidak ada koneksi" (ditampilkan ±150dp).
 await tulisAndroid("drawable-nodpi/logo_penuh.png", png(sharp(penuh).resize({ width: 600 })));
 
+// ------------------------------------------------------------------ Ikon aplikasi iPhone
+const asetIos = path.join(root, "ios/NuraLMS/Assets.xcassets");
+const hasilIos = [];
+const tulisIos = async (relatif, buf) => {
+  const f = path.join(asetIos, relatif);
+  fs.writeFileSync(f, await buf);
+  hasilIos.push(relatif + " " + (fs.statSync(f).size / 1024).toFixed(1) + " KB");
+};
+// App Store menolak ikon yang memiliki kanal alfa; iOS sendiri yang membulatkan sudutnya. Lambang ±74% lebar ikon.
+const ikonIos = await (await tempatkan(1024, 760, Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><rect width="1024" height="1024" fill="${PUTIH}"/></svg>`)))
+  .png().toBuffer();
+await tulisIos("AppIcon.appiconset/ikon-1024.png", sharp(ikonIos).flatten({ background: PUTIH }).removeAlpha().png({ compressionLevel: 9, palette: true, quality: 95, effort: 10 }).toBuffer());
+// Logo lengkap untuk layar pembuka & layar "tidak dapat terhubung": 150 poin pada layar 1×/2×/3×.
+for (const [akhiran, skala] of [["", 1], ["@2x", 2], ["@3x", 3]]) await tulisIos(`Logo.imageset/logo${akhiran}.png`, png(sharp(penuh).resize({ width: 150 * skala })));
+{
+  const { channels, hasAlpha } = await sharp(path.join(asetIos, "AppIcon.appiconset/ikon-1024.png")).metadata();
+  if (hasAlpha || channels !== 3) throw new Error("Ikon iPhone tidak boleh memiliki kanal alfa");
+}
+
 console.log(
   `lambang dinaikkan ${(OPTIS * condong * 100).toFixed(1)}% tingginya (pusat massa ${(condong * 100).toFixed(1)}% di bawah tengah)\n` +
     `src/Logo.html (ikon ${(ikonHalaman.length / 1024).toFixed(1)} KB, penuh ${(penuhHalaman.length / 1024).toFixed(1)} KB)\n` +
     hasil.map((h) => "pages/static/" + h).join("\n") + "\n" +
-    hasilAndroid.map((h) => "android/app/src/main/res/" + h).join("\n"),
+    hasilAndroid.map((h) => "android/app/src/main/res/" + h).join("\n") + "\n" +
+    hasilIos.map((h) => "ios/NuraLMS/Assets.xcassets/" + h).join("\n"),
 );

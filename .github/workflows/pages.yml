@@ -10,6 +10,7 @@ on:
     paths:
       - "google-apps-script/**"
       - "!google-apps-script/android/**"
+      - "!google-apps-script/ios/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 

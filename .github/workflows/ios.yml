@@ -1,0 +1,161 @@
+# Aplikasi iPhone Nura LMS (google-apps-script/ios) di runner macOS GitHub:
+#   1. Selalu: menyusun proyek Xcode (XcodeGen), menjalankan tes unit & uji tampilan di simulator iPhone.
+#   2. Bila akun Apple Developer sudah dihubungkan (4 secret di bawah): menandatangani dan mengunggah ke
+#      App Store Connect, lalu build muncul di TestFlight dan siap dikirim ke App Store.
+#
+# Secret (Settings → Secrets and variables → Actions → Secrets), dari akun Apple Developer Program:
+#   APPLE_TEAM_ID                 Team ID (10 karakter, developer.apple.com → Account → Membership details)
+#   APP_STORE_CONNECT_KEY_ID      Key ID kunci API App Store Connect (peran Admin)
+#   APP_STORE_CONNECT_ISSUER_ID   Issuer ID kunci API tersebut
+#   APP_STORE_CONNECT_KEY_P8      seluruh isi file AuthKey_XXXXXXXXXX.p8
+# Opsional (Variables): NURA_WEB_URL, NURA_HOST_TAMBAHAN — sama seperti aplikasi Android.
+# Panduan lengkap: google-apps-script/README.md → "Aplikasi iPhone".
+name: Aplikasi iPhone
+
+on:
+  push:
+    paths:
+      - "google-apps-script/ios/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios
+  cancel-in-progress: false
+
+env:
+  NURA_WEB_URL: ${{ vars.NURA_WEB_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
+  NURA_HOST_TAMBAHAN: ${{ vars.NURA_HOST_TAMBAHAN }}
+
+jobs:
+  uji:
+    name: Tes di simulator iPhone
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: macos-26
+    timeout-minutes: 45
+    outputs:
+      akun_apple: ${{ steps.akun.outputs.ada }}
+    defaults:
+      run:
+        working-directory: google-apps-script/ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Periksa alamat LMS
+        run: |
+          if ! [[ "$NURA_WEB_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$ ]]; then
+            echo "::error title=NURA_WEB_URL tidak valid::Harus diawali https:// , mis. https://lms.nuraeducation.id/ (sekarang: $NURA_WEB_URL)"
+            exit 1
+          fi
+          echo "Aplikasi membuka: $NURA_WEB_URL"
+
+      - name: Susun proyek Xcode
+        run: |
+          brew install xcodegen
+          command -v xcbeautify > /dev/null || brew install xcbeautify
+          xcodegen generate
+          xcodebuild -version
+
+      - name: Tes unit & uji tampilan
+        run: |
+          # Simulator iPhone dengan versi iOS terbaru yang terpasang di runner.
+          SIM=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          d = json.load(sys.stdin)["devices"]
+          versi = lambda k: [int(x) for x in re.findall(r"\d+", k.split(".")[-1])]
+          for k in sorted((k for k in d if ".iOS-" in k), key=versi, reverse=True):
+              for x in d[k]:
+                  if x["name"].startswith("iPhone"):
+                      print(x["udid"]); sys.exit()
+          ')
+          echo "Simulator: $SIM"
+          xcodebuild test -project NuraLMS.xcodeproj -scheme NuraLMS -destination "id=$SIM" \
+            -resultBundlePath "$RUNNER_TEMP/hasil-uji.xcresult" CODE_SIGNING_ALLOWED=NO \
+            NURA_WEB_URL="$NURA_WEB_URL" NURA_HOST_TAMBAHAN="$NURA_HOST_TAMBAHAN" \
+            | xcbeautify --renderer github-actions
+
+      - name: Ambil tangkapan layar uji
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/tangkapan"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/hasil-uji.xcresult" --output-path "$RUNNER_TEMP/tangkapan" || true
+          ls -la "$RUNNER_TEMP/tangkapan"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tangkapan-layar-iphone
+          path: ${{ runner.temp }}/tangkapan
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Akun Apple Developer terhubung?
+        id: akun
+        env:
+          TIM: ${{ secrets.APPLE_TEAM_ID }}
+          KUNCI: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+          ID_KUNCI: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          PENERBIT: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          if [ -n "$TIM" ] && [ -n "$KUNCI" ] && [ -n "$ID_KUNCI" ] && [ -n "$PENERBIT" ]; then
+            echo "ada=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ada=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Belum diunggah ke App Store Connect::Aplikasi lulus uji di simulator. Untuk menerbitkannya (TestFlight/App Store), daftarkan Apple Developer Program lalu isi 4 secret Apple. Lihat README bagian Aplikasi iPhone."
+          fi
+
+  rilis:
+    name: Unggah ke App Store Connect (TestFlight)
+    needs: uji
+    if: needs.uji.outputs.akun_apple == 'true'
+    runs-on: macos-26
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: google-apps-script/ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Susun proyek Xcode
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Tandatangani & unggah
+        env:
+          TIM: ${{ secrets.APPLE_TEAM_ID }}
+          KUNCI: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+          ID_KUNCI: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          PENERBIT: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          KUNCI_API="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s\n' "$KUNCI" > "$KUNCI_API"
+          # Nomor build = menit sejak 1 Januari 2026 (UTC): selalu naik, seperti aplikasi Android.
+          BUILD=$(( ($(date -u +%s) - 1767225600) / 60 ))
+          OTENTIKASI=(-allowProvisioningUpdates -authenticationKeyPath "$KUNCI_API" -authenticationKeyID "$ID_KUNCI" -authenticationKeyIssuerID "$PENERBIT")
+
+          xcodebuild archive -project NuraLMS.xcodeproj -scheme NuraLMS -configuration Release \
+            -destination "generic/platform=iOS" -archivePath "$RUNNER_TEMP/NuraLMS.xcarchive" "${OTENTIKASI[@]}" \
+            DEVELOPMENT_TEAM="$TIM" CURRENT_PROJECT_VERSION="$BUILD" \
+            NURA_WEB_URL="$NURA_WEB_URL" NURA_HOST_TAMBAHAN="$NURA_HOST_TAMBAHAN" \
+            | xcbeautify --renderer github-actions
+
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TIM</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/NuraLMS.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/ekspor" "${OTENTIKASI[@]}" \
+            | xcbeautify --renderer github-actions
+          rm -f "$KUNCI_API"
+          echo "::notice title=Terunggah ke App Store Connect::Build $BUILD terunggah. Setelah diproses Apple (±15–30 menit), build muncul di App Store Connect → TestFlight."

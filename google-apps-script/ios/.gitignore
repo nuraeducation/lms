@@ -1,0 +1,12 @@
+# Dibuat oleh XcodeGen / Xcode
+*.xcodeproj/
+*.xcworkspace/
+DerivedData/
+build/
+*.xcresult/
+xcuserdata/
+# Kunci & profil Apple: jangan pernah di-commit (repositori publik)
+*.p8
+*.p12
+*.cer
+*.mobileprovision

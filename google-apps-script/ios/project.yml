@@ -1,0 +1,71 @@
+# Proyek Xcode aplikasi iPhone Nura LMS, dibuat dengan XcodeGen (https://github.com/yonaskolb/XcodeGen):
+#   brew install xcodegen && xcodegen generate      → NuraLMS.xcodeproj (tidak di-commit)
+# Alamat LMS dapat diganti saat build: xcodebuild ... NURA_WEB_URL=https://lms.contoh.id/
+name: NuraLMS
+options:
+  bundleIdPrefix: id.nuraeducation
+  deploymentTarget:
+    iOS: "15.0"
+  developmentLanguage: id
+settings:
+  base:
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "5.0"
+    NURA_WEB_URL: "https://nuraeducation.github.io/lms/"
+    NURA_HOST_TAMBAHAN: ""
+targets:
+  NuraLMS:
+    type: application
+    platform: iOS
+    sources:
+      - path: NuraLMS
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: id.nuraeducation.lms
+        PRODUCT_NAME: NuraLMS
+        INFOPLIST_FILE: NuraLMS/Info.plist
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+        ENABLE_USER_SCRIPT_SANDBOXING: YES
+  NuraLMSTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - NuraLMSTests
+    dependencies:
+      - target: NuraLMS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: id.nuraeducation.lms.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
+  NuraLMSUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - NuraLMSUITests
+    dependencies:
+      - target: NuraLMS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: id.nuraeducation.lms.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
+        TEST_TARGET_NAME: NuraLMS
+schemes:
+  NuraLMS:
+    build:
+      targets:
+        NuraLMS: all
+    test:
+      config: Debug
+      targets:
+        - NuraLMSTests
+        - NuraLMSUITests
+    archive:
+      config: Release
