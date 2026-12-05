@@ -36,7 +36,7 @@ describe("Nura LMS — API server (Apps Script tiruan)", () => {
     const publik = Object.keys(g.ctx)
       .filter((k) => typeof g.ctx[k] === "function" && !k.endsWith("_"))
       .sort();
-    assert.deepEqual(publik, ["api", "doGet", "doPost", "include", "menuBuatJadwal", "menuPemeliharaan", "menuRotasiUlang", "menuTautan", "menuWhatsApp", "onEdit", "onOpen", "otomasiHarian", "otomasiMingguan", "otomasiWhatsApp", "setup"]);
+    assert.deepEqual(publik, ["api", "doGet", "doPost", "include", "menuBuatJadwal", "menuPemeliharaan", "menuRotasiUlang", "menuSandiAdmin", "menuTautan", "menuWhatsApp", "onEdit", "onOpen", "otomasiHarian", "otomasiMingguan", "otomasiWhatsApp", "setup"]);
     // setup & menu ditolak bila dipanggil pengunjung web (tanpa identitas Google pemilik/editor)
     g.users.active = "";
     assert.throws(() => g.ctx.setup(), /pemilik\/editor/);
@@ -428,5 +428,65 @@ describe("Nura LMS — API server (Apps Script tiruan)", () => {
     sh.getRange(2, header.indexOf("nama") + 1).setValue("Ruang A (Lt. 2)");
     g.ctx.onEdit({ range: { getSheet: () => sh } });
     assert.ok(ok(g.call("admin.ruang", s.admin, {})).some((x) => x.nama === "Ruang A (Lt. 2)"));
+  });
+});
+
+describe("Lupa kata sandi admin (menu Nura LMS → Atur ulang sandi admin)", () => {
+  const g = createGas();
+  const logBaru = (fn) => {
+    g.logs.length = 0;
+    fn();
+    return g.logs.join("\n");
+  };
+  const sandiDariLog = (teks) => teks.match(/Kata sandi sementara: (\S+)/)[1];
+  const masuk = (sandi) => g.call("auth.login", null, { username: "admin", sandi });
+  let tokenLama;
+
+  it("setup ulang tidak membuat sandi baru, tetapi menunjuk ke menu atur ulang", () => {
+    const awal = logBaru(() => g.ctx.setup()).match(/kata sandi: (\S+)/)[1];
+    const t = masuk(awal).data.token;
+    assert.equal(g.call("admin.beranda", t, {}).kode, "GANTI_SANDI");
+    const ulang = logBaru(() => g.ctx.setup());
+    assert.doesNotMatch(ulang, /AKUN ADMIN DIBUAT/);
+    assert.match(ulang, /Atur ulang sandi admin/);
+    tokenLama = t;
+  });
+
+  it("hanya pemilik/editor; sandi tidak dikembalikan ke pemanggil; sesi lama berakhir; blokir login dibuka", () => {
+    for (const [akun, pola] of [["", /Hanya dapat dijalankan/], ["orang.lain@contoh.id", /tidak berhak/]]) {
+      g.users.active = akun;
+      try {
+        assert.throws(() => g.ctx.menuSandiAdmin(), pola);
+      } finally {
+        g.users.active = "pemilik@contoh.id";
+      }
+    }
+    for (let i = 0; i < 7; i++) masuk("tebakan-salah");
+    assert.match(masuk("tebakan-salah").error, /Terlalu banyak/);
+
+    let hasil = "belum";
+    const teks = logBaru(() => (hasil = g.ctx.menuSandiAdmin()));
+    assert.equal(hasil, undefined, "kata sandi hanya di dialog/log");
+    const sandi = sandiDariLog(teks);
+    assert.equal(g.call("admin.beranda", tokenLama, {}).kode, "AUTH", "sesi lama diakhiri");
+    const r = masuk(sandi);
+    assert.equal(r.ok, true, r.error);
+    assert.equal(g.call("admin.beranda", r.data.token, {}).kode, "GANTI_SANDI", "wajib ganti sandi");
+  });
+
+  it("admin nonaktif diaktifkan kembali; bila tidak ada admin sama sekali, akun admin dibuat", () => {
+    g.ctx.dbReset_();
+    const id = g.ctx.dbFilter_("Pengguna", (u) => u.username === "admin")[0].id;
+    g.ctx.dbPastikanModeTulis_();
+    g.ctx.dbUbah_("Pengguna", id, { aktif: false });
+    g.ctx.dbReset_();
+    const aktifLagi = masuk(sandiDariLog(logBaru(() => g.ctx.menuSandiAdmin())));
+    assert.equal(aktifLagi.ok, true, aktifLagi.error);
+
+    g.sheet("Pengguna").deleteRow(2);
+    g.ctx.dbReset_();
+    const r = masuk(sandiDariLog(logBaru(() => g.ctx.menuSandiAdmin())));
+    assert.equal(r.ok, true, r.error);
+    assert.equal(r.data.user.peran, "ADMIN");
   });
 });

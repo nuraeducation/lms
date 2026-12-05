@@ -132,10 +132,10 @@ function setup() {
   var pesan = ['Database: ' + ss.getUrl(), 'Folder file: ' + folder.getUrl()];
   var adaAdmin = dbFilter_('Pengguna', function (u) { return u.peran === PERAN.ADMIN; }).length > 0;
   if (!adaAdmin) {
-    var admin = { id: idBaru_('U'), peran: PERAN.ADMIN, nama: 'Administrator', username: 'admin', telepon: '', kelasIds: [], aktif: true, dibuat: sekarangIso_(), loginTerakhir: '' };
-    var sandi = aturSandiPengguna_(admin, '');
-    dbTambah_('Pengguna', admin);
+    var sandi = buatAkunAdmin_();
     pesan.push('AKUN ADMIN DIBUAT → username: admin  |  kata sandi: ' + sandi + '  (wajib diganti saat login pertama)');
+  } else {
+    pesan.push('Akun admin sudah ada. Lupa kata sandinya? Gunakan menu Nura LMS → Atur ulang sandi admin.');
   }
   catatLog_(null, 'SETUP', 'Database disiapkan');
   dbReset_();
@@ -149,12 +149,65 @@ function setup() {
   }
 }
 
+/** Membuat akun admin "admin" dengan kata sandi sementara acak; mengembalikan kata sandi itu. */
+function buatAkunAdmin_() {
+  var admin = { id: idBaru_('U'), peran: PERAN.ADMIN, nama: 'Administrator', username: 'admin', telepon: '', kelasIds: [], aktif: true, dibuat: sekarangIso_(), loginTerakhir: '' };
+  var sandi = aturSandiPengguna_(admin, '');
+  dbTambah_('Pengguna', admin);
+  return sandi;
+}
+
+/**
+ * Lupa kata sandi admin: buat kata sandi sementara baru untuk akun "admin" (atau admin pertama bila tidak ada),
+ * aktifkan kembali akunnya, akhiri sesi lamanya, dan hapus hitungan login gagal. Bila belum ada admin sama sekali,
+ * akun "admin" dibuat. Hanya pemilik/editor Spreadsheet; kata sandi hanya tampil di dialog Sheets / log eksekusi.
+ */
+function menuSandiAdmin() {
+  pastikanPengelola_();
+  dbReset_();
+  var hasil;
+  try {
+    hasil = denganKunci_(function () {
+      dbPastikanModeTulis_();
+      var admin = dbFilter_('Pengguna', function (u) { return u.peran === PERAN.ADMIN; });
+      var u =
+        admin.filter(function (a) { return String(a.username).toLowerCase() === 'admin'; })[0] ||
+        admin.filter(function (a) { return a.aktif; })[0] ||
+        admin[0];
+      var sandi;
+      if (!u) {
+        sandi = buatAkunAdmin_();
+        u = { username: 'admin' };
+      } else {
+        sandi = aturSandiPengguna_(u, '');
+        dbUbah_('Pengguna', u.id, { hashSandi: u.hashSandi, garam: u.garam, wajibGantiSandi: true, aktif: true });
+        authAkhiriSesi_(u.id);
+      }
+      CacheService.getScriptCache().remove('gagal:' + String(u.username).toLowerCase());
+      catatLog_(null, 'RESET_SANDI_ADMIN', u.username);
+      return { username: u.username, sandi: sandi };
+    });
+  } finally {
+    dbReset_();
+  }
+  var teks =
+    'Username: ' + hasil.username + '\nKata sandi sementara: ' + hasil.sandi +
+    '\n\nLogin dengan data ini, lalu Anda akan diminta membuat kata sandi baru. Sesi login lama akun ini telah diakhiri.';
+  console.log('SANDI ADMIN DIATUR ULANG → ' + teks.replace(/\n+/g, '  |  '));
+  try {
+    SpreadsheetApp.getUi().alert('Kata sandi admin diatur ulang', teks, SpreadsheetApp.getUi().ButtonSet.OK);
+  } catch (e) {
+    // dijalankan dari editor — lihat log eksekusi
+  }
+}
+
 /** Menu khusus di Google Spreadsheet untuk penanganan manual. */
 function onOpen() {
   try {
     SpreadsheetApp.getUi()
       .createMenu('Nura LMS')
       .addItem('Siapkan / perbaiki database', 'setup')
+      .addItem('Atur ulang sandi admin', 'menuSandiAdmin')
       .addSeparator()
       .addItem('Buat jadwal pertemuan sekarang', 'menuBuatJadwal')
       .addItem('Rotasi ulang ruang (jadwal mendatang)', 'menuRotasiUlang')

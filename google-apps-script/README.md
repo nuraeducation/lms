@@ -185,6 +185,7 @@ Klik **Simpan 💾**.
 1. Di bilah atas editor, pilih fungsi **`setup`**, lalu klik **▶ Jalankan**.
 2. Berikan izin yang diminta (Spreadsheet, Drive, pemicu, dsb.). Untuk akun baru, klik *Advanced → Go to … (unsafe)*. Ini wajar untuk skrip buatan sendiri.
 3. Buka **Log eksekusi**, lalu catat baris: `AKUN ADMIN DIBUAT → username: admin | kata sandi: ……`
+   Kata sandi ini hanya ditampilkan sekali. Bila terlewat atau lupa, pilih menu **Nura LMS → Atur ulang sandi admin** di Spreadsheet (lihat *Lupa kata sandi* di bawah).
 
 Spreadsheet kini berisi tab: Pengguna, Kelas, Ruang, Pengampu, PolaJadwal, Pertemuan, PTS, Presensi, Materi, Evaluasi, Soal, Jawaban, PesanWA, Sesi, Pengaturan, Log. Folder **Nura LMS - File** (berisi Materi, Tugas Siswa, Lampiran Evaluasi, Jawaban Siswa, Ekspor) juga dibuat di Google Drive.
 
@@ -215,6 +216,8 @@ Tempel ulang `Kode.gs` dan `Index.html`, simpan, lalu **Terapkan → Kelola pene
 1. Klik **Isi data awal Nura**. Bila ruang/trainer Nura sudah dibuat manual, data itu dipakai, tidak digandakan, dan Ruang 2 ditandai cadangan.
 2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
 3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
+
+**Versi 1.3.1** menambah menu **Nura LMS → Atur ulang sandi admin** (cukup tempel ulang `Kode.gs`, simpan, lalu muat ulang Spreadsheet; untuk menu ini tidak perlu menerapkan versi baru).
 
 **Dari versi 1.2 ke 1.3** (tampilan GitHub Pages): cukup tempel ulang & terapkan versi baru. Tidak ada izin baru dan tidak ada perubahan data. Server kini juga melayani halaman GitHub Pages (fungsi `doPost`) dengan pemeriksaan login & peran yang sama. Bila tidak memakai GitHub Pages, tidak ada yang berubah.
 
@@ -321,4 +324,4 @@ Pratinjau lokal menjalankan kode server yang sama di atas tiruan Google Sheets/D
 - **Kuota Google (akun gratis)**: sekitar 30 eksekusi bersamaan per pemilik skrip, waktu pemicu total ±90 menit/hari (pemicu WhatsApp 10 menit memakai sebagian kecil kuota ini), dan ±20.000 panggilan layanan eksternal per hari. Cocok untuk lembaga hingga ratusan siswa. Bila pada jam sibuk muncul pesan "Server sedang sibuk", minta pengguna mencoba lagi beberapa detik kemudian. Untuk ribuan pengguna aktif bersamaan, gunakan versi Next.js di root repositori.
 - **Akun Google Workspace for Education** kadang membatasi opsi "Anyone" menjadi "Siapa saja di domain". Hubungi admin Workspace bila siswa tidak bisa membuka tautan.
 - **Tampilan GitHub Pages**: token sesi disimpan di browser (bukan cookie) dan dikirim di badan permintaan, sehingga situs lain tidak dapat menumpang sesi pengguna. Halaman memakai *Content Security Policy* yang hanya mengizinkan koneksi ke `script.google.com` dan `script.googleusercontent.com`.
-- **Lupa kata sandi**: admin mengatur ulang dari menu Pengguna (aplikasi tidak mengirim email).
+- **Lupa kata sandi**: admin mengatur ulang sandi trainer/siswa dari menu Pengguna (aplikasi tidak mengirim email). Bila **admin** sendiri lupa sandinya, buka Spreadsheet database dengan akun Google pemilik/editor, lalu pilih menu **Nura LMS → Atur ulang sandi admin**. Kata sandi sementara baru tampil di kotak dialog (wajib diganti saat login), sesi lama akun itu diakhiri, dan blokir percobaan login dibuka. Menu **Siapkan / perbaiki database** tidak mengubah sandi admin yang sudah ada.
