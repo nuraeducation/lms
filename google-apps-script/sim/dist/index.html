@@ -353,7 +353,7 @@ var SIM = (function () {
 
 ;
 /**
- * Nura LMS v1.4.0 — Google Apps Script
+ * Nura LMS v1.5.0 — Google Apps Script
  * File gabungan dari src/*.js (dibuat oleh tools/build.mjs). Jangan diedit langsung;
  * ubah file di src/ lalu jalankan ulang build.
  */
@@ -366,7 +366,7 @@ var SIM = (function () {
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.4.0',
+  VERSI: '1.5.0',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
@@ -5878,9 +5878,11 @@ self.onmessage = function (e) {
   .login-head p { margin-top: 6px; }
   .login-logo { display: block; width: 150px; height: auto; margin: 0 auto 18px; }
   .login-kaki { text-align: center; margin-top: 18px; }
-  .unduh-android { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); text-align: center; }
-  .unduh-android .btn { width: 100%; height: 42px; }
-  .unduh-android p { margin-top: 8px; }
+  .unduh-aplikasi { margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--line); text-align: center; }
+  .unduh-aplikasi .btn { width: 100%; height: 42px; }
+  .unduh-aplikasi p { margin-top: 8px; }
+  .langkah-pasang { margin: 0 0 14px; padding-left: 22px; display: grid; gap: 12px; line-height: 1.55; }
+  .ikon-sebaris svg { width: 18px; height: 18px; vertical-align: -3px; color: #2563eb; }
   .login-form button[type=submit] { width: 100%; height: 42px; }
   .brand-name { font-weight: 700; color: #fff; font-size: 15px; line-height: 1.2; }
   .brand-sub { font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: #7ddcc3; }
@@ -6354,6 +6356,7 @@ var IKON = {
   refresh: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
   sheet: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>',
   hp: '<rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 6v8M9 11l3 3 3-3M11 18h2"/>',
+  bagikan: '<path d="M12 15V3M8 7l4-4 4 4"/><path d="M8 11H6a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-2"/>',
 };
 function ikon(nama) {
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (IKON[nama] || '') + '</svg>';
@@ -6619,15 +6622,50 @@ function kepalaLogin(judul, keterangan) {
     '<h1>' + esc(judul) + '</h1><p class="muted">' + esc(keterangan) + '</p></div>';
 }
 /**
- * Tombol "Unduh aplikasi Android" di halaman masuk: hanya di HP Android, hanya bila alamat APK diatur
- * (GitHub Pages: diisi otomatis dari rilis terbaru), dan tidak di dalam aplikasi Android itu sendiri.
+ * Tombol aplikasi di halaman masuk (hanya versi GitHub Pages, tidak di dalam aplikasi itu sendiri):
+ * - HP Android: "Unduh aplikasi Android" bila alamat APK diatur (diisi otomatis dari rilis terbaru).
+ * - iPhone/iPad: "Unduh aplikasi iPhone" bila alamat App Store/TestFlight diatur; bila belum, "Pasang di iPhone"
+ *   dengan panduan "Tambahkan ke Layar Utama" (gratis, tanpa App Store).
  */
-function tombolUnduhAndroid() {
-  var url = window.NURA_CONFIG && window.NURA_CONFIG.apkUrl;
+function perangkat() {
   var ua = navigator.userAgent || '';
-  if (!url || !/Android/i.test(ua) || /NuraLMS-Android/.test(ua)) return '';
-  return '<div class="unduh-android"><a class="btn out" href="' + esc(url) + '" rel="noopener">' + ikon('hp') + 'Unduh aplikasi Android</a>' +
-    '<p class="muted small">Gratis, ±0,2 MB. Bila diminta, izinkan pemasangan dari sumber ini.</p></div>';
+  var ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1); // iPadOS menyamar sebagai Mac
+  var layarPenuh = navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  return {
+    android: /Android/i.test(ua) && !/NuraLMS-Android/.test(ua),
+    ios: ios && !/NuraLMS-iOS/.test(ua) && !layarPenuh,
+  };
+}
+function tombolAplikasi() {
+  var cfg = window.NURA_CONFIG || {};
+  var p = perangkat();
+  if (MODE_GAS) return '';
+  if (p.android && cfg.apkUrl) {
+    return '<div class="unduh-aplikasi"><a class="btn out" href="' + esc(cfg.apkUrl) + '" rel="noopener">' + ikon('hp') + 'Unduh aplikasi Android</a>' +
+      '<p class="muted small">Gratis, ±0,2 MB. Bila diminta, izinkan pemasangan dari sumber ini.</p></div>';
+  }
+  if (p.ios && cfg.iosUrl) {
+    return '<div class="unduh-aplikasi"><a class="btn out" href="' + esc(cfg.iosUrl) + '" rel="noopener">' + ikon('hp') + 'Unduh aplikasi iPhone</a>' +
+      '<p class="muted small">Gratis dari ' + (/testflight\.apple\.com/.test(cfg.iosUrl) ? 'TestFlight' : 'App Store') + '.</p></div>';
+  }
+  if (p.ios) {
+    return '<div class="unduh-aplikasi"><button type="button" class="btn out" id="pasang-iphone">' + ikon('hp') + 'Pasang di iPhone</button>' +
+      '<p class="muted small">Gratis, tanpa App Store: tambahkan Nura LMS ke layar utama.</p></div>';
+  }
+  return '';
+}
+function panduanPasangIphone() {
+  var langkah = [
+    'Ketuk tombol <b>Bagikan</b> <span class="ikon-sebaris">' + ikon('bagikan') + '</span> di Safari. Di iOS 26, ketuk <b>•••</b> lebih dulu, lalu <b>Bagikan</b>.',
+    'Gulir ke bawah, lalu pilih <b>Tambahkan ke Layar Utama</b>. Bila ada pilihan <b>Buka sebagai Apl Web</b>, biarkan aktif.',
+    'Ketuk <b>Tambah</b>. Ikon <b>Nura LMS</b> muncul di layar utama. Selanjutnya buka LMS dari ikon itu: tampil layar penuh seperti aplikasi.',
+  ];
+  modal({
+    judul: 'Pasang Nura LMS di iPhone',
+    isi: '<ol class="langkah-pasang">' + langkah.map(function (l) { return '<li>' + l + '</li>'; }).join('') + '</ol>' +
+      '<p class="muted small">Login cukup sekali di ikon tersebut. Di Chrome iPhone, tombol Bagikan ada di bilah alamat.</p>',
+    tombol: [{ teks: 'Mengerti' }],
+  });
 }
 
 function renderLogin(pesan) {
@@ -6641,7 +6679,8 @@ function renderLogin(pesan) {
     '<label class="field"><span>Username</span><input class="input" name="username" id="username" autocomplete="username" required autocapitalize="none"></label>' +
     '<label class="field"><span>Kata sandi</span><input class="input" type="password" name="sandi" id="sandi" autocomplete="current-password" required></label>' +
     '<button class="btn" type="submit">Masuk</button></form>' +
-    '<p class="muted small login-kaki">Lupa kata sandi? Hubungi admin untuk mengatur ulang.</p>' + tombolUnduhAndroid() + '</div></div></div>';
+    '<p class="muted small login-kaki">Lupa kata sandi? Hubungi admin untuk mengatur ulang.</p>' + tombolAplikasi() + '</div></div></div>';
+  if ($('#pasang-iphone')) $('#pasang-iphone').onclick = panduanPasangIphone;
   var form = $('#form-login');
   form.onsubmit = function (e) {
     e.preventDefault();
@@ -6728,8 +6767,11 @@ function mulaiAplikasi() {
         renderView();
       }).catch(function (e) { if (e.kode !== 'AUTH') renderLogin(e.message); });
     }).catch(function (e) {
-      document.getElementById('app').innerHTML = '<div class="content">' + alertHtml('Aplikasi belum siap: ' + esc(e.message) + '. ' +
-        (MODE_GAS ? 'Pastikan admin telah menjalankan fungsi <b>setup</b>.' : 'Pastikan admin telah menjalankan fungsi <b>setup</b> dan mengatur alamat server (lihat README bagian GitHub Pages). <button class="btn sm out" id="coba-lagi">Coba lagi</button>'), 'err') + '</div>';
+      var putus = !MODE_GAS && navigator.onLine === false; // HP tidak tersambung internet (mis. dibuka dari layar utama)
+      document.getElementById('app').innerHTML = '<div class="content">' + (putus
+        ? alertHtml('<b>Tidak ada koneksi internet.</b> Periksa data seluler atau Wi-Fi, lalu coba lagi. <button class="btn sm out" id="coba-lagi">Coba lagi</button>', 'warn')
+        : alertHtml('Aplikasi belum siap: ' + esc(e.message) + '. ' +
+          (MODE_GAS ? 'Pastikan admin telah menjalankan fungsi <b>setup</b>.' : 'Pastikan admin telah menjalankan fungsi <b>setup</b> dan mengatur alamat server (lihat README bagian GitHub Pages). <button class="btn sm out" id="coba-lagi">Coba lagi</button>'), 'err')) + '</div>';
       if ($('#coba-lagi')) $('#coba-lagi').onclick = function () { location.reload(); };
     });
   };

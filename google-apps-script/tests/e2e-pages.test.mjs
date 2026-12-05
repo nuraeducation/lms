@@ -70,7 +70,7 @@ function serverApi(g) {
 
 /** Server berkas statis, seperti GitHub Pages. */
 function serverStatis(dir) {
-  const jenis = { ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
+  const jenis = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
   const server = http.createServer((req, res) => {
     const nama = decodeURIComponent(new URL(req.url, "http://x").pathname).replace(/^\/+/, "") || "index.html";
     const file = path.join(dir, nama);
@@ -84,11 +84,11 @@ function serverStatis(dir) {
   return dengar(server).then((port) => ({ server, url: `http://127.0.0.1:${port}/` }));
 }
 
-function susunPages(apiUrl, lokal = true, apkUrl = "") {
+function susunPages(apiUrl, lokal = true, tambahan = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nura-pages-"));
   execFileSync(process.execPath, ["tools/build-pages.mjs", dir], {
     cwd: ROOT,
-    env: { ...process.env, NURA_API_URL: apiUrl, NURA_IZINKAN_LOKAL: lokal ? "1" : "", NURA_APK_URL: apkUrl },
+    env: { ...process.env, NURA_API_URL: apiUrl, NURA_IZINKAN_LOKAL: lokal ? "1" : "", NURA_APK_URL: "", NURA_IOS_URL: "", ...tambahan },
     stdio: "pipe",
   });
   return dir;
@@ -130,11 +130,14 @@ describe("Versi GitHub Pages (E2E lintas origin)", () => {
 
   it("susunan halaman: alamat server, CSP, manifest & ikon; URL yang salah ditolak", () => {
     const html = fs.readFileSync(path.join(dirPages, "index.html"), "utf8");
-    assert.ok(html.includes(`window.NURA_CONFIG = {"apiUrl":"${api.url}","apkUrl":""}`));
+    assert.ok(html.includes(`window.NURA_CONFIG = {"apiUrl":"${api.url}","apkUrl":"","iosUrl":""}`));
+    assert.match(html, /worker-src 'self'/);
+    assert.ok(html.includes('<meta name="apple-mobile-web-app-capable" content="yes">'));
+    assert.ok(html.includes('navigator.serviceWorker.register("sw.js")'));
     assert.match(html, /Content-Security-Policy" content="[^"]*connect-src http:\/\/127\.0\.0\.1:(\d+) http:\/\/localhost:\1;/);
     assert.ok(!html.includes('<base target="_top">'));
     assert.ok(!html.includes("<?"));
-    for (const f of ["manifest.webmanifest", "favicon-32.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"]) assert.ok(fs.existsSync(path.join(dirPages, f)), f);
+    for (const f of ["manifest.webmanifest", "sw.js", "favicon-32.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"]) assert.ok(fs.existsSync(path.join(dirPages, f)), f);
     assert.equal(JSON.parse(fs.readFileSync(path.join(dirPages, "manifest.webmanifest"), "utf8")).short_name, "Nura LMS");
 
     const prod = susunPages("https://script.google.com/macros/s/AKfycbx_contohIDpenerapan1234567890/exec", false);
@@ -202,10 +205,10 @@ describe("Versi GitHub Pages (E2E lintas origin)", () => {
 
   it("tombol Unduh aplikasi Android: hanya di HP Android, tidak di dalam aplikasi, dan hanya bila alamat APK diatur", async () => {
     const APK = "https://github.com/contoh/lms/releases/latest/download/nura-lms.apk";
-    const dir = susunPages(api.url, true, APK);
-    assert.ok(fs.readFileSync(path.join(dir, "index.html"), "utf8").includes(`window.NURA_CONFIG = {"apiUrl":"${api.url}","apkUrl":"${APK}"}`));
+    const dir = susunPages(api.url, true, { NURA_APK_URL: APK });
+    assert.ok(fs.readFileSync(path.join(dir, "index.html"), "utf8").includes(`window.NURA_CONFIG = {"apiUrl":"${api.url}","apkUrl":"${APK}","iosUrl":""}`));
     for (const salah of ["http://contoh.com/a.apk", "https://contoh.com/a.exe", "javascript:alert(1)//a.apk", 'https://contoh.com/"><b>.apk', "https://contoh.com/a b.apk"]) {
-      assert.throws(() => susunPages(api.url, true, salah), /NURA_APK_URL tidak valid/, salah);
+      assert.throws(() => susunPages(api.url, true, { NURA_APK_URL: salah }), /NURA_APK_URL tidak valid/, salah);
     }
 
     const situs = await serverStatis(dir);
@@ -219,7 +222,7 @@ describe("Versi GitHub Pages (E2E lintas origin)", () => {
       page.on("console", (m) => m.type() === "error" && galat.push(m.text()));
       await page.goto(url);
       await page.locator("#username").waitFor();
-      const t = page.locator(".unduh-android a");
+      const t = page.locator(".unduh-aplikasi a");
       const hasil = { jumlah: await t.count(), href: (await t.count()) ? await t.getAttribute("href") : null, teks: (await t.count()) ? (await t.innerText()).trim() : "", galat };
       if (foto) await page.screenshot({ path: foto, fullPage: true });
       await ctx.close();
@@ -232,6 +235,85 @@ describe("Versi GitHub Pages (E2E lintas origin)", () => {
     assert.equal((await tombol(situs.url, undefined)).jumlah, 0, "komputer");
     assert.equal((await tombol(web.url, ANDROID)).jumlah, 0, "alamat APK belum diatur");
     situs.server.close();
+  });
+
+  it("iPhone: tombol Pasang di iPhone (panduan layar utama) atau tautan App Store; tidak di dalam aplikasi", async () => {
+    const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1";
+    const IPAD = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15";
+    const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+    const buka = async (url, userAgent, sentuh = 0) => {
+      const ctx = await browser.newContext({ userAgent, viewport: { width: 390, height: 844 }, deviceScaleFactor: SHOTS ? 2 : 1 });
+      // iPad asli melaporkan 5 titik sentuh (emulasi sentuh Playwright hanya 1).
+      if (sentuh) await ctx.addInitScript((n) => Object.defineProperty(Navigator.prototype, "maxTouchPoints", { get: () => n }), sentuh);
+      const page = await ctx.newPage();
+      page.galat = [];
+      page.on("pageerror", (e) => page.galat.push(e.message));
+      page.on("console", (m) => m.type() === "error" && page.galat.push(m.text()));
+      await page.goto(url);
+      await page.locator("#username").waitFor();
+      return { ctx, page };
+    };
+
+    // Belum ada aplikasi di App Store: panduan "Tambahkan ke Layar Utama".
+    const { ctx, page } = await buka(web.url, IPHONE);
+    assert.equal(await page.locator(".unduh-aplikasi a").count(), 0);
+    await page.click("#pasang-iphone");
+    const dialog = page.locator(".modal", { hasText: "Pasang Nura LMS di iPhone" });
+    await dialog.locator("text=Tambahkan ke Layar Utama").waitFor();
+    assert.equal(await dialog.locator("ol li").count(), 3);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "pasang-iphone.png") });
+    await dialog.locator("button", { hasText: "Mengerti" }).click();
+    assert.equal(await page.locator(".modal").count(), 0);
+    assert.deepEqual(page.galat, []);
+    await ctx.close();
+
+    const jumlah = async (url, ua, sentuh) => {
+      const b = await buka(url, ua, sentuh);
+      const n = await b.page.locator(".unduh-aplikasi").count();
+      await b.ctx.close();
+      return n;
+    };
+    assert.equal(await jumlah(web.url, IPAD, 5), 1, "iPad (menyamar sebagai Mac)");
+    assert.equal(await jumlah(web.url, IPAD), 0, "Mac sungguhan (tanpa layar sentuh)");
+    assert.equal(await jumlah(web.url, IPHONE + " NuraLMS-iOS/1.0.0"), 0, "di dalam aplikasi iPhone");
+    assert.equal(await jumlah(web.url, ANDROID), 0, "Android tanpa alamat APK");
+    assert.equal(await jumlah(web.url, undefined), 0, "komputer");
+
+    // Sudah ada di App Store: tautan langsung, tanpa panduan.
+    const APP_STORE = "https://apps.apple.com/id/app/nura-lms/id1234567890";
+    const situs = await serverStatis(susunPages(api.url, true, { NURA_IOS_URL: APP_STORE }));
+    const b = await buka(situs.url, IPHONE);
+    assert.equal(await b.page.locator(".unduh-aplikasi a").getAttribute("href"), APP_STORE);
+    assert.equal((await b.page.locator(".unduh-aplikasi a").innerText()).trim(), "Unduh aplikasi iPhone");
+    assert.equal(await b.page.locator("#pasang-iphone").count(), 0);
+    await b.ctx.close();
+    situs.server.close();
+    for (const salah of ["https://contoh.com/app", "http://apps.apple.com/app/id1", "https://apps.apple.com.contoh.com/x", 'https://apps.apple.com/"><b>']) {
+      assert.throws(() => susunPages(api.url, true, { NURA_IOS_URL: salah }), /NURA_IOS_URL tidak valid/, salah);
+    }
+  });
+
+  it("tanpa koneksi, ikon di layar utama tetap terbuka (service worker) dan menawarkan coba lagi", async () => {
+    const ctx = await browser.newContext();
+    const page = await ctx.newPage();
+    await page.goto(web.url);
+    await page.locator("#username").waitFor();
+    const siap = await page.evaluate(() => Promise.race([navigator.serviceWorker.ready.then(() => true), new Promise((ok) => setTimeout(() => ok(false), 10000))]));
+    assert.ok(siap, "service worker tidak aktif");
+    await page.reload(); // kini halaman dikendalikan service worker
+    await page.locator("#username").waitFor();
+    assert.ok(await page.evaluate(() => !!navigator.serviceWorker.controller));
+
+    await ctx.setOffline(true);
+    await page.reload();
+    await page.locator(".alert.warn", { hasText: "Tidak ada koneksi internet" }).waitFor();
+    await page.locator("#coba-lagi").waitFor();
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "tanpa-koneksi.png") });
+
+    await ctx.setOffline(false);
+    await page.click("#coba-lagi");
+    await page.locator("#username").waitFor();
+    await ctx.close();
   });
 
   it("alamat server belum diatur atau server tidak terjangkau: petunjuk tampil", async () => {

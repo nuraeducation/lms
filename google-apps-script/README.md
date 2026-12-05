@@ -12,6 +12,8 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
 
 > **Aplikasi Android.** Aplikasi **Nura LMS** (±0,2 MB, Android 6 ke atas) membuka tampilan GitHub Pages di dalam aplikasi sendiri dan diterbitkan otomatis di GitHub Releases. Lihat [Aplikasi Android](#aplikasi-android).
 
+> **iPhone.** Siswa dapat memasang Nura LMS di layar utama iPhone langsung dari Safari, gratis dan tanpa App Store. Aplikasi iPhone asli juga sudah disiapkan dan lulus uji di simulator; untuk menerbitkannya di App Store/TestFlight dibutuhkan akun Apple Developer. Lihat [Aplikasi iPhone](#aplikasi-iphone).
+
 ## Fitur per peran
 
 **Siswa**
@@ -221,6 +223,8 @@ Tempel ulang `Kode.gs` dan `Index.html`, simpan, lalu **Terapkan → Kelola pene
 2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
 3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
 
+**Versi 1.5** menambah [versi iPhone](#aplikasi-iphone): tombol **Pasang di iPhone** di halaman masuk GitHub Pages dengan panduan *Tambahkan ke Layar Utama*, halaman yang tetap terbuka dari ikon layar utama saat tidak ada koneksi (dengan tombol **Coba lagi**), dan proyek aplikasi iPhone asli. Server tidak berubah, jadi menempel ulang kode Apps Script tidak wajib. GitHub Pages terbit otomatis.
+
 **Versi 1.4** menambah [aplikasi Android](#aplikasi-android) dan tombol **Unduh aplikasi Android** di halaman masuk GitHub Pages (hanya tampil di HP Android). Server tidak berubah, jadi menempel ulang kode Apps Script tidak wajib. GitHub Pages terbit otomatis.
 
 **Versi 1.3.2–1.3.3** memasang logo Nura Education (halaman login, menu samping, ikon tab & ikon aplikasi di HP) dengan posisi yang seimbang: kepala halaman login rata tengah, lambang diseimbangkan secara optis di petak & ikon. Untuk URL Apps Script: tempel ulang `Index.html` & `Kode.gs`, lalu terapkan versi baru. Untuk GitHub Pages: terbit otomatis.
@@ -274,6 +278,7 @@ Keuntungannya: alamat lebih rapi, tanpa bilah peringatan Google di atas halaman 
   3. LMS kini terbuka di `https://lms.nuraeducation.id/` (tanpa `/lms/`). Pengguna perlu login ulang sekali di alamat baru. Apps Script dan `NURA_API_URL` tidak perlu diubah.
   4. Disarankan: verifikasi domain di **foto profil → Settings → Pages → Add a domain** (menambah satu rekaman `TXT`) agar domain tidak dapat dipakai akun GitHub lain.
 - **Otomasi tidak terpengaruh.** Pemicu jadwal mingguan, pemeliharaan harian, dan pengingat WhatsApp tetap berjalan di Apps Script.
+- **Salinan tampilan untuk luring.** Browser menyimpan salinan tampilan (bukan data) agar ikon di layar utama tetap terbuka saat tidak ada koneksi. Halaman selalu diambil ulang dari GitHub bila ada internet, jadi pembaruan langsung tampil.
 
 Menyusun halaman secara lokal (hasilnya di `pages/dist/`, tidak di-commit):
 
@@ -326,13 +331,61 @@ APK harus ditandatangani dengan **kunci tanda tangan** yang sama setiap rilis. B
 ### Hal yang perlu diperhatikan
 
 - **Domain sendiri.** Aplikasi membuka alamat GitHub Pages bawaan repositori. Bila Pages dipindah ke domain sendiri (mis. `lms.nuraeducation.id`), isi variabel repositori `NURA_WEB_URL` = `https://lms.nuraeducation.id/` di **Settings → Secrets and variables → Actions → Variables**, lalu jalankan ulang **Rilis aplikasi Android**. Pengguna perlu memasang versi baru. Sebelum diperbarui, aplikasi lama akan membuka LMS di browser karena alamatnya berpindah.
-- **iPhone/iPad** tidak memakai APK. Buka LMS di Safari → **Bagikan → Tambahkan ke Layar Utama**; ikon Nura LMS akan muncul seperti aplikasi.
+- **iPhone/iPad** tidak memakai APK. Lihat [Aplikasi iPhone](#aplikasi-iphone).
 - **Google Play (opsional).** Siapkan akun Google Play Console (biaya pendaftaran satu kali), unggah `nura-lms.aab`, dan lengkapi halaman toko serta kebijakan privasi. Akun pribadi baru biasanya wajib menjalani uji tertutup lebih dulu. Nama paket `id.nuraeducation.lms` bersifat permanen setelah diterbitkan di Play.
 - **Untuk pengembang.** Proyek berbahasa Java murni tanpa pustaka tambahan, dengan `minSdk` 23 dan `targetSdk` 36. Butuh JDK 17+ dan Android SDK (`ANDROID_HOME`). Ikon dibuat ulang dengan `node tools/buat-logo.mjs`. Tanpa variabel `NURA_KEYSTORE`, hasil build belum ditandatangani:
 
   ```bash
   cd android && ./gradlew testReleaseUnitTest lintRelease assembleRelease
   ```
+
+---
+
+## Aplikasi iPhone
+
+Ada dua cara memakai Nura LMS di iPhone. Keduanya membuka LMS yang sama dengan data yang sama.
+
+| | **Cara 1 — Pasang dari Safari** | **Cara 2 — Aplikasi di App Store / TestFlight** |
+|---|---|---|
+| Biaya | Gratis | Apple Developer Program US$99/tahun |
+| Siap dipakai | Sekarang | Setelah akun Apple aktif dan aplikasi lolos peninjauan Apple |
+| Cara siswa memasang | Safari → Bagikan → Tambahkan ke Layar Utama | Unduh dari App Store atau TestFlight |
+| Tampilan | Layar penuh dengan ikon Nura, seperti aplikasi | Aplikasi iPhone asli |
+
+### Cara 1 — Pasang dari Safari (gratis, bisa sekarang)
+
+1. Di iPhone, buka `https://nuraeducation.github.io/lms/` di **Safari**. Di halaman masuk, ketuk **Pasang di iPhone** untuk melihat panduan singkat.
+2. Ketuk tombol **Bagikan** (kotak dengan panah ke atas). Di iOS 26, ketuk **•••** lebih dulu, lalu **Bagikan**.
+3. Pilih **Tambahkan ke Layar Utama**. Bila ada pilihan **Buka sebagai Apl Web**, biarkan aktif. Lalu ketuk **Tambah**.
+4. Buka **Nura LMS** dari ikon di layar utama dan login sekali. Selanjutnya LMS tampil layar penuh tanpa bilah alamat. Bila tidak ada koneksi, tampil pesan **Tidak ada koneksi internet** dengan tombol **Coba lagi**.
+
+Pembaruan LMS tampil otomatis. Sesi login di ikon layar utama terpisah dari Safari, jadi pengguna perlu login sekali di sana.
+
+### Cara 2 — Aplikasi di App Store / TestFlight
+
+Folder `ios/` berisi aplikasi iPhone asli (Swift, iOS 15 ke atas, nama paket `id.nuraeducation.lms`). Isinya sama dengan aplikasi Android: halaman LMS di dalam aplikasi, tautan Drive/YouTube/WhatsApp dibuka di aplikasinya, unggah file & foto dari kamera, geser dari tepi kiri untuk kembali, dan layar **Tidak dapat terhubung**. Setiap perubahan diuji otomatis oleh alur kerja **Aplikasi iPhone** di simulator iPhone pada runner macOS GitHub. Apple tidak mengizinkan aplikasi iPhone dipasang dari file seperti APK, jadi aplikasi harus diterbitkan lewat akun Apple:
+
+1. **Daftar Apple Developer Program** di `developer.apple.com/programs` (US$99/tahun). Akun *organisasi* menampilkan "Nura Education" sebagai penjual di App Store, tetapi membutuhkan nomor D-U-N-S (gratis, prosesnya beberapa hari hingga beberapa minggu). Akun *perorangan* lebih cepat, tetapi nama pemilik akun yang tampil sebagai penjual.
+2. **Buat aplikasi di App Store Connect** (`appstoreconnect.apple.com`) → **Apps → + → New App**: Platform *iOS*, Name *Nura LMS*, Primary Language *Indonesian*, Bundle ID `id.nuraeducation.lms`, SKU `nura-lms`. Bila Bundle ID belum ada di daftar, daftarkan dulu di `developer.apple.com` → **Certificates, IDs & Profiles → Identifiers → +** (App IDs, *Explicit*, `id.nuraeducation.lms`).
+3. **Buat kunci API.** App Store Connect → **Users and Access → Integrations → App Store Connect API → Team Keys → +**, akses **Admin** (dibutuhkan agar GitHub dapat membuat sertifikat & profil tanda tangan secara otomatis). Unduh file `AuthKey_XXXXXXXXXX.p8` (hanya bisa diunduh sekali) dan catat **Key ID** serta **Issuer ID**. **Team ID** ada di `developer.apple.com` → **Account → Membership details**.
+4. **Isi 4 secret** di GitHub (**Settings → Secrets and variables → Actions → Secrets**): `APPLE_TEAM_ID`, `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, dan `APP_STORE_CONNECT_KEY_P8`. Untuk secret terakhir, isi dengan seluruh isi file `.p8`, termasuk baris `-----BEGIN PRIVATE KEY-----` dan `-----END PRIVATE KEY-----`. Simpan cadangan file `.p8` di tempat aman dan **jangan** meng-commit-nya.
+5. **Jalankan** **Actions → Aplikasi iPhone → Run workflow**. Setelah uji simulator lulus, aplikasi ditandatangani dan diunggah ke App Store Connect. Dalam ±15–30 menit, build muncul di **TestFlight**. Langkah unggah ini baru dapat dicoba setelah akun Apple tersedia; bila gagal, log alur kerja menampilkan penyebabnya.
+6. **Bagikan ke siswa**, pilih salah satu:
+   - **TestFlight (cepat):** TestFlight → **External Testing** → buat grup → tambahkan build → aktifkan **Public Link**. Build pertama melewati peninjauan ringan (biasanya ±1 hari). Siswa memasang aplikasi **TestFlight** dari App Store, lalu membuka tautan tersebut. Setiap build berlaku 90 hari, jadi jalankan ulang alur kerja secara berkala.
+   - **App Store:** lengkapi halaman aplikasi (deskripsi, tangkapan layar iPhone 6,9 inci, URL kebijakan privasi, isian *App Privacy*, kategori *Education*), pilih build, lalu **Submit for Review**. Untuk aplikasi khusus siswa sebuah lembaga, pertimbangkan **Unlisted App Distribution**: aplikasi hanya dapat dibuka lewat tautan dan tidak muncul di pencarian.
+7. **Tautkan di halaman masuk.** Setelah aplikasi tersedia, isi variabel repositori `NURA_IOS_URL` dengan tautan App Store (`https://apps.apple.com/…`) atau TestFlight (`https://testflight.apple.com/join/…`), lalu jalankan ulang alur kerja GitHub Pages. Tombol di iPhone berubah dari **Pasang di iPhone** menjadi **Unduh aplikasi iPhone**.
+
+Catatan peninjauan Apple: Apple kadang menolak aplikasi yang dinilai hanya membungkus situs web (pedoman 4.2). Saat mengirim, isi **App Review Information** dengan akun siswa contoh untuk login dan jelaskan bahwa aplikasi ini adalah LMS siswa Nura Education (materi, evaluasi, unggah tugas dengan kamera, jadwal). Persetujuan tidak dapat dijamin; bila ditolak, TestFlight dan Cara 1 tetap dapat dipakai.
+
+**Untuk pengembang** (macOS dengan Xcode 26): proyek Xcode dibuat dari `ios/project.yml` dengan XcodeGen dan tidak di-commit. Alamat LMS dapat diganti dengan pengaturan build `NURA_WEB_URL`, atau variabel repositori `NURA_WEB_URL` di GitHub. Ikon dibuat ulang dengan `node tools/buat-logo.mjs`.
+
+```bash
+brew install xcodegen
+```
+
+```bash
+cd ios && xcodegen generate && open NuraLMS.xcodeproj
+```
 
 ---
 
@@ -357,11 +410,13 @@ tools/build.mjs     menyusun dist/ (versi salin-tempel)
 tools/build-sim.mjs menyusun sim/dist/index.html (simulasi di browser)
 tools/build-pages.mjs menyusun pages/dist/ (tampilan GitHub Pages; alamat server dari NURA_API_URL)
 assets/             logo asli Nura Education (sumber semua turunan logo)
-tools/buat-logo.mjs membuat src/Logo.html, ikon GitHub Pages & ikon aplikasi Android dari logo asli (jalankan bila logo berganti)
+tools/buat-logo.mjs membuat src/Logo.html, ikon GitHub Pages, ikon aplikasi Android & iPhone dari logo asli (jalankan bila logo berganti)
 pages/static/       favicon & ikon aplikasi untuk GitHub Pages (hasil tools/buat-logo.mjs)
 android/            aplikasi Android (Java, WebView) yang membuka tampilan GitHub Pages; tes unit di app/src/test
+ios/                aplikasi iPhone (Swift, WKWebView; proyek XcodeGen project.yml); tes unit & uji tampilan
 ../.github/workflows/pages.yml    alur kerja penerbitan GitHub Pages (di root repositori)
 ../.github/workflows/android.yml  alur kerja rilis aplikasi Android: APK & AAB di GitHub Releases
+../.github/workflows/ios.yml      alur kerja aplikasi iPhone: uji di simulator, unggah ke TestFlight bila akun Apple terhubung
 sim/                tiruan Google untuk browser, worker server, data simulasi Nura, panel simulasi
 tests/              harness Google tiruan, tes logika, API, bundel, dan E2E Playwright
 ```

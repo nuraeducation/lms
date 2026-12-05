@@ -7,9 +7,12 @@
  *
  * Opsional: NURA_APK_URL — alamat unduhan aplikasi Android (.apk). Alur kerja GitHub mengisinya otomatis dari
  * rilis terbaru (lihat .github/workflows/android.yml); bila kosong, tombol "Unduh aplikasi Android" tidak tampil.
+ * Opsional: NURA_IOS_URL — tautan App Store (https://apps.apple.com/…) atau TestFlight (https://testflight.apple.com/join/…);
+ * bila kosong, iPhone mendapat tombol "Pasang di iPhone" (Tambahkan ke Layar Utama).
  *
  * Jalankan: NURA_API_URL=https://script.google.com/macros/s/…/exec node tools/build-pages.mjs [folder-keluaran]
  */
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -37,6 +40,10 @@ const apkUrl = String(process.env.NURA_APK_URL || "").trim();
 if (apkUrl && !/^https:\/\/[A-Za-z0-9.-]+\/[A-Za-z0-9._~%\/-]+\.apk$/.test(apkUrl)) {
   throw new Error("NURA_APK_URL tidak valid (harus https://… berakhiran .apk): " + apkUrl);
 }
+const iosUrl = String(process.env.NURA_IOS_URL || "").trim();
+if (iosUrl && !/^https:\/\/(apps\.apple\.com|testflight\.apple\.com)\/[A-Za-z0-9._~%\/?=&-]+$/.test(iosUrl)) {
+  throw new Error("NURA_IOS_URL tidak valid (harus tautan https://apps.apple.com/… atau https://testflight.apple.com/join/…): " + iosUrl);
+}
 
 // Apps Script menjawab POST dengan pengalihan ke script.googleusercontent.com; CSP berlaku juga untuk tujuan pengalihan.
 // (Mode uji lokal meniru ini dengan 127.0.0.1 → localhost pada port yang sama.)
@@ -55,6 +62,7 @@ const csp = [
   "connect-src " + sambung,
   "frame-src https://www.youtube-nocookie.com https://drive.google.com https://docs.google.com",
   "manifest-src 'self'",
+  "worker-src 'self'", // sw.js (cadangan saat tidak ada koneksi)
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
@@ -73,11 +81,16 @@ const kepala = [
   '<meta name="description" content="Learning Management System Nura Education: materi, evaluasi, nilai, jadwal, dan request PTS.">',
   '<meta name="theme-color" content="#0b3d35">',
   '<meta name="apple-mobile-web-app-title" content="Nura LMS">',
+  // iPhone: dibuka dari layar utama tampil layar penuh seperti aplikasi, bilah status terang (sama dengan bilah atas).
+  '<meta name="apple-mobile-web-app-capable" content="yes">',
+  '<meta name="mobile-web-app-capable" content="yes">',
+  '<meta name="apple-mobile-web-app-status-bar-style" content="default">',
   '<link rel="manifest" href="manifest.webmanifest">',
   '<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">',
   '<link rel="icon" href="icon-192.png" sizes="192x192" type="image/png">',
   '<link rel="apple-touch-icon" href="apple-touch-icon.png">',
-  `<script>window.NURA_CONFIG = ${json({ apiUrl, apkUrl })};</script>`,
+  `<script>window.NURA_CONFIG = ${json({ apiUrl, apkUrl, iosUrl })};</script>`,
+  '<script>if ("serviceWorker" in navigator) addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });</script>',
 ].join("\n    ");
 const viewport = '<meta name="viewport" content="width=device-width, initial-scale=1">';
 if (!html.includes(viewport)) throw new Error("Penanda viewport tidak ditemukan di dist/Index.html");
@@ -110,5 +123,45 @@ fs.writeFileSync(
     2,
   ),
 );
+
+// Service worker: halaman selalu diambil dari jaringan (versi terbaru); salinan terakhir hanya dipakai saat tidak ada
+// koneksi, sehingga ikon di layar utama tetap terbuka dan menampilkan pesan "Gagal terhubung" beserta tombol coba lagi.
+// Permintaan ke server Apps Script (origin lain) tidak pernah disentuh.
+const versiCache = crypto.createHash("sha256");
+for (const f of fs.readdirSync(keluaran).sort()) versiCache.update(f).update(fs.readFileSync(path.join(keluaran, f)));
+const INTI = ["./", "manifest.webmanifest", ...fs.readdirSync(statis).filter((f) => f.endsWith(".png")).sort()];
+fs.writeFileSync(
+  path.join(keluaran, "sw.js"),
+  `// Dibuat oleh tools/build-pages.mjs.
+const CACHE = "nura-lms-${versiCache.digest("hex").slice(0, 12)}";
+const INTI = ${JSON.stringify(INTI)};
+self.addEventListener("install", (e) => {
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(INTI)).then(() => self.skipWaiting()));
+});
+self.addEventListener("activate", (e) => {
+  e.waitUntil(
+    caches.keys()
+      .then((ks) => Promise.all(ks.filter((k) => k.startsWith("nura-lms-") && k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+self.addEventListener("fetch", (e) => {
+  const r = e.request;
+  if (r.method !== "GET" || new URL(r.url).origin !== location.origin) return;
+  if (r.mode === "navigate") {
+    e.respondWith(
+      fetch(r)
+        .then((res) => {
+          if (res.ok) { const salinan = res.clone(); caches.open(CACHE).then((c) => c.put("./", salinan)); }
+          return res;
+        })
+        .catch(() => caches.match("./")),
+    );
+    return;
+  }
+  e.respondWith(caches.match(r).then((ada) => ada || fetch(r)));
+});
+`,
+);
 fs.writeFileSync(path.join(keluaran, ".nojekyll"), "");
-console.log(path.relative(process.cwd(), keluaran) + "/ (server: " + (apiUrl || "belum diatur") + (apkUrl ? "; aplikasi Android: " + apkUrl : "") + ")");
+console.log(path.relative(process.cwd(), keluaran) + "/ (server: " + (apiUrl || "belum diatur") + (apkUrl ? "; aplikasi Android: " + apkUrl : "") + (iosUrl ? "; aplikasi iPhone: " + iosUrl : "") + ")");

@@ -57,6 +57,7 @@ jobs:
         env:
           NURA_API_URL: ${{ vars.NURA_API_URL }}
           NURA_APK_URL: ${{ steps.android.outputs.apk }}
+          NURA_IOS_URL: ${{ vars.NURA_IOS_URL }}
         run: node tools/build-pages.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
