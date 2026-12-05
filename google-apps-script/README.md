@@ -257,7 +257,11 @@ Keuntungannya: alamat lebih rapi, tanpa bilah peringatan Google di atas halaman 
 - **Akses harus "Siapa saja".** Opsi *Siapa saja yang memiliki akun Google* atau *Siapa saja di domain* (sering dibatasi pada Google Workspace for Education) tidak dapat dipakai untuk GitHub Pages, karena halaman memanggil server tanpa login Google.
 - **Login terpisah per alamat.** Sesi login disimpan di browser per alamat situs, jadi login di GitHub Pages tidak sama dengan login di URL Apps Script.
 - **Bila muncul "Gagal terhubung ke server"**: periksa koneksi internet, pastikan akses penerapan *Siapa saja*, dan pastikan versi yang diterapkan sudah 1.3 (memiliki fungsi `doPost`). Bila muncul "Alamat server belum diatur", isi variabel `NURA_API_URL` (langkah 3).
-- **Domain sendiri (opsional).** **Settings → Pages → Custom domain**, mis. `lms.nuraeducation.id`. Di pengelola DNS domain, buat rekaman `CNAME` dari `lms` ke `nuraeducation.github.io`, lalu centang **Enforce HTTPS**.
+- **Domain sendiri (opsional).** Domain harus **sudah dibeli** lebih dulu. Selama kolom *Custom domain* berisi domain yang DNS-nya belum benar, alamat `nuraeducation.github.io/lms/` dialihkan ke domain itu sehingga LMS tidak bisa dibuka. Bila belum punya domain, kosongkan kolom tersebut (**Remove**). Langkahnya:
+  1. Di pengelola DNS domain, buat rekaman `CNAME` dengan nama `lms` dan nilai `nuraeducation.github.io` (untuk subdomain, mis. `lms.nuraeducation.id`, cara yang disarankan). Untuk domain utama tanpa subdomain, buat 4 rekaman `A` ke `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153`.
+  2. **Settings → Pages → Custom domain** → isi `lms.nuraeducation.id` → **Save**. Tunggu sampai muncul *DNS check successful* (beberapa menit hingga 24 jam), lalu centang **Enforce HTTPS**.
+  3. LMS kini terbuka di `https://lms.nuraeducation.id/` (tanpa `/lms/`). Pengguna perlu login ulang sekali di alamat baru. Apps Script dan `NURA_API_URL` tidak perlu diubah.
+  4. Disarankan: verifikasi domain di **foto profil → Settings → Pages → Add a domain** (menambah satu rekaman `TXT`) agar domain tidak dapat dipakai akun GitHub lain.
 - **Otomasi tidak terpengaruh.** Pemicu jadwal mingguan, pemeliharaan harian, dan pengingat WhatsApp tetap berjalan di Apps Script.
 
 Menyusun halaman secara lokal (hasilnya di `pages/dist/`, tidak di-commit):
