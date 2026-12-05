@@ -43,7 +43,9 @@
   .shell { display: flex; min-height: 100vh; }
   .sidebar { width: 240px; flex-shrink: 0; background: var(--brand-darker); color: #d1fae5; display: flex; flex-direction: column; position: fixed; inset: 0 auto 0 0; z-index: 40; transition: transform 0.2s; }
   .brand { display: flex; align-items: center; gap: 10px; padding: 18px 16px; }
-  .brand-logo { width: 36px; height: 36px; border-radius: 10px; background: var(--brand); display: grid; place-items: center; flex-shrink: 0; }
+  .brand-logo { width: 42px; height: 42px; border-radius: 11px; background: #fff; display: grid; place-items: center; flex-shrink: 0; padding: 4px; }
+  .brand-logo img { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .login-logo { display: block; width: 150px; height: auto; margin: 0 0 22px; }
   .brand-name { font-weight: 700; color: #fff; font-size: 15px; line-height: 1.2; }
   .brand-sub { font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; color: #7ddcc3; }
   .nav { flex: 1; overflow-y: auto; padding: 4px 10px; }
@@ -69,6 +71,7 @@
     .content { padding: 16px 14px 40px; }
     .topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; position: sticky; top: 0; z-index: 20; background: #fff; border-bottom: 1px solid var(--line); padding: 10px 14px; }
     .topbar .brand-name { color: var(--brand-dark); }
+    .topbar .brand-logo { box-shadow: inset 0 0 0 1px var(--line); }
   }
 
   /* ---------- Komponen ---------- */

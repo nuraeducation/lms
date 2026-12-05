@@ -134,7 +134,7 @@ describe("Versi GitHub Pages (E2E lintas origin)", () => {
     assert.match(html, /Content-Security-Policy" content="[^"]*connect-src http:\/\/127\.0\.0\.1:(\d+) http:\/\/localhost:\1;/);
     assert.ok(!html.includes('<base target="_top">'));
     assert.ok(!html.includes("<?"));
-    for (const f of ["manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"]) assert.ok(fs.existsSync(path.join(dirPages, f)), f);
+    for (const f of ["manifest.webmanifest", "favicon-32.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"]) assert.ok(fs.existsSync(path.join(dirPages, f)), f);
     assert.equal(JSON.parse(fs.readFileSync(path.join(dirPages, "manifest.webmanifest"), "utf8")).short_name, "Nura LMS");
 
     const prod = susunPages("https://script.google.com/macros/s/AKfycbx_contohIDpenerapan1234567890/exec", false);

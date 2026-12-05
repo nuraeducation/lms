@@ -1,5 +1,5 @@
 /**
- * Nura LMS v1.3.1 — Google Apps Script
+ * Nura LMS v1.3.2 — Google Apps Script
  * File gabungan dari src/*.js (dibuat oleh tools/build.mjs). Jangan diedit langsung;
  * ubah file di src/ lalu jalankan ulang build.
  */
@@ -12,7 +12,7 @@
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.3.1',
+  VERSI: '1.3.2',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
@@ -3783,7 +3783,7 @@ function doPost(e) {
 
 /** Dipakai di Index.html: <?!= include('Styles'); ?> */
 function include(nama) {
-  if (['Styles', 'App', 'ViewsSiswa', 'ViewsTrainer', 'ViewsAdmin'].indexOf(nama) < 0) throw new Error('File tidak dikenal.');
+  if (['Styles', 'Logo', 'App', 'ViewsSiswa', 'ViewsTrainer', 'ViewsAdmin'].indexOf(nama) < 0) throw new Error('File tidak dikenal.');
   return HtmlService.createHtmlOutputFromFile(nama).getContent();
 }
 

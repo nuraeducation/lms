@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo-nura-education.webp" alt="Nura Education" width="180"></p>
+
 # Nura LMS — versi Google Apps Script
 
 LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Google Apps Script** sebagai server dan **Google Sheets** sebagai database. Tidak perlu sewa server, domain, atau hosting. Siswa cukup membuka satu tautan dari HP/laptop, kapan saja dan di mana saja.
@@ -217,6 +219,8 @@ Tempel ulang `Kode.gs` dan `Index.html`, simpan, lalu **Terapkan → Kelola pene
 2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
 3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
 
+**Versi 1.3.2** memasang logo Nura Education (halaman login, menu samping, ikon tab & ikon aplikasi di HP). Untuk URL Apps Script: tempel ulang `Index.html` & `Kode.gs`, lalu terapkan versi baru. Untuk GitHub Pages: terbit otomatis.
+
 **Versi 1.3.1** menambah menu **Nura LMS → Atur ulang sandi admin** (cukup tempel ulang `Kode.gs`, simpan, lalu muat ulang Spreadsheet; untuk menu ini tidak perlu menerapkan versi baru).
 
 **Dari versi 1.2 ke 1.3** (tampilan GitHub Pages): cukup tempel ulang & terapkan versi baru. Tidak ada izin baru dan tidak ada perubahan data. Server kini juga melayani halaman GitHub Pages (fungsi `doPost`) dengan pemeriksaan login & peran yang sama. Bila tidak memakai GitHub Pages, tidak ada yang berubah.
@@ -291,11 +295,13 @@ src/
   11_WhatsApp.js    antrean pesan, pengingat H-1/hari-H, kabar perubahan, gateway Fonnte/webhook
   12_DataAwal.js    data awal Nura Education (trainer, ruang utama/cadangan, pengampu)
   13_Pts.js         request Private Tutoring Session (siswa mengajukan, admin menjadwalkan/menolak)
-  Index.html, Styles.html, App.html, ViewsSiswa.html, ViewsTrainer.html, ViewsAdmin.html
+  Index.html, Styles.html, Logo.html, App.html, ViewsSiswa.html, ViewsTrainer.html, ViewsAdmin.html
 tools/build.mjs     menyusun dist/ (versi salin-tempel)
 tools/build-sim.mjs menyusun sim/dist/index.html (simulasi di browser)
 tools/build-pages.mjs menyusun pages/dist/ (tampilan GitHub Pages; alamat server dari NURA_API_URL)
-pages/static/       ikon aplikasi untuk GitHub Pages
+assets/             logo asli Nura Education (sumber semua turunan logo)
+tools/buat-logo.mjs membuat src/Logo.html & ikon GitHub Pages dari logo asli (jalankan bila logo berganti)
+pages/static/       favicon & ikon aplikasi untuk GitHub Pages (hasil tools/buat-logo.mjs)
 ../.github/workflows/pages.yml  alur kerja penerbitan GitHub Pages (di root repositori)
 sim/                tiruan Google untuk browser, worker server, data simulasi Nura, panel simulasi
 tests/              harness Google tiruan, tes logika, API, bundel, dan E2E Playwright

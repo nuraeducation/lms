@@ -14,7 +14,7 @@ test("bundel salin-tempel (dist/Kode.gs + dist/Index.html) berfungsi utuh", () =
   assert.equal(g.call("siswa.materi", t.data.token, {}).data.length, 3);
   const html = g.ctx.doGet().getContent();
   assert.ok(!html.includes("<?"), "tanpa scriptlet");
-  for (const fn of ["function rpc(", "VIEWS['SISWA:beranda']", "VIEWS['ADMIN:jadwal']", "--brand:"]) assert.ok(html.includes(fn), "memuat " + fn);
+  for (const fn of ["function rpc(", "VIEWS['SISWA:beranda']", "VIEWS['ADMIN:jadwal']", "--brand:", "var LOGO_IKON = 'data:image/png;base64,", "var LOGO_PENUH = 'data:image/png;base64,"]) assert.ok(html.includes(fn), "memuat " + fn);
   const manifest = JSON.parse(fs.readFileSync(DIST + "/appsscript.json", "utf8"));
   assert.equal(manifest.webapp.executeAs, "USER_DEPLOYING");
   assert.equal(manifest.timeZone, "Asia/Jakarta");

@@ -272,7 +272,8 @@ var IKON = {
 function ikon(nama) {
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (IKON[nama] || '') + '</svg>';
 }
-var LOGO = '<svg viewBox="0 0 64 64" width="26" height="26" aria-hidden="true"><circle cx="32" cy="34" r="10" fill="#fbb424"/><g stroke="#fbb424" stroke-width="5" stroke-linecap="round"><path d="M32 12v6M14.5 19.5l4.2 4.2M49.5 19.5l-4.2 4.2M10 36h6M48 36h6"/></g><path d="M12 50h40" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>';
+// Lambang Nura Education (LOGO_IKON & LOGO_PENUH dari Logo.html, dibuat oleh tools/buat-logo.mjs).
+var LOGO = '<img src="' + LOGO_IKON + '" alt="" width="34" height="34">';
 
 /* ---------------------------------------------------------------- Komponen */
 function toast(msg, tipe) {
@@ -531,7 +532,7 @@ function renderLogin(pesan) {
     '<div class="login-wrap"><div class="login-side"><div class="brand" style="padding:0"><div class="brand-logo">' + LOGO + '</div><div><div class="brand-name">' + esc(S.info.nama) + '</div><div class="brand-sub">Learning System</div></div></div>' +
     '<div><h2>Belajar kapan saja, di mana saja.</h2><p style="margin-top:12px;color:#a7e3d3">Akses materi, kerjakan evaluasi, dan pantau jadwal pertemuan dalam satu aplikasi.</p></div>' +
     '<p class="small" style="color:#7ddcc3">© ' + new Date().getFullYear() + ' ' + esc(S.info.nama) + '</p></div>' +
-    '<div class="login-form"><div class="box"><h1>Masuk</h1><p class="muted" style="margin:6px 0 22px">Gunakan username dan kata sandi dari admin.</p>' +
+    '<div class="login-form"><div class="box"><img class="login-logo" src="' + LOGO_PENUH + '" alt="Nura Education" width="150" height="155"><h1>Masuk</h1><p class="muted" style="margin:6px 0 22px">Gunakan username dan kata sandi dari admin.</p>' +
     '<div id="login-msg">' + (pesan ? alertHtml(esc(pesan), 'warn') : '') + '</div>' +
     '<form class="form" id="form-login" autocomplete="on">' +
     '<label class="field"><span>Username</span><input class="input" name="username" id="username" autocomplete="username" required autocapitalize="none"></label>' +
