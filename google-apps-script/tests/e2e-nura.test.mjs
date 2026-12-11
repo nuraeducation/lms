@@ -56,7 +56,8 @@ describe("UI data awal Nura & Request PTS (E2E)", () => {
       await page.locator(".toast", { hasText: re }).first().waitFor({ timeout: 15000 });
     } catch (e) {
       const toasts = await page.locator(".toast").allInnerTexts();
-      throw new Error(`Toast ${re} tidak muncul. Toast: ${JSON.stringify(toasts)} · galat JS: ${JSON.stringify(page.errors)}`);
+      const modal = await page.locator(".modal").allInnerTexts();
+      throw new Error(`Toast ${re} tidak muncul. Toast: ${JSON.stringify(toasts)} · modal: ${JSON.stringify(modal)} · galat JS: ${JSON.stringify(page.errors)}`);
     }
   }
   async function foto(page, nama) {

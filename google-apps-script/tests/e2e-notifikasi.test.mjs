@@ -195,4 +195,38 @@ describe("UI notifikasi (E2E)", () => {
     assert.doesNotMatch(await page.locator(".content").innerText(), /notifikasi di HP ini|sedang dimatikan/);
     await page.close();
   });
+
+  it("tampilan GitHub Pages yang lebih baru dari server Apps Script (< 1.6): pesan jelas, tanpa galat", async () => {
+    for (const [user, sandi, re] of [["admin", "admin123", /Perbarui kode Apps Script ke versi 1\.6/], ["ahmad", "siswa123", /sedang disiapkan admin/]]) {
+      const page = await halaman();
+      await masuk(page, user, sandi);
+      // Tiru server lama: rute notif.* belum ada.
+      await page.evaluate(() => {
+        const asli = window.kirimKeServer;
+        window.jumlahNotifLama = 0;
+        window.kirimKeServer = (req) => {
+          if (/^notif\./.test(req.action)) {
+            window.jumlahNotifLama++;
+            return Promise.resolve({ ok: false, error: "Aksi tidak dikenal." });
+          }
+          return asli(req);
+        };
+      });
+      await page.evaluate(() => cekNotif(true));
+      await page.waitForFunction(() => NOTIF.tidakAda === true);
+      await page.locator(".nav a[data-r=notifikasi]").click();
+      await page.locator(".alert.warn", { hasText: re }).waitFor();
+      if (user === "admin") {
+        await page.locator(".tabs button[data-tab=kirim]").click();
+        await page.locator(".alert.warn", { hasText: re }).waitFor();
+      }
+      // Setelah tahu server belum mendukung, pemeriksaan berkala berhenti.
+      const sebelum = await page.evaluate(() => window.jumlahNotifLama);
+      await page.evaluate(() => cekNotif(true));
+      assert.equal(await page.evaluate(() => window.jumlahNotifLama), sebelum);
+      assert.equal(await page.locator(".toast.err").count(), 0);
+      assert.deepEqual(page.errors, []);
+      await page.close();
+    }
+  });
 });

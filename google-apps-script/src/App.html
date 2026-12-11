@@ -340,7 +340,8 @@ function modal(opts) {
     foot.appendChild(b);
   });
   var first = $('input, select, textarea', $('.modal-body', wrap));
-  if (first) setTimeout(function () { first.focus(); }, 30);
+  // Jangan merebut fokus bila pengguna sudah mengetuk/mengetik di kolom lain dalam modal.
+  if (first) setTimeout(function () { if (!$('.modal-body', wrap).contains(document.activeElement)) first.focus(); }, 30);
   return m;
 }
 
@@ -685,7 +686,7 @@ VIEWS.profil = {
  * terlihat) dan setiap berpindah halaman. Notifikasi yang baru masuk saat aplikasi terbuka tampil sebagai
  * kotak kecil yang dapat diketuk. Di aplikasi Android, notifikasi juga muncul di HP walau aplikasi ditutup.
  */
-var NOTIF = { baru: 0, terakhir: '', contoh: null, sudah: false, sibuk: false, waktuCek: 0, timer: 0, uid: '' };
+var NOTIF = { baru: 0, terakhir: '', contoh: null, sudah: false, sibuk: false, waktuCek: 0, timer: 0, uid: '', tidakAda: false };
 var NOTIF_JEDA_MS = 90000;
 var NOTIF_JEDA_MIN_MS = 20000;
 var NOTIF_IKON = { PESAN: '📢', JADWAL: '🗓️', PTS: '🎓', SISTEM: '🔔' };
@@ -719,8 +720,13 @@ function mulaiNotif() {
   document.addEventListener('visibilitychange', function () { if (!document.hidden) cekNotif(false); });
 }
 
+/** Tampilan GitHub Pages bisa lebih baru dari kode Apps Script: server < 1.6 belum mengenal notifikasi. */
+function serverTanpaNotif(e) {
+  return /Aksi tidak dikenal/.test(String((e && e.message) || ''));
+}
+
 function cekNotif(paksa) {
-  if (!S.user || S.user.wajibGantiSandi || NOTIF.sibuk || !$('#view')) return;
+  if (!S.user || S.user.wajibGantiSandi || NOTIF.sibuk || NOTIF.tidakAda || !$('#view')) return;
   if (!paksa && (document.hidden || Date.now() - NOTIF.waktuCek < NOTIF_JEDA_MIN_MS)) return;
   NOTIF.sibuk = true;
   NOTIF.waktuCek = Date.now();
@@ -738,7 +744,10 @@ function cekNotif(paksa) {
       return;
     }
     r.item.slice(0, 2).forEach(toastNotif);
-  }).catch(function () { /* coba lagi pada pemeriksaan berikutnya */ }).then(function () { NOTIF.sibuk = false; });
+  }).catch(function (e) {
+    if (serverTanpaNotif(e)) NOTIF.tidakAda = true; // jangan bertanya terus sampai halaman dimuat ulang
+    /* galat lain: coba lagi pada pemeriksaan berikutnya */
+  }).then(function () { NOTIF.sibuk = false; });
 }
 
 function toastNotif(n) {
@@ -806,9 +815,18 @@ VIEWS.notifikasi = {
       $all('.tabs [data-tab]', el).forEach(function (b) { b.onclick = function () { go('notifikasi', { tab: b.dataset.tab }, true); }; });
       if ($('#tulis-notif', el)) $('#tulis-notif', el).onclick = function () { go('notifikasi', { tab: 'kirim' }); };
     };
-    if (tab === 'kirim') return renderNotifKirim(el, kepala, params, pasangKepala);
-    if (tab === 'terkirim') return renderNotifTerkirim(el, kepala, pasangKepala);
-    return rpc('notif.daftar').then(function (d) {
+    var belumAda = function (e) {
+      if (!serverTanpaNotif(e)) throw e;
+      NOTIF.tidakAda = true;
+      el.innerHTML = kepala + alertHtml(S.user.peran === 'ADMIN'
+        ? 'Server LMS belum mendukung notifikasi. Perbarui kode Apps Script ke versi 1.6: tempel ulang <b>Kode.gs</b> dan <b>Index.html</b>, simpan, lalu <b>Terapkan → Kelola penerapan → Versi baru</b>.'
+        : 'Fitur notifikasi sedang disiapkan admin. Silakan coba lagi nanti.', 'warn');
+      pasangKepala();
+    };
+    if (tab === 'kirim') return renderNotifKirim(el, kepala, params, pasangKepala).catch(belumAda);
+    if (tab === 'terkirim') return renderNotifTerkirim(el, kepala, pasangKepala).catch(belumAda);
+    return rpc('notif.daftar').catch(belumAda).then(function (d) {
+      if (!d) return;
       el.innerHTML = kepala + infoNotifHp() + '<div class="card">' +
         (d.item.length ? '<ul class="list notif-list">' + d.item.map(itemNotifHtml).join('') + '</ul>' : kosongHtml('Belum ada notifikasi.')) + '</div>';
       pasangKepala();
