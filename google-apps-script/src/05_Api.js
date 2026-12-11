@@ -22,6 +22,16 @@ function daftarRute_() {
     'auth.gantiSandi': { peran: SEMUA, tulis: true, bolehWajibGanti: true, fn: authGantiSandi_ },
     'profil.simpan': { peran: SEMUA, tulis: true, fn: profilSimpan_ },
     'kelas.daftar': { peran: SEMUA, fn: kelasDaftarRingkas_ },
+    // Notifikasi (kotak masuk semua peran; kirim untuk trainer & admin)
+    'notif.ringkas': { peran: SEMUA, fn: notifRingkas_ },
+    'notif.daftar': { peran: SEMUA, fn: notifDaftar_ },
+    'notif.dibaca': { peran: SEMUA, tulis: true, fn: notifTandaiDibaca_ },
+    'notif.opsi': { peran: STAF, fn: notifOpsi_ },
+    'notif.templatJadwal': { peran: STAF, fn: notifTemplatJadwal_ },
+    // Tanpa `tulis`: menulis di dalam kunci sendiri, lalu mengirim WhatsApp di luar kunci.
+    'notif.kirim': { peran: STAF, fn: notifKirim_ },
+    'notif.terkirim': { peran: STAF, fn: notifTerkirim_ },
+    'notif.hapus': { peran: STAF, tulis: true, fn: notifHapus_ },
     // Unggah lampiran (tanpa kunci: tidak menulis ke database, hanya ke Google Drive)
     'file.unggah': { peran: SEMUA, fn: fileUnggah_ },
 

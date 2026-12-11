@@ -436,8 +436,11 @@ VIEWS['TRAINER:jadwal'] = {
           return '<div class="day-group"><h3>' + fmtTgl(g.tanggal) + (g.tanggal === hari ? ' · Hari ini' : '') + '</h3><div class="card"><ul class="list">' + g.items.map(function (m) {
             return itemPertemuanHtml(m, {
               ekstra: function (x) {
-                if (x.status === 'BATAL' || x.tanggal > hari) return '';
-                return (x.jumlahPresensi ? '<span class="badge b-ok">' + x.jumlahPresensi + ' tercatat</span>' : '<span class="badge b-warn">Belum presensi</span>') + '<button class="btn sm sec" data-presensi="' + esc(x.id) + '">Presensi</button>';
+                var kabar = x.status !== 'BATAL' && x.tanggal >= hari && x.kelasId && x.jenis !== 'PTS'
+                  ? '<button class="btn sm out" data-kabari="' + esc(x.kelasId) + '" data-tanggal="' + esc(x.tanggal) + '" title="Kirim notifikasi jadwal ke siswa kelas ini">' + ikon('bell') + 'Kabari</button>'
+                  : '';
+                if (x.status === 'BATAL' || x.tanggal > hari) return kabar;
+                return kabar + (x.jumlahPresensi ? '<span class="badge b-ok">' + x.jumlahPresensi + ' tercatat</span>' : '<span class="badge b-warn">Belum presensi</span>') + '<button class="btn sm sec" data-presensi="' + esc(x.id) + '">Presensi</button>';
               },
             });
           }).join('') + '</ul></div></div>';
@@ -446,6 +449,7 @@ VIEWS['TRAINER:jadwal'] = {
       $('#next', el).onclick = function () { go('jadwal', { minggu: tambahHari(senin, 14) }); };
       $('#ini', el).onclick = function () { go('jadwal', {}); };
       $all('[data-presensi]', el).forEach(function (b) { b.onclick = function () { bukaPresensi(b.dataset.presensi, renderView); }; });
+      $all('[data-kabari]', el).forEach(function (b) { b.onclick = function () { go('notifikasi', { tab: 'kirim', kelas: b.dataset.kabari, tanggal: b.dataset.tanggal }); }; });
     });
   },
 };

@@ -134,5 +134,18 @@ function seedNura(g) {
   pts(siswa.ahmad, 'Bahasa Inggris', 'Reading comprehension & vocabulary untuk ulangan harian', lusa, '19:30', 90, 'Sabtu pagi');
   pts(siswa.dinda, 'TIU (Tes Intelegensi Umum)', 'Latihan deret angka & silogisme', logicAddDays_(hari, 4), '13:00', 60);
 
+  // 8) Notifikasi: pengumuman admin untuk semua, dan kabar jadwal dari trainer untuk X Reguler
+  //    (pertemuan terdekat; isinya dari tombol "Jadwal hari ini/besok" di aplikasi).
+  ok(g.call('notif.kirim', admin, {
+    sasaran: 'SEMUA', judul: 'Selamat datang di LMS Nura Education 👋',
+    pesan: 'Jadwal, materi, tugas, dan nilai kini bisa dilihat di sini. Pemberitahuan dari trainer & admin akan muncul di menu Notifikasi.\nPasang aplikasinya di HP agar lebih mudah dibuka.',
+  }), 'notif admin');
+  for (var d = 1; d < 8; d++) {
+    var t = g.call('notif.templatJadwal', asmar, { kelasId: k.X, tanggal: logicAddDays_(hari, d) });
+    if (!t.ok) continue;
+    ok(g.call('notif.kirim', asmar, { sasaran: 'KELAS', sasaranIds: [k.X], judul: t.data.judul, pesan: t.data.pesan, tautan: t.data.tautan }), 'notif jadwal');
+    break;
+  }
+
   return { kelas: k, trainer: trainer };
 }

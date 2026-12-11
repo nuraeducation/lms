@@ -585,19 +585,23 @@ function adminPertemuanSimpan_(ctx) {
   var status = lama && (lama.status === 'SELESAI' || lama.status === 'BATAL') ? lama.status : data.ruangId ? 'TERJADWAL' : 'KONFLIK';
   var simpan = Object.assign(data, { status: status, terkunci: true, diubah: now, diubahOleh: ctx.user.nama });
   var kabari = vBool_(p.kabariWa);
+  var kabariApp = vBool_(p.kabariApp);
   if (lama) {
     dbUbah_('Pertemuan', lama.id, simpan);
     catatLog_(ctx.user, 'PERTEMUAN_UBAH', data.tanggal + ' ' + data.mulai);
     var baru = Object.assign({}, lama, simpan);
-    var waId = kabari && status !== 'BATAL' && waPerubahanPenting_(lama, baru) ? waAntreKabar_('UBAH', lama, baru, ctx.user) : '';
-    return { id: lama.id, waIds: waId ? [waId] : [] };
+    var penting = status !== 'BATAL' && waPerubahanPenting_(lama, baru);
+    var waId = kabari && penting ? waAntreKabar_('UBAH', lama, baru, ctx.user) : '';
+    var notifUbah = kabariApp && penting ? notifKabarJadwal_('UBAH', lama, baru, ctx.user) : '';
+    return { id: lama.id, waIds: waId ? [waId] : [], notifId: notifUbah };
   }
   var id = idBaru_('T');
   var tambah = Object.assign({ id: id, slotId: '', sumber: 'MANUAL', jurnal: '' }, simpan);
   dbTambah_('Pertemuan', tambah);
   catatLog_(ctx.user, 'PERTEMUAN_TAMBAH', data.tanggal + ' ' + data.mulai);
   var waBaru = kabari ? waAntreKabar_('TAMBAH', null, tambah, ctx.user) : '';
-  return { id: id, waIds: waBaru ? [waBaru] : [] };
+  var notifBaru = kabariApp ? notifKabarJadwal_('TAMBAH', null, tambah, ctx.user) : '';
+  return { id: id, waIds: waBaru ? [waBaru] : [], notifId: notifBaru };
 }
 
 function adminPertemuanStatus_(ctx) {
@@ -625,7 +629,17 @@ function adminPertemuanStatus_(ctx) {
   dbUbah_('Pertemuan', m.id, patch);
   catatLog_(ctx.user, 'PERTEMUAN_' + aksi, m.tanggal + ' ' + m.mulai + ' ' + m.kelasId);
   var waId = '';
-  if (vBool_(p.kabariWa) && (aksi === 'BATAL' || (aksi === 'AKTIFKAN' && m.status === 'BATAL'))) {
+  var notifId = '';
+  var kabarStatus = aksi === 'BATAL' || (aksi === 'AKTIFKAN' && m.status === 'BATAL');
+  if (kabarStatus && m.jenis === 'PTS') {
+    var f0 = formatPertemuan_(m, petaData_());
+    notifId = notifPribadi_([m.siswaId, m.trainerId], aksi === 'BATAL' ? 'Sesi PTS dibatalkan' : 'Sesi PTS kembali dijadwalkan',
+      'PTS ' + (m.mapel || '') + ' pada ' + f0.hari + ', ' + logicTanggalPanjang_(m.tanggal) + ' pukul ' + m.mulai + '–' + m.selesai +
+      (aksi === 'BATAL' ? ' dibatalkan.' + (patch.catatan ? '\nAlasan: ' + patch.catatan : '') : ' kembali dijadwalkan.' + (f0.ruangNama ? '\n📍 ' + f0.ruangNama : '')), 'jadwal', ctx.user);
+  } else if (kabarStatus && vBool_(p.kabariApp)) {
+    notifId = notifKabarJadwal_(aksi, m, Object.assign({}, m, patch), ctx.user);
+  }
+  if (vBool_(p.kabariWa) && kabarStatus) {
     if (m.jenis === 'PTS') {
       var siswa = dbCari_('Pengguna', m.siswaId);
       var f = formatPertemuan_(m, petaData_());
@@ -637,7 +651,7 @@ function adminPertemuanStatus_(ctx) {
     }
   }
   var sinkron = aksi === 'BUKA_KUNCI' ? sinkronJikaOtomatis_(ctx.user) : null;
-  return { sinkron: sinkron, waIds: waId ? [waId] : [] };
+  return { sinkron: sinkron, waIds: waId ? [waId] : [], notifId: notifId };
 }
 
 function adminPertemuanHapus_(ctx) {
@@ -709,6 +723,12 @@ function adminPengaturanSimpan_(ctx) {
       .filter(function (x) { return /^[a-z0-9]{1,10}$/.test(x); })
       .join(','),
   });
+  if (p.notifSimpanHari !== undefined) {
+    pengaturanSimpan_({
+      notifWaTrainer: vBool_(p.notifWaTrainer) ? 'TRUE' : 'FALSE',
+      notifSimpanHari: vAngka_(p.notifSimpanHari, 'Lama penyimpanan notifikasi', { wajib: true, bulat: true, min: 7, maks: 365 }),
+    });
+  }
   if (p.ptsAktif !== undefined) {
     pengaturanSimpan_({
       ptsAktif: vBool_(p.ptsAktif) ? 'TRUE' : 'FALSE',

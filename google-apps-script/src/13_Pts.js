@@ -91,6 +91,14 @@ function siswaPtsAjukan_(ctx) {
   var baris = Object.assign({ id: idBaru_('Q'), siswaId: ctx.user.id, status: 'MENUNGGU', trainerId: '', pertemuanId: '', alasan: '', dibuat: sekarangIso_(), diproses: '', diprosesOleh: '' }, data);
   dbTambah_('PTS', baris);
   catatLog_(ctx.user, 'PTS_AJUKAN', data.mapel + ' ' + data.tanggal + ' ' + data.mulai);
+  notifBuat_({
+    jenis: 'PTS',
+    judul: 'Permintaan PTS baru — ' + ctx.user.nama,
+    pesan: data.mapel + ' · usulan ' + HARI[logicWeekday_(data.tanggal)] + ', ' + logicTanggalPanjang_(data.tanggal) + ' pukul ' + data.mulai + ' (' + data.durasi + ' menit)\nTopik: ' + data.topik,
+    sasaran: 'PERAN',
+    sasaranIds: [PERAN.ADMIN],
+    tautan: 'pts',
+  }, ctx.user);
   return { id: baris.id };
 }
 
@@ -236,15 +244,23 @@ function adminPtsJadwalkan_(ctx) {
   dbUbah_('PTS', x.id, { status: 'DIJADWALKAN', trainerId: data.trainerId, pertemuanId: pertemuanId, alasan: '', diproses: now, diprosesOleh: ctx.user.nama });
   catatLog_(ctx.user, lamaM ? 'PTS_UBAH_JADWAL' : 'PTS_JADWALKAN', siswa.nama + ' · ' + x.mapel + ' · ' + data.tanggal + ' ' + data.mulai);
 
+  var f = formatPertemuan_(Object.assign({ id: pertemuanId }, isi), petaData_());
+  var rincian = f.hari + ', ' + logicTanggalPanjang_(f.tanggal) + '\n⏰ ' + f.mulai + '–' + f.selesai + '\n📖 ' + x.mapel + '\n👤 ' + f.trainerNama + (f.ruangNama ? '\n📍 ' + f.ruangNama : '');
+  var notifIds = [
+    notifPribadi_([siswa.id], lamaM ? 'Jadwal PTS diubah' : 'PTS Anda dijadwalkan', rincian, 'pts', ctx.user),
+    notifPribadi_([data.trainerId], (lamaM ? 'Jadwal PTS diubah — ' : 'Sesi PTS baru — ') + siswa.nama, rincian + '\nTopik: ' + x.topik, 'jadwal', ctx.user),
+  ].filter(Boolean);
+  if (lamaM && lamaM.trainerId && lamaM.trainerId !== data.trainerId) {
+    notifIds.push(notifPribadi_([lamaM.trainerId], 'Sesi PTS dialihkan — ' + siswa.nama, 'Sesi PTS ' + x.mapel + ' yang semula Anda ampu kini ditangani ' + f.trainerNama + '.', 'jadwal', ctx.user));
+  }
   var waId = '';
   if (vBool_(p.kabariWa)) {
-    var f = formatPertemuan_(Object.assign({ id: pertemuanId }, isi), petaData_());
     var set = pengaturanSemua_();
     waId = ptsAntreWa_(siswa, (lamaM ? '📢 *Perubahan jadwal PTS*' : '✅ *PTS Anda dijadwalkan*') + '\n\nHalo ' + siswa.nama + ', sesi Private Tutoring Session Anda:\n' +
       '🗓 ' + f.hari + ', ' + logicTanggalPanjang_(f.tanggal) + '\n⏰ ' + f.mulai + '–' + f.selesai + '\n📖 ' + x.mapel + '\n👤 ' + f.trainerNama + (f.ruangNama ? '\n📍 ' + f.ruangNama : '') +
       '\n\nSampai jumpa!\n— ' + set.namaLembaga, pertemuanId, ctx.user);
   }
-  return { pertemuanId: pertemuanId, waIds: waId ? [waId] : [] };
+  return { pertemuanId: pertemuanId, waIds: waId ? [waId] : [], notifIds: notifIds };
 }
 
 function adminPtsTolak_(ctx) {
@@ -260,12 +276,17 @@ function adminPtsTolak_(ctx) {
   dbUbah_('PTS', x.id, { status: m ? 'DIBATALKAN' : 'DITOLAK', alasan: alasan, diproses: now, diprosesOleh: ctx.user.nama });
   var siswa = dbCari_('Pengguna', x.siswaId);
   catatLog_(ctx.user, m ? 'PTS_BATAL' : 'PTS_TOLAK', (siswa ? siswa.nama : x.siswaId) + ' · ' + x.mapel);
+  var notifId = siswa
+    ? notifPribadi_([siswa.id].concat(m && m.trainerId ? [m.trainerId] : []), m ? 'Sesi PTS dibatalkan' : 'Permintaan PTS belum dapat dijadwalkan',
+      'PTS ' + x.mapel + (m ? ' pada ' + HARI[logicWeekday_(m.tanggal)] + ', ' + logicTanggalPanjang_(m.tanggal) + ' pukul ' + m.mulai : '') + '\nAlasan: ' + alasan +
+      (m ? '' : '\n\nSilakan ajukan waktu lain melalui menu Request PTS.'), 'pts', ctx.user)
+    : '';
   var waId = '';
   if (siswa && vBool_(p.kabariWa)) {
     waId = ptsAntreWa_(siswa, 'ℹ️ *Permintaan PTS ' + x.mapel + '*\n\nHalo ' + siswa.nama + ', mohon maaf, ' + (m ? 'sesi PTS Anda dibatalkan' : 'permintaan PTS Anda belum dapat dijadwalkan') + '.\nAlasan: ' + alasan +
       '\n\nSilakan ajukan waktu lain melalui aplikasi.\n— ' + pengaturanSemua_().namaLembaga, m ? m.id : '', ctx.user);
   }
-  return { waIds: waId ? [waId] : [] };
+  return { waIds: waId ? [waId] : [], notifId: notifId };
 }
 
 /** Antrekan pesan WhatsApp pribadi ke siswa (bila WA aktif dan nomor siswa valid). */

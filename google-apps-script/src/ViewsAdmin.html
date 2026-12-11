@@ -473,6 +473,17 @@ function renderPertemuan(el, params) {
 function kabarWaBawaan(wa, tanggal) {
   return !!(wa && wa.aktif && wa.kabarPerubahan && tanggal >= wa.hariIni && tanggal <= tambahHari(wa.hariIni, wa.hariKabar));
 }
+/** Notifikasi aplikasi dicentang bawaan untuk pertemuan hari ini sampai 14 hari ke depan. */
+function cekKabarAppHtml(tanggal, teks) {
+  var hari = hariIniLokal();
+  var dekat = tanggal >= hari && tanggal <= tambahHari(hari, 14);
+  return '<label class="check" style="margin-top:12px"><input type="checkbox" id="kabari-app"' + (dekat ? ' checked' : '') + '><span>🔔 ' + teks +
+    '<br><span class="muted small">Muncul di menu Notifikasi siswa dan trainer kelas.</span></span></label>';
+}
+function kabariAppDipilih(el) {
+  var c = $('#kabari-app', el);
+  return !!(c && c.checked);
+}
 function cekKabarWaHtml(wa, tanggal, teks, ket) {
   if (!wa || !wa.aktif) return '';
   return '<label class="check" style="margin-top:12px"><input type="checkbox" name="kabariWa" id="kabari-wa"' + (kabarWaBawaan(wa, tanggal) ? ' checked' : '') + '><span>💬 ' + teks +
@@ -495,6 +506,7 @@ function formPertemuan(m, o, wa) {
     data.id = m.id;
     data.paksa = !!paksa;
     data.kabariWa = !!($('#kabari-wa', modalEl) && $('#kabari-wa', modalEl).checked);
+    data.kabariApp = kabariAppDipilih(modalEl);
     return rpc('admin.pertemuan.simpan', data).then(function (r) {
       if (r.perluKonfirmasi) {
         return konfirmasi('Terdapat bentrok:<ul style="margin:8px 0 0 18px">' + r.konflik.map(function (k) { return '<li>' + esc(k) + '</li>'; }).join('') + '</ul><p style="margin-top:8px">Tetap simpan?</p>', { ya: 'Tetap simpan', bahaya: true }).then(function (ya) {
@@ -520,6 +532,7 @@ function formPertemuan(m, o, wa) {
       o.trainer.map(function (t) { return '<option value="' + esc(t.id) + '"' + (t.id === m.trainerId ? ' selected' : '') + '>' + esc(t.nama) + '</option>'; }).join('') + '</select></label>' +
       '<label class="field"><span>Ruang</span><select class="input" name="ruangId"><option value="AUTO"' + (m.ruangId === 'AUTO' ? ' selected' : '') + '>Pilih otomatis (ruang kosong)</option>' + opsiHtml(o.ruang, m.ruangId === 'AUTO' ? '' : m.ruangId, '— tanpa ruang —') + '</select></label></div>' +
       '<label class="field"><span>Catatan</span><input class="input" name="catatan" value="' + esc(m.catatan || '') + '" placeholder="mis. Pengganti pertemuan 12 Des"></label></form>' +
+      cekKabarAppHtml(m.tanggal, baru ? 'Beri tahu kelas lewat notifikasi aplikasi' : 'Beri tahu kelas lewat notifikasi aplikasi bila jam, tanggal, ruang, atau trainer berubah') +
       cekKabarWaHtml(wa, m.tanggal, baru ? 'Kabari grup WhatsApp kelas tentang pertemuan tambahan ini' : 'Kabari grup WhatsApp kelas bila jam, tanggal, ruang, atau trainer berubah'),
     tombol: [{ teks: 'Batal', kelas: 'out' }, { teks: 'Simpan', aksi: function (md) { return kirim(md.el, false); } }],
   });
@@ -529,7 +542,7 @@ function menuPertemuan(m, wa) {
   var kabari = function (md) { var c = $('#kabari-wa', md.el); return !!(c && c.checked); };
   var aksi = function (a, extra) {
     return function (md) {
-      var data = Object.assign({ id: m.id, aksi: a, kabariWa: md ? kabari(md) : false }, extra || {});
+      var data = Object.assign({ id: m.id, aksi: a, kabariWa: md ? kabari(md) : false, kabariApp: md ? kabariAppDipilih(md.el) : false }, extra || {});
       return rpc('admin.pertemuan.status', data).then(function (r) {
         toast('Pertemuan diperbarui.' + ringkasSinkron(r.sinkron), 'ok');
         renderView();
@@ -541,6 +554,7 @@ function menuPertemuan(m, wa) {
   var bergrup = pts ? !!(wa && wa.aktif) : wa && wa.kelasBergrup && wa.kelasBergrup[m.kelasId];
   var tombol = [{ teks: 'Tutup', kelas: 'out' }];
   if (pts) tombol.push({ teks: '🎓 Kelola di Request PTS', kelas: 'sec', aksi: function () { go('pts', { id: m.ptsId }); } });
+  if (!pts && m.status !== 'BATAL' && m.tanggal >= hariIniLokal()) tombol.push({ teks: '🔔 Kirim notifikasi', kelas: 'sec', aksi: function () { go('notifikasi', { tab: 'kirim', kelas: m.kelasId, tanggal: m.tanggal }); } });
   if (!pts && bergrup && m.status === 'TERJADWAL') tombol.push({ teks: '💬 Kirim pengingat', kelas: 'sec', aksi: function (md) { md.tutup(); kirimPengingatWa(m); return false; } });
   if (m.status === 'BATAL') tombol.push({ teks: 'Aktifkan kembali', kelas: 'sec', aksi: aksi('AKTIFKAN') });
   else tombol.push({ teks: 'Batalkan pertemuan', kelas: 'danger', aksi: function (md) { return aksi('BATAL', { alasan: $('#alasan', md.el).value })(md); } });
@@ -562,6 +576,8 @@ function menuPertemuan(m, wa) {
       (pts ? '<p class="small" style="margin-top:12px">Sesi <b>Private Tutoring Session</b>. Ubah waktu, trainer, atau ruang dari menu <b>Request PTS</b>. Menghapus sesi mengembalikan permintaannya ke status menunggu.</p>' :
         '<ul class="small" style="margin:12px 0 0 18px;padding:0"><li><b>Batalkan</b>: pertemuan ditiadakan (mis. libur) dan tidak dibuat ulang otomatis.</li><li><b>Kunci</b>: otomasi tidak akan mengubah pertemuan ini.</li><li><b>Buka kunci</b>: kembali mengikuti pola mingguan & rotasi otomatis.</li></ul>') +
       (m.status !== 'BATAL' ? '<label class="field" style="margin-top:12px"><span>Alasan pembatalan (opsional)</span><input class="input" id="alasan" placeholder="mis. Libur nasional"></label>' : '') +
+      (pts ? '<p class="muted small" style="margin-top:12px">🔔 Siswa dan trainer sesi ini otomatis menerima notifikasi bila sesi dibatalkan atau diaktifkan kembali.</p>'
+        : cekKabarAppHtml(m.tanggal, m.status === 'BATAL' ? 'Beri tahu kelas lewat notifikasi aplikasi bila pertemuan diaktifkan kembali' : 'Beri tahu kelas lewat notifikasi aplikasi bila pertemuan dibatalkan')) +
       (bergrup ? (pts ? cekKabarWaHtml(wa, m.tanggal, m.status === 'BATAL' ? 'Kabari siswa bila sesi diaktifkan kembali' : 'Kabari siswa bila sesi dibatalkan', 'Dikirim ke nomor WhatsApp siswa (bila sudah diisi di profilnya).')
         : cekKabarWaHtml(wa, m.tanggal, m.status === 'BATAL' ? 'Kabari grup WhatsApp bila pertemuan diaktifkan kembali' : 'Kabari grup WhatsApp bila pertemuan dibatalkan')) : ''),
     tombol: tombol,
@@ -723,6 +739,10 @@ VIEWS.pengaturan = {
         '<h3 style="margin-top:6px">🎓 Private Tutoring Session (PTS)</h3>' +
         '<label class="check"><input type="checkbox" name="ptsAktif" id="pts-aktif"' + (p.pts.aktif ? ' checked' : '') + '><span>Siswa dapat mengajukan PTS dari aplikasi</span></label>' +
         '<label class="field"><span>Keterangan untuk siswa</span><textarea class="input" name="ptsInfo" rows="3" maxlength="1000" placeholder="mis. Biaya PTS Rp75.000/sesi, dibayar di front office. Permintaan dikonfirmasi maksimal 1×24 jam.">' + esc(p.pts.info) + '</textarea><small>Tampil di halaman Request PTS siswa.</small></label>' +
+        '<h3 style="margin-top:6px">🔔 Notifikasi</h3>' +
+        '<label class="check"><input type="checkbox" name="notifWaTrainer"' + (p.notif.waTrainer ? ' checked' : '') + '><span>Trainer boleh meneruskan notifikasi ke grup WhatsApp kelasnya<br><span class="muted small">Berlaku bila pengingat WhatsApp aktif. Admin selalu boleh.</span></span></label>' +
+        '<label class="field"><span>Simpan notifikasi selama</span><select class="input" name="notifSimpanHari">' + [30, 60, 90, 180, 365].map(function (n) { return '<option value="' + n + '"' + (n === p.notif.simpanHari ? ' selected' : '') + '>' + n + ' hari</option>'; }).join('') +
+        ([30, 60, 90, 180, 365].indexOf(p.notif.simpanHari) < 0 ? '<option value="' + p.notif.simpanHari + '" selected>' + p.notif.simpanHari + ' hari</option>' : '') + '</select><small>Notifikasi yang lebih lama dihapus oleh pemeliharaan harian.</small></label>' +
         '<div><button class="btn" type="submit">Simpan pengaturan</button></div></form></div></div>' +
         '<div class="stack"><div class="card"><div class="card-head"><h2>Otomasi terjadwal</h2></div><div class="card-body"><form class="form" id="form-oto">' +
         '<label class="check"><input type="checkbox" name="mingguan"' + (o.mingguan ? ' checked' : '') + '><span><b>Buat jadwal & rotasi ruang mingguan</b><br><span class="muted small">Menambah pertemuan untuk minggu-minggu ke depan sesuai pola.</span></span></label>' +
@@ -780,7 +800,7 @@ VIEWS.pengaturan = {
 };
 
 /* ---------------------------------------------------------------- WhatsApp */
-var WA_JENIS = { H1: 'Pengingat H-1', HARI_H: 'Pengingat hari-H', PERUBAHAN: 'Perubahan jadwal', MANUAL: 'Kirim manual', TES: 'Uji kirim', PTS: 'PTS (pribadi)' };
+var WA_JENIS = { H1: 'Pengingat H-1', HARI_H: 'Pengingat hari-H', PERUBAHAN: 'Perubahan jadwal', MANUAL: 'Kirim manual', TES: 'Uji kirim', PTS: 'PTS (pribadi)', NOTIF: 'Notifikasi' };
 var WA_TEMPLAT = [
   { k: 'templatH1', jenis: 'H1', judul: 'Pengingat H-1', ket: 'Dikirim sehari sebelum tatap muka, satu pesan per kelas berisi semua pertemuan hari itu.' },
   { k: 'templatHariH', jenis: 'HARI_H', judul: 'Pengingat hari-H', ket: 'Dikirim beberapa saat sebelum setiap pertemuan dimulai.' },

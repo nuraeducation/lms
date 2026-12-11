@@ -6,4 +6,6 @@
     <string name="coba_lagi">Coba lagi</string>
     <string name="pilih_file">Pilih file</string>
     <string name="tidak_ada_aplikasi">Tidak ada aplikasi untuk membuka tautan ini.</string>
+    <string name="kanal_pesan">Pesan &amp; pemberitahuan</string>
+    <string name="kanal_pesan_ket">Pesan dari trainer dan admin, serta pemberitahuan jadwal dan PTS.</string>
 </resources>

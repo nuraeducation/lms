@@ -152,6 +152,7 @@ function jalankanOtomasiHarian_(user) {
     sesiDibersihkan: bersihkanSesi_(),
     logDipangkas: pangkasLog_(),
     riwayatWaDipangkas: waPangkasRiwayat_(),
+    notifikasiDipangkas: notifPangkas_(),
   };
   pengaturanSimpan_({ otomasiTerakhirHarian: sekarangIso_() });
   catatLog_(user || null, 'OTOMASI_HARIAN', hasil);

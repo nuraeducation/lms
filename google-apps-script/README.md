@@ -12,6 +12,8 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
 
 > **Aplikasi Android.** Aplikasi **Nura LMS** (±0,2 MB, Android 6 ke atas) membuka tampilan GitHub Pages di dalam aplikasi sendiri dan diterbitkan otomatis di GitHub Releases. Lihat [Aplikasi Android](#aplikasi-android).
 
+> **Notifikasi (versi 1.6).** Trainer dan admin dapat mengirim pemberitahuan, mis. *jadwal malam ini*, langsung ke siswa di aplikasi. Perubahan jadwal dan kabar PTS juga dikirim otomatis. Di aplikasi Android, pemberitahuan muncul di HP walau aplikasi ditutup. Lihat [Notifikasi](#notifikasi).
+
 > **iPhone.** Siswa dapat memasang Nura LMS di layar utama iPhone langsung dari Safari, gratis dan tanpa App Store. Aplikasi iPhone asli juga sudah disiapkan dan lulus uji di simulator; untuk menerbitkannya di App Store/TestFlight dibutuhkan akun Apple Developer. Lihat [Aplikasi iPhone](#aplikasi-iphone).
 
 ## Fitur per peran
@@ -24,6 +26,7 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
 - Tugas / latihan soal: buka file lampiran dari trainer, lalu jawab dengan teks, tautan, atau unggah file
 - Nilai, umpan balik, kunci & pembahasan (bila diizinkan trainer), riwayat presensi
 - **Request PTS (Private Tutoring Session)**: ajukan sesi privat (mapel, topik, tanggal, jam, durasi 60/90/120 menit, waktu alternatif), pantau statusnya, dan batalkan bila perlu. Sesi yang dijadwalkan admin muncul di jadwal siswa
+- **Notifikasi** dari trainer & admin (mis. jadwal malam ini, kelas libur, pengingat tugas), dengan lencana jumlah pesan baru di menu dan lonceng
 
 **Trainer**
 - Unggah materi (file/tautan/teks) untuk kelas yang diampu, simpan sebagai draf atau terbitkan
@@ -31,6 +34,7 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
 - **Lampirkan file apa pun** ke kuis maupun tugas/latihan soal (hingga 10 file per evaluasi) dan ke **setiap soal** (gambar grafik, audio listening, dll.). Lampiran kuis baru terlihat siswa setelah kuis dimulai
 - Pengolahan hasil: statistik (rata-rata, tertinggi, terendah, % tuntas KKM), **analisis butir soal**, penilaian esai & tugas dengan umpan balik, reset jawaban agar siswa mengulang, **ekspor ke Google Sheets**
 - Jadwal mengajar, **presensi** (Hadir/Izin/Sakit/Alpa) & jurnal pertemuan, rekap nilai & kehadiran per kelas. Sesi PTS yang diampu ikut tampil, dan presensinya hanya berisi siswa yang meminta sesi itu
+- **Kirim notifikasi** ke kelas yang diampu: isi otomatis *Jadwal hari ini/besok* dari jadwal kelas, kirim sekarang atau dijadwalkan, lihat berapa siswa sudah membaca, dan tarik kembali bila keliru
 
 **Admin**
 - Kelola **siswa, trainer, admin**: tambah, ubah, reset sandi, nonaktifkan, hapus permanen, **impor massal** dari Excel/Sheets
@@ -39,6 +43,7 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
 - **Request PTS**: tinjau permintaan siswa, jadwalkan (trainer & ruang dapat dipilih otomatis, bentrok diperiksa) atau tolak dengan alasan, dan kabari siswa lewat WhatsApp pribadi
 - Tombol **Isi data awal Nura** untuk mengisi trainer, ruang, dan pengampu Nura Education sekali klik
 - **Pengingat jadwal tatap muka ke grup WhatsApp kelas** — otomatis & manual (lihat di bawah)
+- **Notifikasi** ke semua pengguna, per peran (semua siswa/trainer/admin), per kelas, atau ke orang tertentu
 - Pengaturan (termasuk batas ukuran file dan daftar ekstensi yang diblokir), pemicu otomatis (mingguan & harian), dan log aktivitas
 
 ## Jadwal & rotasi ruang: otomatis + manual
@@ -163,6 +168,42 @@ WhatsApp resmi (Cloud API Meta) **tidak dapat mengirim ke grup**, sehingga aplik
 
 **Risiko yang perlu diketahui**: gateway berbasis WhatsApp biasa bukan layanan resmi Meta. Nomor yang mengirim pesan massal ke banyak orang tak dikenal dapat diblokir WhatsApp. Pengingat ke grup kelas sendiri (beberapa pesan per hari) umumnya aman, tetapi tetap gunakan nomor khusus lembaga. Token disimpan di *Script Properties* (tidak di Spreadsheet) dan tidak pernah dikirim kembali ke browser.
 
+## Notifikasi
+
+Menu **Notifikasi** (semua peran) berisi pesan dari trainer & admin serta pemberitahuan otomatis. Jumlah pesan baru tampil sebagai lencana merah di menu, di lonceng kanan atas (HP), dan di judul tab browser. Pesan terbaru juga muncul sebagai pita di **Beranda**. Saat aplikasi terbuka, pesan baru diperiksa sekitar setiap 1,5 menit dan muncul sebagai kotak kecil di pojok layar.
+
+### Mengirim notifikasi (trainer & admin)
+
+1. Buka **Notifikasi → Kirim**.
+2. Pilih penerima:
+   - **Trainer**: kelas yang diampunya (siswa kelas itu dan trainer lain yang mengajar di kelas itu).
+   - **Admin**: *Semua pengguna*, *Per peran* (semua siswa / trainer / admin), *Per kelas*, atau *Orang tertentu* (cari nama).
+3. Tulis judul & pesan, atau ketuk salah satu isian cepat:
+   - **🗓️ Jadwal hari ini / Jadwal besok** (pilih satu kelas lebih dulu): judul & pesan diisi dari jadwal kelas itu, lengkap dengan jam, mapel, ruang, trainer, dan catatan. Judulnya otomatis menjadi *Jadwal malam ini* bila semua pertemuan mulai pukul 18.00 atau lebih.
+   - Contoh **Kelas libur**, **Pengingat tugas**, dan **Pindah ruang**: ganti bagian dalam [kurung siku].
+4. (Opsional) **Tombol di notifikasi** mengarahkan siswa ke menu Jadwal, Materi, Evaluasi, Nilai, atau PTS.
+5. **Waktu kirim**: *Sekarang*, atau *Jadwalkan…* hingga 30 hari ke depan. Pesan terjadwal baru terlihat penerima pada waktunya.
+6. (Opsional, kirim per kelas) **Teruskan juga ke grup WhatsApp kelas**. Pilihan ini tampil bila [WhatsApp](#pengingat-jadwal-ke-grup-whatsapp) sudah tersambung. Trainer boleh memakainya kecuali dimatikan admin di **Pengaturan & Otomasi → Notifikasi**.
+
+Jalan pintas: tombol **🔔 Kabari** pada jadwal trainer, dan **🔔 Kirim notifikasi** di menu pertemuan (**Jadwal & Rotasi → Lainnya**). Keduanya membuka formulir dengan jadwal kelas pada tanggal itu sudah terisi.
+
+Tab **Terkirim** menampilkan jumlah penerima yang sudah melihat (*Dilihat 12/30*) dan status WhatsApp. **Tarik** menghapus notifikasi dari aplikasi semua penerima dan membatalkan pesan WhatsApp yang belum terkirim. Pesan WhatsApp yang sudah terkirim tidak dapat ditarik. Trainer hanya dapat menarik pesannya sendiri; admin dapat menarik semua.
+
+### Pemberitahuan otomatis
+
+| Kejadian | Penerima |
+|---|---|
+| Admin mengubah jam/tanggal/ruang/trainer, membatalkan, mengaktifkan kembali, atau menambah pertemuan dengan centang **🔔 Beri tahu kelas lewat notifikasi aplikasi** (otomatis tercentang untuk pertemuan 14 hari ke depan) | siswa & trainer kelas itu |
+| Siswa mengajukan PTS | semua admin |
+| Admin menjadwalkan, mengubah, menolak, atau membatalkan PTS | siswa yang meminta dan trainer PTS (termasuk trainer lama bila diganti) |
+
+Bagi pengguna baru, notifikasi yang dikirim sebelum akunnya dibuat tidak dihitung sebagai pesan baru. Notifikasi dihapus otomatis setelah 90 hari (dapat diubah menjadi 30–365 hari di **Pengaturan & Otomasi → Notifikasi**).
+
+### Notifikasi di HP
+
+- **Aplikasi Android (versi terbaru):** pesan baru muncul di bilah notifikasi HP walau aplikasi ditutup. Mengetuk notifikasi membuka menu Notifikasi. Android memeriksa pesan baru **sekitar setiap 15 menit** (aturan hemat baterai Android). Pada mode hemat baterai atau HP yang lama tidak dipakai, jedanya bisa lebih lama. Saat pertama dibuka, Android 13 ke atas meminta izin **Izinkan notifikasi**. Bila izin ditolak, menu Notifikasi menampilkan cara mengaktifkannya kembali. Notifikasi HP berhenti saat pengguna keluar (logout).
+- **iPhone & browser:** notifikasi tampil saat LMS dibuka (lencana, pita, kotak kecil). Notifikasi di layar kunci iPhone belum tersedia, karena pengiriman *push* Apple membutuhkan server khusus yang tidak tersedia di Apps Script. Untuk kabar yang harus segera diterima, centang **Teruskan juga ke grup WhatsApp kelas**.
+
 ---
 
 ## Cara memasang (tanpa coding)
@@ -222,6 +263,8 @@ Tempel ulang `Kode.gs` dan `Index.html`, simpan, lalu **Terapkan → Kelola pene
 1. Klik **Isi data awal Nura**. Bila ruang/trainer Nura sudah dibuat manual, data itu dipakai, tidak digandakan, dan Ruang 2 ditandai cadangan.
 2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
 3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
+
+**Versi 1.6** menambah [Notifikasi](#notifikasi): pesan dari trainer & admin ke siswa (per kelas, per peran, perorangan, atau semua), isian cepat *jadwal hari ini/besok*, pengiriman terjadwal, penerusan ke grup WhatsApp, pemberitahuan otomatis untuk perubahan jadwal & PTS, serta notifikasi HP di aplikasi Android. **Tempel ulang `Kode.gs` dan `Index.html`, lalu terapkan versi baru**. Tidak ada izin baru. Tab *Notifikasi* dan *NotifDibaca* dibuat otomatis. GitHub Pages terbit otomatis. Agar notifikasi muncul di HP, pengguna Android perlu memasang APK terbaru (lihat [Memasang di HP](#memasang-di-hp)).
 
 **Versi 1.5** menambah [versi iPhone](#aplikasi-iphone): tombol **Pasang di iPhone** di halaman masuk GitHub Pages dengan panduan *Tambahkan ke Layar Utama*, halaman yang tetap terbuka dari ikon layar utama saat tidak ada koneksi (dengan tombol **Coba lagi**), dan proyek aplikasi iPhone asli. Server tidak berubah, jadi menempel ulang kode Apps Script tidak wajib. GitHub Pages terbit otomatis.
 
@@ -297,13 +340,14 @@ Aplikasi **Nura LMS** untuk HP Android (6.0 ke atas, ±0,2 MB) membuka tampilan 
 - **Unggah file & foto.** Tombol pilih file membuka penyimpanan HP. Di Android 10 ke atas tersedia juga pilihan **Kamera**, dan fotonya disimpan di *Galeri › Pictures › Nura LMS*.
 - **Tautan luar.** Google Drive, YouTube, WhatsApp, telepon, dan situs lain dibuka di aplikasinya masing-masing. Hanya halaman LMS yang dibuka di dalam aplikasi.
 - **Tombol kembali** kembali ke halaman sebelumnya dan keluar dari video layar penuh. Bila koneksi terputus, tampil layar **Tidak dapat terhubung** dengan tombol **Coba lagi**.
+- **Notifikasi di HP** (sejak versi 1.6): pesan dari trainer & admin muncul di bilah notifikasi walau aplikasi ditutup, diperiksa sekitar setiap 15 menit tanpa layanan pihak ketiga. Lihat [Notifikasi di HP](#notifikasi-di-hp).
 
 ### Memasang di HP
 
 1. Di HP Android, buka `https://nuraeducation.github.io/lms/` di Chrome, lalu ketuk **Unduh aplikasi Android** di halaman masuk. Tautan langsung yang selalu mengarah ke versi terbaru: `https://github.com/nuraeducation/lms/releases/latest/download/nura-lms.apk`.
 2. Buka file `nura-lms.apk` yang terunduh. Bila muncul *"HP Anda tidak diizinkan memasang aplikasi tak dikenal dari sumber ini"*, ketuk **Setelan → Izinkan dari sumber ini**, kembali, lalu ketuk **Instal**.
 3. Bila **Google Play Protect** memperingatkan bahwa aplikasi tidak dikenal, ketuk **Detail selengkapnya → Tetap instal**. Peringatan ini wajar untuk aplikasi yang dipasang di luar Play Store.
-4. Buka **Nura LMS** dari layar utama dan login dengan akun yang sama seperti di web.
+4. Buka **Nura LMS** dari layar utama dan login dengan akun yang sama seperti di web. Bila muncul *"Izinkan Nura LMS mengirim notifikasi?"*, ketuk **Izinkan**.
 
 Versi baru dipasang dengan cara yang sama, menimpa versi lama. Data login tetap tersimpan.
 
@@ -405,6 +449,7 @@ src/
   11_WhatsApp.js    antrean pesan, pengingat H-1/hari-H, kabar perubahan, gateway Fonnte/webhook
   12_DataAwal.js    data awal Nura Education (trainer, ruang utama/cadangan, pengampu)
   13_Pts.js         request Private Tutoring Session (siswa mengajukan, admin menjadwalkan/menolak)
+  14_Notifikasi.js  notifikasi: kirim/jadwalkan/tarik, penerima & hak akses, isian jadwal, pemberitahuan otomatis
   Index.html, Styles.html, Logo.html, App.html, ViewsSiswa.html, ViewsTrainer.html, ViewsAdmin.html
 tools/build.mjs     menyusun dist/ (versi salin-tempel)
 tools/build-sim.mjs menyusun sim/dist/index.html (simulasi di browser)
@@ -442,6 +487,7 @@ Pratinjau lokal menjalankan kode server yang sama di atas tiruan Google Sheets/D
 - **Jenis file**: semua jenis file boleh diunggah. Admin dapat memblokir ekstensi tertentu (mis. `exe, bat, apk`) dan mengatur ukuran maksimal (bawaan 10 MB, paling besar 25 MB) di **Pengaturan & Otomasi**. Video besar sebaiknya diunggah ke YouTube/Drive lalu dibagikan sebagai tautan.
 - **File materi & tugas** di Google Drive dibagikan "siapa saja yang memiliki tautan" agar siswa tanpa akun Google bisa membukanya. Tautan hanya ditampilkan ke siswa di kelas terkait, tetapi siapa pun yang memegang tautan tetap dapat membuka file. Jangan unggah dokumen rahasia. Pada akun Google Workspace yang melarang berbagi publik, file tetap tersimpan, tetapi siswa perlu login Google untuk membukanya.
 - **Kuota Google (akun gratis)**: sekitar 30 eksekusi bersamaan per pemilik skrip, waktu pemicu total ±90 menit/hari (pemicu WhatsApp 10 menit memakai sebagian kecil kuota ini), dan ±20.000 panggilan layanan eksternal per hari. Cocok untuk lembaga hingga ratusan siswa. Bila pada jam sibuk muncul pesan "Server sedang sibuk", minta pengguna mencoba lagi beberapa detik kemudian. Untuk ribuan pengguna aktif bersamaan, gunakan versi Next.js di root repositori.
+- **Notifikasi** disimpan di tab *Notifikasi* (satu baris per pesan) dan *NotifDibaca* (kapan terakhir tiap pengguna membuka menu Notifikasi). Penerima ditentukan saat pesan dibaca, jadi siswa yang pindah kelas langsung mengikuti notifikasi kelas barunya. Aplikasi Android menyimpan token sesi di penyimpanan pribadi aplikasi untuk memeriksa pesan baru dan menghapusnya saat pengguna keluar. Isi notifikasi tampil di layar kunci HP sesuai setelan HP masing-masing, jadi jangan kirim data rahasia lewat notifikasi.
 - **Akun Google Workspace for Education** kadang membatasi opsi "Anyone" menjadi "Siapa saja di domain". Hubungi admin Workspace bila siswa tidak bisa membuka tautan.
 - **Tampilan GitHub Pages**: token sesi disimpan di browser (bukan cookie) dan dikirim di badan permintaan, sehingga situs lain tidak dapat menumpang sesi pengguna. Halaman memakai *Content Security Policy* yang hanya mengizinkan koneksi ke `script.google.com` dan `script.googleusercontent.com`.
 - **Lupa kata sandi**: admin mengatur ulang sandi trainer/siswa dari menu Pengguna (aplikasi tidak mengirim email). Bila **admin** sendiri lupa sandinya, buka Spreadsheet database dengan akun Google pemilik/editor, lalu pilih menu **Nura LMS → Atur ulang sandi admin**. Kata sandi sementara baru tampil di kotak dialog (wajib diganti saat login), sesi lama akun itu diakhiri, dan blokir percobaan login dibuka. Menu **Siapkan / perbaiki database** tidak mengubah sandi admin yang sudah ada.

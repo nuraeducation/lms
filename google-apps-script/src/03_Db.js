@@ -355,6 +355,10 @@ function pengaturanSemua_() {
       aktif: String(out.ptsAktif).toUpperCase() !== 'FALSE',
       info: String(out.ptsInfo || ''),
     },
+    notif: {
+      waTrainer: String(out.notifWaTrainer).toUpperCase() !== 'FALSE',
+      simpanHari: Math.min(365, Math.max(7, Number(out.notifSimpanHari) || 90)),
+    },
     otomasiTerakhirMingguan: out.otomasiTerakhirMingguan || '',
     otomasiTerakhirHarian: out.otomasiTerakhirHarian || '',
   };

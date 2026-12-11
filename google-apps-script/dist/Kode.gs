@@ -1,5 +1,5 @@
 /**
- * Nura LMS v1.5.0 — Google Apps Script
+ * Nura LMS v1.6.0 — Google Apps Script
  * File gabungan dari src/*.js (dibuat oleh tools/build.mjs). Jangan diedit langsung;
  * ubah file di src/ lalu jalankan ulang build.
  */
@@ -12,7 +12,7 @@
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.5.0',
+  VERSI: '1.6.0',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
@@ -125,6 +125,21 @@ var SKEMA = {
     kolom: ['id', 'jenis', 'kunciUnik', 'kelasId', 'pertemuanId', 'tujuan', 'pesan', 'status', 'jadwalKirim', 'dikirim', 'percobaan', 'respons', 'dibuat', 'oleh'],
     tipe: { jadwalKirim: 'ts', dikirim: 'ts', percobaan: 'num', dibuat: 'ts' },
   },
+  /**
+   * Notifikasi di aplikasi. sasaran: SEMUA, PERAN (sasaranIds = peran), KELAS (sasaranIds = id kelas),
+   * PENGGUNA (sasaranIds = id pengguna). tampil = waktu notifikasi mulai terlihat (bisa dijadwalkan).
+   */
+  Notifikasi: {
+    kunci: 'id',
+    kolom: ['id', 'jenis', 'judul', 'pesan', 'sasaran', 'sasaranIds', 'pengirimId', 'pengirimNama', 'dibuat', 'tampil', 'tautan', 'waIds'],
+    tipe: { sasaranIds: 'list', dibuat: 'ts', tampil: 'ts', waIds: 'list' },
+  },
+  /** Satu baris per pengguna: notifikasi yang tampil sebelum `terakhir` dianggap sudah dibaca. */
+  NotifDibaca: {
+    kunci: 'userId',
+    kolom: ['userId', 'terakhir'],
+    tipe: { terakhir: 'ts' },
+  },
   Log: {
     kunci: 'waktu',
     kolom: ['waktu', 'userId', 'nama', 'aksi', 'detail'],
@@ -155,6 +170,8 @@ var PENGATURAN_DEFAULT = {
   waTemplatePerubahan: { nilai: '', ket: 'Templat kabar perubahan/pembatalan jadwal (kosong = bawaan)' },
   ptsAktif: { nilai: 'TRUE', ket: 'Siswa dapat mengajukan Private Tutoring Session (PTS)' },
   ptsInfo: { nilai: '', ket: 'Keterangan PTS yang tampil di halaman siswa (biaya, ketentuan, dsb.)' },
+  notifWaTrainer: { nilai: 'TRUE', ket: 'Trainer boleh meneruskan notifikasi ke grup WhatsApp kelasnya (bila WhatsApp aktif)' },
+  notifSimpanHari: { nilai: '90', ket: 'Lama notifikasi disimpan sebelum dihapus otomatis, dalam hari (7–365)' },
   otomasiTerakhirMingguan: { nilai: '', ket: 'Diisi otomatis: waktu terakhir otomasi mingguan berjalan' },
   otomasiTerakhirHarian: { nilai: '', ket: 'Diisi otomatis: waktu terakhir otomasi harian berjalan' },
 };
@@ -1324,6 +1341,10 @@ function pengaturanSemua_() {
       aktif: String(out.ptsAktif).toUpperCase() !== 'FALSE',
       info: String(out.ptsInfo || ''),
     },
+    notif: {
+      waTrainer: String(out.notifWaTrainer).toUpperCase() !== 'FALSE',
+      simpanHari: Math.min(365, Math.max(7, Number(out.notifSimpanHari) || 90)),
+    },
     otomasiTerakhirMingguan: out.otomasiTerakhirMingguan || '',
     otomasiTerakhirHarian: out.otomasiTerakhirHarian || '',
   };
@@ -1488,6 +1509,16 @@ function daftarRute_() {
     'auth.gantiSandi': { peran: SEMUA, tulis: true, bolehWajibGanti: true, fn: authGantiSandi_ },
     'profil.simpan': { peran: SEMUA, tulis: true, fn: profilSimpan_ },
     'kelas.daftar': { peran: SEMUA, fn: kelasDaftarRingkas_ },
+    // Notifikasi (kotak masuk semua peran; kirim untuk trainer & admin)
+    'notif.ringkas': { peran: SEMUA, fn: notifRingkas_ },
+    'notif.daftar': { peran: SEMUA, fn: notifDaftar_ },
+    'notif.dibaca': { peran: SEMUA, tulis: true, fn: notifTandaiDibaca_ },
+    'notif.opsi': { peran: STAF, fn: notifOpsi_ },
+    'notif.templatJadwal': { peran: STAF, fn: notifTemplatJadwal_ },
+    // Tanpa `tulis`: menulis di dalam kunci sendiri, lalu mengirim WhatsApp di luar kunci.
+    'notif.kirim': { peran: STAF, fn: notifKirim_ },
+    'notif.terkirim': { peran: STAF, fn: notifTerkirim_ },
+    'notif.hapus': { peran: STAF, tulis: true, fn: notifHapus_ },
     // Unggah lampiran (tanpa kunci: tidak menulis ke database, hanya ke Google Drive)
     'file.unggah': { peran: SEMUA, fn: fileUnggah_ },
 
@@ -3359,19 +3390,23 @@ function adminPertemuanSimpan_(ctx) {
   var status = lama && (lama.status === 'SELESAI' || lama.status === 'BATAL') ? lama.status : data.ruangId ? 'TERJADWAL' : 'KONFLIK';
   var simpan = Object.assign(data, { status: status, terkunci: true, diubah: now, diubahOleh: ctx.user.nama });
   var kabari = vBool_(p.kabariWa);
+  var kabariApp = vBool_(p.kabariApp);
   if (lama) {
     dbUbah_('Pertemuan', lama.id, simpan);
     catatLog_(ctx.user, 'PERTEMUAN_UBAH', data.tanggal + ' ' + data.mulai);
     var baru = Object.assign({}, lama, simpan);
-    var waId = kabari && status !== 'BATAL' && waPerubahanPenting_(lama, baru) ? waAntreKabar_('UBAH', lama, baru, ctx.user) : '';
-    return { id: lama.id, waIds: waId ? [waId] : [] };
+    var penting = status !== 'BATAL' && waPerubahanPenting_(lama, baru);
+    var waId = kabari && penting ? waAntreKabar_('UBAH', lama, baru, ctx.user) : '';
+    var notifUbah = kabariApp && penting ? notifKabarJadwal_('UBAH', lama, baru, ctx.user) : '';
+    return { id: lama.id, waIds: waId ? [waId] : [], notifId: notifUbah };
   }
   var id = idBaru_('T');
   var tambah = Object.assign({ id: id, slotId: '', sumber: 'MANUAL', jurnal: '' }, simpan);
   dbTambah_('Pertemuan', tambah);
   catatLog_(ctx.user, 'PERTEMUAN_TAMBAH', data.tanggal + ' ' + data.mulai);
   var waBaru = kabari ? waAntreKabar_('TAMBAH', null, tambah, ctx.user) : '';
-  return { id: id, waIds: waBaru ? [waBaru] : [] };
+  var notifBaru = kabariApp ? notifKabarJadwal_('TAMBAH', null, tambah, ctx.user) : '';
+  return { id: id, waIds: waBaru ? [waBaru] : [], notifId: notifBaru };
 }
 
 function adminPertemuanStatus_(ctx) {
@@ -3399,7 +3434,17 @@ function adminPertemuanStatus_(ctx) {
   dbUbah_('Pertemuan', m.id, patch);
   catatLog_(ctx.user, 'PERTEMUAN_' + aksi, m.tanggal + ' ' + m.mulai + ' ' + m.kelasId);
   var waId = '';
-  if (vBool_(p.kabariWa) && (aksi === 'BATAL' || (aksi === 'AKTIFKAN' && m.status === 'BATAL'))) {
+  var notifId = '';
+  var kabarStatus = aksi === 'BATAL' || (aksi === 'AKTIFKAN' && m.status === 'BATAL');
+  if (kabarStatus && m.jenis === 'PTS') {
+    var f0 = formatPertemuan_(m, petaData_());
+    notifId = notifPribadi_([m.siswaId, m.trainerId], aksi === 'BATAL' ? 'Sesi PTS dibatalkan' : 'Sesi PTS kembali dijadwalkan',
+      'PTS ' + (m.mapel || '') + ' pada ' + f0.hari + ', ' + logicTanggalPanjang_(m.tanggal) + ' pukul ' + m.mulai + '–' + m.selesai +
+      (aksi === 'BATAL' ? ' dibatalkan.' + (patch.catatan ? '\nAlasan: ' + patch.catatan : '') : ' kembali dijadwalkan.' + (f0.ruangNama ? '\n📍 ' + f0.ruangNama : '')), 'jadwal', ctx.user);
+  } else if (kabarStatus && vBool_(p.kabariApp)) {
+    notifId = notifKabarJadwal_(aksi, m, Object.assign({}, m, patch), ctx.user);
+  }
+  if (vBool_(p.kabariWa) && kabarStatus) {
     if (m.jenis === 'PTS') {
       var siswa = dbCari_('Pengguna', m.siswaId);
       var f = formatPertemuan_(m, petaData_());
@@ -3411,7 +3456,7 @@ function adminPertemuanStatus_(ctx) {
     }
   }
   var sinkron = aksi === 'BUKA_KUNCI' ? sinkronJikaOtomatis_(ctx.user) : null;
-  return { sinkron: sinkron, waIds: waId ? [waId] : [] };
+  return { sinkron: sinkron, waIds: waId ? [waId] : [], notifId: notifId };
 }
 
 function adminPertemuanHapus_(ctx) {
@@ -3483,6 +3528,12 @@ function adminPengaturanSimpan_(ctx) {
       .filter(function (x) { return /^[a-z0-9]{1,10}$/.test(x); })
       .join(','),
   });
+  if (p.notifSimpanHari !== undefined) {
+    pengaturanSimpan_({
+      notifWaTrainer: vBool_(p.notifWaTrainer) ? 'TRUE' : 'FALSE',
+      notifSimpanHari: vAngka_(p.notifSimpanHari, 'Lama penyimpanan notifikasi', { wajib: true, bulat: true, min: 7, maks: 365 }),
+    });
+  }
   if (p.ptsAktif !== undefined) {
     pengaturanSimpan_({
       ptsAktif: vBool_(p.ptsAktif) ? 'TRUE' : 'FALSE',
@@ -3667,6 +3718,7 @@ function jalankanOtomasiHarian_(user) {
     sesiDibersihkan: bersihkanSesi_(),
     logDipangkas: pangkasLog_(),
     riwayatWaDipangkas: waPangkasRiwayat_(),
+    notifikasiDipangkas: notifPangkas_(),
   };
   pengaturanSimpan_({ otomasiTerakhirHarian: sekarangIso_() });
   catatLog_(user || null, 'OTOMASI_HARIAN', hasil);
@@ -4808,6 +4860,14 @@ function siswaPtsAjukan_(ctx) {
   var baris = Object.assign({ id: idBaru_('Q'), siswaId: ctx.user.id, status: 'MENUNGGU', trainerId: '', pertemuanId: '', alasan: '', dibuat: sekarangIso_(), diproses: '', diprosesOleh: '' }, data);
   dbTambah_('PTS', baris);
   catatLog_(ctx.user, 'PTS_AJUKAN', data.mapel + ' ' + data.tanggal + ' ' + data.mulai);
+  notifBuat_({
+    jenis: 'PTS',
+    judul: 'Permintaan PTS baru — ' + ctx.user.nama,
+    pesan: data.mapel + ' · usulan ' + HARI[logicWeekday_(data.tanggal)] + ', ' + logicTanggalPanjang_(data.tanggal) + ' pukul ' + data.mulai + ' (' + data.durasi + ' menit)\nTopik: ' + data.topik,
+    sasaran: 'PERAN',
+    sasaranIds: [PERAN.ADMIN],
+    tautan: 'pts',
+  }, ctx.user);
   return { id: baris.id };
 }
 
@@ -4953,15 +5013,23 @@ function adminPtsJadwalkan_(ctx) {
   dbUbah_('PTS', x.id, { status: 'DIJADWALKAN', trainerId: data.trainerId, pertemuanId: pertemuanId, alasan: '', diproses: now, diprosesOleh: ctx.user.nama });
   catatLog_(ctx.user, lamaM ? 'PTS_UBAH_JADWAL' : 'PTS_JADWALKAN', siswa.nama + ' · ' + x.mapel + ' · ' + data.tanggal + ' ' + data.mulai);
 
+  var f = formatPertemuan_(Object.assign({ id: pertemuanId }, isi), petaData_());
+  var rincian = f.hari + ', ' + logicTanggalPanjang_(f.tanggal) + '\n⏰ ' + f.mulai + '–' + f.selesai + '\n📖 ' + x.mapel + '\n👤 ' + f.trainerNama + (f.ruangNama ? '\n📍 ' + f.ruangNama : '');
+  var notifIds = [
+    notifPribadi_([siswa.id], lamaM ? 'Jadwal PTS diubah' : 'PTS Anda dijadwalkan', rincian, 'pts', ctx.user),
+    notifPribadi_([data.trainerId], (lamaM ? 'Jadwal PTS diubah — ' : 'Sesi PTS baru — ') + siswa.nama, rincian + '\nTopik: ' + x.topik, 'jadwal', ctx.user),
+  ].filter(Boolean);
+  if (lamaM && lamaM.trainerId && lamaM.trainerId !== data.trainerId) {
+    notifIds.push(notifPribadi_([lamaM.trainerId], 'Sesi PTS dialihkan — ' + siswa.nama, 'Sesi PTS ' + x.mapel + ' yang semula Anda ampu kini ditangani ' + f.trainerNama + '.', 'jadwal', ctx.user));
+  }
   var waId = '';
   if (vBool_(p.kabariWa)) {
-    var f = formatPertemuan_(Object.assign({ id: pertemuanId }, isi), petaData_());
     var set = pengaturanSemua_();
     waId = ptsAntreWa_(siswa, (lamaM ? '📢 *Perubahan jadwal PTS*' : '✅ *PTS Anda dijadwalkan*') + '\n\nHalo ' + siswa.nama + ', sesi Private Tutoring Session Anda:\n' +
       '🗓 ' + f.hari + ', ' + logicTanggalPanjang_(f.tanggal) + '\n⏰ ' + f.mulai + '–' + f.selesai + '\n📖 ' + x.mapel + '\n👤 ' + f.trainerNama + (f.ruangNama ? '\n📍 ' + f.ruangNama : '') +
       '\n\nSampai jumpa!\n— ' + set.namaLembaga, pertemuanId, ctx.user);
   }
-  return { pertemuanId: pertemuanId, waIds: waId ? [waId] : [] };
+  return { pertemuanId: pertemuanId, waIds: waId ? [waId] : [], notifIds: notifIds };
 }
 
 function adminPtsTolak_(ctx) {
@@ -4977,12 +5045,17 @@ function adminPtsTolak_(ctx) {
   dbUbah_('PTS', x.id, { status: m ? 'DIBATALKAN' : 'DITOLAK', alasan: alasan, diproses: now, diprosesOleh: ctx.user.nama });
   var siswa = dbCari_('Pengguna', x.siswaId);
   catatLog_(ctx.user, m ? 'PTS_BATAL' : 'PTS_TOLAK', (siswa ? siswa.nama : x.siswaId) + ' · ' + x.mapel);
+  var notifId = siswa
+    ? notifPribadi_([siswa.id].concat(m && m.trainerId ? [m.trainerId] : []), m ? 'Sesi PTS dibatalkan' : 'Permintaan PTS belum dapat dijadwalkan',
+      'PTS ' + x.mapel + (m ? ' pada ' + HARI[logicWeekday_(m.tanggal)] + ', ' + logicTanggalPanjang_(m.tanggal) + ' pukul ' + m.mulai : '') + '\nAlasan: ' + alasan +
+      (m ? '' : '\n\nSilakan ajukan waktu lain melalui menu Request PTS.'), 'pts', ctx.user)
+    : '';
   var waId = '';
   if (siswa && vBool_(p.kabariWa)) {
     waId = ptsAntreWa_(siswa, 'ℹ️ *Permintaan PTS ' + x.mapel + '*\n\nHalo ' + siswa.nama + ', mohon maaf, ' + (m ? 'sesi PTS Anda dibatalkan' : 'permintaan PTS Anda belum dapat dijadwalkan') + '.\nAlasan: ' + alasan +
       '\n\nSilakan ajukan waktu lain melalui aplikasi.\n— ' + pengaturanSemua_().namaLembaga, m ? m.id : '', ctx.user);
   }
-  return { waIds: waId ? [waId] : [] };
+  return { waIds: waId ? [waId] : [], notifId: notifId };
 }
 
 /** Antrekan pesan WhatsApp pribadi ke siswa (bila WA aktif dan nomor siswa valid). */
@@ -4999,4 +5072,469 @@ function pesertaPertemuan_(m) {
     return s ? [s] : [];
   }
   return siswaDiKelas_(m.kelasId);
+}
+
+// ===== 14_Notifikasi.js =====
+/**
+ * Notifikasi di dalam aplikasi.
+ *
+ * Isi:
+ *   - pesan dari trainer/admin (mis. "jadwal malam ini", libur, pengumuman), bisa dijadwalkan dan
+ *     bisa diteruskan ke grup WhatsApp kelas;
+ *   - pemberitahuan otomatis: perubahan/pembatalan pertemuan dan status permintaan PTS.
+ *
+ * Penyimpanan:
+ *   - tab Notifikasi: satu baris per pesan beserta sasarannya (SEMUA / PERAN / KELAS / PENGGUNA);
+ *   - tab NotifDibaca: satu baris per pengguna berisi waktu terakhir ia membuka daftar notifikasi.
+ *     Notifikasi yang tampil setelah waktu itu dihitung "baru". Cukup satu baris per pengguna, jadi
+ *     tabel tidak membengkak walau siswa dan pesannya banyak.
+ *
+ * Aplikasi web menanyakan jumlah notifikasi baru secara berkala (notif.ringkas). Aplikasi Android
+ * memakai aksi yang sama di latar belakang untuk menampilkan notifikasi di HP.
+ */
+
+var NOTIF = {
+  MAKS_KOTAK: 50,
+  MAKS_TERKIRIM: 50,
+  MAKS_RINGKAS: 5,
+  MAKS_JADWAL_HARI: 30,
+  MAKS_KELAS: 50,
+  MAKS_PENGGUNA: 300,
+  SASARAN: ['SEMUA', 'PERAN', 'KELAS', 'PENGGUNA'],
+  TAUTAN: ['', 'jadwal', 'materi', 'evaluasi', 'nilai', 'pts'],
+  JAM_MALAM: '18:00',
+};
+
+function notifMs_(iso) {
+  var t = iso ? new Date(iso).getTime() : 0;
+  return isNaN(t) ? 0 : t;
+}
+
+function notifUrutBaru_(a, b) {
+  return notifMs_(b.tampil) - notifMs_(a.tampil) || (a.id < b.id ? 1 : -1);
+}
+
+/** Peta id trainer -> kelas yang ia ampu (sama dengan kelasAksesStaf_, untuk banyak pengguna sekaligus). */
+function notifPetaKelasStaf_() {
+  var peta = {};
+  var tambah = function (uid, kid) {
+    if (!uid || !kid) return;
+    if (!peta[uid]) peta[uid] = [];
+    if (peta[uid].indexOf(kid) < 0) peta[uid].push(kid);
+  };
+  dbSemua_('Kelas').forEach(function (k) { (k.trainerIds || []).forEach(function (t) { tambah(t, k.id); }); });
+  dbSemua_('PolaJadwal').forEach(function (s) { tambah(s.trainerId, s.kelasId); });
+  return peta;
+}
+
+/** Apakah notifikasi n ditujukan kepada pengguna u? kelasStaf = kelas yang diampu u (trainer). */
+function notifUntuk_(n, u, kelasStaf) {
+  if (n.pengirimId && n.pengirimId === u.id) return false;
+  var ids = n.sasaranIds || [];
+  if (n.sasaran === 'SEMUA') return true;
+  if (n.sasaran === 'PERAN') return ids.indexOf(u.peran) >= 0;
+  if (n.sasaran === 'PENGGUNA') return ids.indexOf(u.id) >= 0;
+  if (n.sasaran === 'KELAS') {
+    var kelas = u.peran === PERAN.SISWA ? u.kelasIds || [] : u.peran === PERAN.TRAINER ? kelasStaf || [] : [];
+    return ids.some(function (id) { return kelas.indexOf(id) >= 0; });
+  }
+  return false;
+}
+
+/** Semua pengguna aktif penerima notifikasi n. */
+function notifPenerima_(n, pengguna, petaStaf) {
+  return pengguna.filter(function (u) { return u.aktif && notifUntuk_(n, u, petaStaf[u.id]); });
+}
+
+/** Notifikasi yang terlihat oleh pengguna (terbaru dulu). */
+function notifKotakMasuk_(u, now) {
+  var kelasStaf = u.peran === PERAN.TRAINER ? kelasAksesStaf_(u) : [];
+  return dbFilter_('Notifikasi', function (n) { return notifMs_(n.tampil) <= now && notifUntuk_(n, u, kelasStaf); }).sort(notifUrutBaru_);
+}
+
+/** Batas "sudah dibaca": waktu terakhir membuka daftar, atau saat akun dibuat (pesan lama tidak dihitung baru). */
+function notifBatasBaca_(u) {
+  var r = dbCari_('NotifDibaca', u.id);
+  return Math.max(r ? notifMs_(r.terakhir) : 0, notifMs_(u.dibuat));
+}
+
+function notifLabelSasaran_(n, peta, untukPenerima) {
+  var ids = n.sasaranIds || [];
+  if (n.sasaran === 'SEMUA') return 'Semua pengguna';
+  if (n.sasaran === 'PERAN') {
+    var nama = { SISWA: 'siswa', TRAINER: 'trainer', ADMIN: 'admin' };
+    return 'Semua ' + ids.map(function (p) { return nama[p] || p; }).join(' & ');
+  }
+  if (n.sasaran === 'KELAS') {
+    var kelas = ids.map(function (id) { return namaDari_(peta.kelas, id); }).filter(Boolean);
+    return kelas.length ? (kelas.length > 3 ? kelas.slice(0, 3).join(', ') + ' +' + (kelas.length - 3) + ' kelas' : kelas.join(', ')) : 'Kelas';
+  }
+  if (untukPenerima) return 'Pesan pribadi';
+  var orang = ids.map(function (id) { return namaDari_(peta.pengguna, id); }).filter(Boolean);
+  return orang.length === 1 ? orang[0] : orang.length + ' orang';
+}
+
+function notifFormat_(n, peta, baru) {
+  return {
+    id: n.id,
+    jenis: n.jenis || 'PESAN',
+    judul: n.judul,
+    pesan: n.pesan,
+    pengirim: n.pengirimNama || 'Sistem',
+    tampil: n.tampil,
+    tautan: n.tautan || '',
+    untuk: notifLabelSasaran_(n, peta, true),
+    baru: !!baru,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Kotak masuk (semua peran)
+// ---------------------------------------------------------------------------
+
+/**
+ * Pemeriksaan ringan untuk lencana lonceng & notifikasi HP.
+ * payload.sejak (opsional) = nilai `terakhir` dari pemeriksaan sebelumnya; `item` hanya berisi
+ * notifikasi belum dibaca yang tampil setelah itu, agar tidak dimunculkan dua kali.
+ */
+function notifRingkas_(ctx) {
+  var u = ctx.user;
+  var now = Date.now();
+  var semua = notifKotakMasuk_(u, now);
+  var batas = notifBatasBaca_(u);
+  var sejakIso = typeof ctx.payload.sejak === 'string' ? ctx.payload.sejak.slice(0, 40) : '';
+  var sejak = notifMs_(sejakIso);
+  var baru = semua.filter(function (n) { return notifMs_(n.tampil) > batas; });
+  var peta = baru.length ? petaData_() : null;
+  return {
+    baru: baru.length,
+    terakhir: semua.length ? semua[0].tampil : sejak ? sejakIso : '',
+    item: baru
+      .filter(function (n) { return notifMs_(n.tampil) > sejak; })
+      .slice(0, NOTIF.MAKS_RINGKAS)
+      .map(function (n) {
+        var f = notifFormat_(n, peta, true);
+        f.pesan = String(f.pesan || '').slice(0, 400);
+        return f;
+      }),
+  };
+}
+
+function notifDaftar_(ctx) {
+  var u = ctx.user;
+  var semua = notifKotakMasuk_(u, Date.now());
+  var batas = notifBatasBaca_(u);
+  var peta = petaData_();
+  var item = semua.slice(0, NOTIF.MAKS_KOTAK).map(function (n) { return notifFormat_(n, peta, notifMs_(n.tampil) > batas); });
+  return {
+    item: item,
+    baru: semua.filter(function (n) { return notifMs_(n.tampil) > batas; }).length,
+    terakhir: semua.length ? semua[0].tampil : '',
+    bolehKirim: u.peran !== PERAN.SISWA,
+  };
+}
+
+/** Tandai notifikasi yang tampil sampai payload.sampai (paling lambat sekarang) sebagai sudah dibaca. */
+function notifTandaiDibaca_(ctx) {
+  var u = ctx.user;
+  var now = Date.now();
+  var sampai = ctx.payload.sampai ? Math.min(notifMs_(String(ctx.payload.sampai)) || now, now) : now;
+  var r = dbCari_('NotifDibaca', u.id);
+  if (r && notifMs_(r.terakhir) >= sampai) return { terakhir: r.terakhir };
+  var iso = new Date(sampai).toISOString();
+  if (r) dbUbah_('NotifDibaca', u.id, { terakhir: iso });
+  else dbTambah_('NotifDibaca', { userId: u.id, terakhir: iso });
+  return { terakhir: iso };
+}
+
+// ---------------------------------------------------------------------------
+// Kirim (trainer & admin)
+// ---------------------------------------------------------------------------
+
+function notifWaBoleh_(u, set) {
+  return set.wa.aktif && (u.peran === PERAN.ADMIN || set.notif.waTrainer);
+}
+
+/** Pilihan penerima untuk formulir kirim. */
+function notifOpsi_(ctx) {
+  var u = ctx.user;
+  var set = pengaturanSemua_();
+  var akses = kelasAksesStaf_(u);
+  var jumlah = jumlahSiswaPerKelas_();
+  var kelas = dbSemua_('Kelas')
+    .filter(function (k) { return akses.indexOf(k.id) >= 0 && k.aktif; })
+    .sort(function (a, b) { return a.nama.localeCompare(b.nama); })
+    .map(function (k) { return { id: k.id, nama: k.nama, siswa: jumlah[k.id] || 0, waGrup: !!k.waGrup }; });
+  var admin = u.peran === PERAN.ADMIN;
+  var namaKelas = indeksBy_(dbSemua_('Kelas'));
+  return {
+    sasaran: admin ? NOTIF.SASARAN : ['KELAS'],
+    kelas: kelas,
+    pengguna: admin
+      ? dbFilter_('Pengguna', function (p) { return p.aktif && p.id !== u.id; })
+        .sort(function (a, b) { return a.nama.localeCompare(b.nama); })
+        .map(function (p) {
+          return { id: p.id, nama: p.nama, peran: p.peran, kelas: (p.kelasIds || []).map(function (id) { return namaDari_(namaKelas, id); }).filter(Boolean).join(', ') };
+        })
+      : [],
+    wa: notifWaBoleh_(u, set),
+    hariIni: hariIni_(),
+    besok: logicAddDays_(hariIni_(), 1),
+  };
+}
+
+/** Periksa & rapikan sasaran sesuai hak pengirim. */
+function notifSasaranSah_(u, sasaran, ids) {
+  var admin = u.peran === PERAN.ADMIN;
+  sasaran = vPilihan_(sasaran, admin ? NOTIF.SASARAN : ['KELAS'], 'Penerima');
+  ids = unik_((Array.isArray(ids) ? ids : []).map(String));
+  if (sasaran === 'SEMUA') return { sasaran: sasaran, ids: [] };
+  if (sasaran === 'PERAN') {
+    ids = ids.filter(function (p) { return SEMUA.indexOf(p) >= 0; });
+    if (!ids.length) gagal_('Pilih minimal satu peran penerima.');
+  } else if (sasaran === 'KELAS') {
+    var akses = kelasAksesStaf_(u);
+    if (ids.some(function (id) { return akses.indexOf(id) < 0; })) gagal_('Anda hanya dapat mengirim ke kelas yang Anda ampu.');
+    if (!ids.length) gagal_('Pilih minimal satu kelas.');
+    if (ids.length > NOTIF.MAKS_KELAS) gagal_('Maksimal ' + NOTIF.MAKS_KELAS + ' kelas sekaligus.');
+  } else {
+    var ada = indeksBy_(dbSemua_('Pengguna'));
+    ids = ids.filter(function (id) { return ada[id] && ada[id].aktif; });
+    if (!ids.length) gagal_('Pilih minimal satu penerima.');
+    if (ids.length > NOTIF.MAKS_PENGGUNA) gagal_('Maksimal ' + NOTIF.MAKS_PENGGUNA + ' penerima sekaligus. Gunakan pilihan kelas atau peran.');
+  }
+  return { sasaran: sasaran, ids: ids };
+}
+
+function notifTeksWa_(judul, pesan, pengirim, set) {
+  return '📢 *' + judul + '*\n\n' + pesan + '\n\n— ' + pengirim + ', ' + set.namaLembaga;
+}
+
+/**
+ * Kirim notifikasi. Penulisan dilakukan di dalam kunci; pesan WhatsApp (bila diminta) dikirim
+ * sesudahnya di luar kunci, sama seperti kirim manual di menu WhatsApp.
+ */
+function notifKirim_(ctx) {
+  var u = ctx.user;
+  var p = ctx.payload;
+  var set = pengaturanSemua_();
+  var judul = vTeks_(p.judul, 'Judul', { wajib: true, maks: 100 });
+  var pesan = vTeks_(p.pesan, 'Pesan', { wajib: true, maks: 2000 });
+  var tautan = vPilihan_(p.tautan || '', NOTIF.TAUTAN, 'Tautan');
+  var sasaran = notifSasaranSah_(u, p.sasaran, p.sasaranIds);
+  var tampilIso = vWaktu_(p.tampil, 'Waktu kirim');
+  var terjadwal = !!tampilIso && notifMs_(tampilIso) > Date.now() + 60000;
+  if (terjadwal && notifMs_(tampilIso) > Date.now() + NOTIF.MAKS_JADWAL_HARI * 86400000) gagal_('Waktu kirim paling lambat ' + NOTIF.MAKS_JADWAL_HARI + ' hari ke depan.');
+  var kirimWa = vBool_(p.kirimWa);
+  if (kirimWa && sasaran.sasaran !== 'KELAS') gagal_('Penerusan ke WhatsApp hanya untuk penerima berupa kelas.');
+  if (kirimWa && !notifWaBoleh_(u, set)) gagal_('Penerusan ke grup WhatsApp tidak tersedia. Hubungi admin.');
+
+  var hasil = waDalamKunci_(function () {
+    var peta = petaData_();
+    var sekarang = sekarangIso_();
+    var n = {
+      id: idBaru_('N'),
+      jenis: 'PESAN',
+      judul: judul,
+      pesan: pesan,
+      sasaran: sasaran.sasaran,
+      sasaranIds: sasaran.ids,
+      pengirimId: u.id,
+      pengirimNama: u.nama,
+      dibuat: sekarang,
+      tampil: terjadwal ? tampilIso : sekarang,
+      tautan: tautan,
+      waIds: [],
+    };
+    var penerima = notifPenerima_(n, dbSemua_('Pengguna'), notifPetaKelasStaf_());
+    if (!penerima.length) gagal_('Belum ada pengguna aktif yang akan menerima notifikasi ini.');
+    var kelasWa = [];
+    var tanpaGrup = [];
+    if (kirimWa) {
+      sasaran.ids.forEach(function (id) {
+        var k = peta.kelas[id];
+        if (k && k.waGrup) kelasWa.push(k);
+        else if (k) tanpaGrup.push(k.nama);
+      });
+      var rows = waAntreBanyak_(kelasWa.map(function (k) {
+        return { jenis: 'NOTIF', kelasId: k.id, tujuan: k.waGrup, pesan: notifTeksWa_(judul, pesan, u.nama, set), oleh: u.nama, jadwalKirim: n.tampil };
+      }));
+      n.waIds = rows.map(function (r) { return r.id; });
+    }
+    dbTambah_('Notifikasi', n);
+    catatLog_(u, 'NOTIF_KIRIM', judul + ' → ' + notifLabelSasaran_(n, peta, false) + (terjadwal ? ' (terjadwal ' + n.tampil + ')' : ''));
+    return { n: n, penerima: penerima.length, tanpaGrup: tanpaGrup };
+  });
+
+  var wa = null;
+  if (hasil.n.waIds.length && !terjadwal) {
+    var k = waProsesAntrean_({ ids: hasil.n.waIds });
+    wa = { terkirim: k.terkirim, gagal: k.gagal, alasan: (k.rincian.filter(function (x) { return !x.ok; })[0] || {}).alasan || '' };
+  }
+  return {
+    id: hasil.n.id,
+    penerima: hasil.penerima,
+    terjadwal: terjadwal ? hasil.n.tampil : '',
+    wa: wa,
+    waTerjadwal: terjadwal ? hasil.n.waIds.length : 0,
+    tanpaGrup: hasil.tanpaGrup,
+  };
+}
+
+/** Notifikasi yang pernah dikirim: milik sendiri (trainer) atau semua (admin), dengan jumlah pembaca. */
+function notifTerkirim_(ctx) {
+  var u = ctx.user;
+  var admin = u.peran === PERAN.ADMIN;
+  var now = Date.now();
+  var daftar = dbFilter_('Notifikasi', function (n) { return admin || n.pengirimId === u.id; })
+    .sort(function (a, b) { return notifMs_(b.dibuat) - notifMs_(a.dibuat) || notifUrutBaru_(a, b); })
+    .slice(0, NOTIF.MAKS_TERKIRIM);
+  var peta = petaData_();
+  var pengguna = dbSemua_('Pengguna');
+  var petaStaf = notifPetaKelasStaf_();
+  var dibaca = {};
+  dbSemua_('NotifDibaca').forEach(function (r) { dibaca[r.userId] = notifMs_(r.terakhir); });
+  var wa = indeksBy_(dbSemua_('PesanWA'));
+  return {
+    item: daftar.map(function (n) {
+      var penerima = notifPenerima_(n, pengguna, petaStaf);
+      var t = notifMs_(n.tampil);
+      var waStatus = (n.waIds || []).map(function (id) { return wa[id] ? wa[id].status : 'DIHAPUS'; });
+      return {
+        id: n.id,
+        jenis: n.jenis || 'PESAN',
+        judul: n.judul,
+        pesan: n.pesan,
+        pengirim: n.pengirimNama || 'Sistem',
+        milikSaya: n.pengirimId === u.id,
+        untuk: notifLabelSasaran_(n, peta, false),
+        dibuat: n.dibuat,
+        tampil: n.tampil,
+        terjadwal: t > now,
+        penerima: penerima.length,
+        dibaca: t > now ? 0 : penerima.filter(function (p) { return (dibaca[p.id] || 0) >= t; }).length,
+        wa: waStatus.length
+          ? {
+            terkirim: waStatus.filter(function (s) { return s === 'TERKIRIM'; }).length,
+            antre: waStatus.filter(function (s) { return s === 'ANTRE' || s === 'MENGIRIM'; }).length,
+            gagal: waStatus.filter(function (s) { return s === 'GAGAL' || s === 'BATAL'; }).length,
+          }
+          : null,
+      };
+    }),
+  };
+}
+
+/** Tarik/hapus notifikasi (pengirimnya atau admin). Pesan WhatsApp yang belum terkirim ikut dibatalkan. */
+function notifHapus_(ctx) {
+  var u = ctx.user;
+  var n = dbCari_('Notifikasi', String(ctx.payload.id || ''));
+  if (!n) gagal_('Notifikasi tidak ditemukan.');
+  if (u.peran !== PERAN.ADMIN && n.pengirimId !== u.id) gagal_('Anda hanya dapat menghapus notifikasi yang Anda kirim.');
+  var ids = n.waIds || [];
+  var batal = ids.length
+    ? dbFilter_('PesanWA', function (r) { return ids.indexOf(r.id) >= 0 && (r.status === 'ANTRE' || r.status === 'GAGAL'); }).map(function (r) { return { id: r.id, status: 'BATAL' }; })
+    : [];
+  dbUbahBanyak_('PesanWA', batal);
+  dbHapus_('Notifikasi', n.id);
+  catatLog_(u, 'NOTIF_HAPUS', n.judul);
+  return { waDibatalkan: batal.length };
+}
+
+/** Isi otomatis "jadwal hari ini / malam ini / besok" dari jadwal kelas. */
+function notifTemplatJadwal_(ctx) {
+  var u = ctx.user;
+  var kelasId = vTeks_(ctx.payload.kelasId, 'Kelas', { wajib: true, maks: 40 });
+  pastikanAksesKelas_(u, kelasId);
+  var tanggal = vTanggal_(ctx.payload.tanggal || hariIni_(), 'Tanggal', true);
+  var peta = petaData_();
+  var kelas = peta.kelas[kelasId];
+  if (!kelas) gagal_('Kelas tidak ditemukan.');
+  var list = dbFilter_('Pertemuan', function (m) { return m.kelasId === kelasId && m.tanggal === tanggal && m.status !== 'BATAL'; }).sort(urutPertemuan_);
+  if (!list.length) gagal_('Tidak ada pertemuan ' + kelas.nama + ' pada ' + logicTanggalPanjang_(tanggal) + '.');
+  var hari = hariIni_();
+  var malam = list.every(function (m) { return m.mulai >= NOTIF.JAM_MALAM; });
+  var label = tanggal === hari ? (malam ? 'Jadwal malam ini' : 'Jadwal hari ini')
+    : tanggal === logicAddDays_(hari, 1) ? (malam ? 'Jadwal besok malam' : 'Jadwal besok')
+    : 'Jadwal ' + HARI[logicWeekday_(tanggal)] + ', ' + logicTanggalPanjang_(tanggal);
+  var baris = list.map(function (m) {
+    var d = waDataPertemuan_(m, peta);
+    return '• ' + d.jam + ' · ' + d.mapel +
+      '\n   📍 ' + d.ruang + (d.lokasi ? ' (' + d.lokasi + ')' : '') + (d.trainer !== '-' ? ' · 👤 ' + d.trainer : '') +
+      (d.catatan ? '\n   📝 ' + d.catatan : '');
+  });
+  return {
+    judul: (label + ' — ' + kelas.nama).slice(0, 100),
+    pesan: HARI[logicWeekday_(tanggal)] + ', ' + logicTanggalPanjang_(tanggal) + '\n' + baris.join('\n') + '\n\nMohon hadir tepat waktu dan membawa perlengkapan belajar.',
+    tautan: 'jadwal',
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Pemberitahuan otomatis (dipanggil dari aksi yang sudah memegang kunci)
+// ---------------------------------------------------------------------------
+
+function notifBuat_(isi, user) {
+  var now = sekarangIso_();
+  var n = Object.assign({
+    id: idBaru_('N'),
+    jenis: 'SISTEM',
+    judul: '',
+    pesan: '',
+    sasaran: 'PENGGUNA',
+    sasaranIds: [],
+    pengirimId: user ? user.id : '',
+    pengirimNama: user ? user.nama : 'Sistem',
+    dibuat: now,
+    tampil: now,
+    tautan: '',
+    waIds: [],
+  }, isi);
+  n.judul = String(n.judul).slice(0, 100);
+  n.pesan = String(n.pesan).slice(0, 2000);
+  dbTambah_('Notifikasi', n);
+  return n.id;
+}
+
+/** Kabar perubahan pertemuan kelas. jenis: UBAH, BATAL, TAMBAH, AKTIFKAN. */
+function notifKabarJadwal_(jenis, lama, baru, user) {
+  var acuan = baru || lama;
+  if (!acuan || !acuan.kelasId) return '';
+  var peta = petaData_();
+  var d = waDataPertemuan_(acuan, peta);
+  var tempat = '📍 ' + d.ruang + (d.lokasi ? ' (' + d.lokasi + ')' : '') + (d.trainer !== '-' ? ' · 👤 ' + d.trainer : '');
+  var judul;
+  var pesan;
+  if (jenis === 'BATAL') {
+    judul = 'Pertemuan dibatalkan';
+    pesan = d.mapel + ' pada ' + d.hari + ', ' + d.tanggal + ' pukul ' + d.jam + ' DIBATALKAN.' + (d.catatan ? '\nKeterangan: ' + d.catatan : '');
+  } else if (jenis === 'TAMBAH') {
+    judul = 'Pertemuan tambahan';
+    pesan = d.hari + ', ' + d.tanggal + ' pukul ' + d.jam + '\n📖 ' + d.mapel + '\n' + tempat + (d.catatan ? '\n📝 ' + d.catatan : '');
+  } else if (jenis === 'AKTIFKAN') {
+    judul = 'Pertemuan tetap dilaksanakan';
+    pesan = d.mapel + ' pada ' + d.hari + ', ' + d.tanggal + ' pukul ' + d.jam + ' tetap dilaksanakan.\n' + tempat;
+  } else {
+    var l = waDataPertemuan_(lama, peta);
+    judul = 'Perubahan jadwal';
+    pesan = d.mapel + ' yang semula ' + l.hari + ', ' + l.tanggal + ' pukul ' + l.jam + ' di ' + l.ruang +
+      '\nmenjadi ' + d.hari + ', ' + d.tanggal + ' pukul ' + d.jam + '\n' + tempat + (d.catatan ? '\n📝 ' + d.catatan : '');
+  }
+  return notifBuat_({ jenis: 'JADWAL', judul: judul + ' — ' + d.kelas, pesan: pesan, sasaran: 'KELAS', sasaranIds: [acuan.kelasId], tautan: 'jadwal' }, user);
+}
+
+/** Pemberitahuan pribadi (mis. status PTS) ke satu atau beberapa pengguna. */
+function notifPribadi_(userIds, judul, pesan, tautan, user) {
+  var ids = unik_(userIds.filter(Boolean));
+  if (!ids.length) return '';
+  return notifBuat_({ jenis: 'PTS', judul: judul, pesan: pesan, sasaran: 'PENGGUNA', sasaranIds: ids, tautan: tautan || '' }, user);
+}
+
+/** Hapus notifikasi lama (pemeliharaan harian, di dalam kunci). */
+function notifPangkas_() {
+  var batas = Date.now() - pengaturanSemua_().notif.simpanHari * 86400000;
+  return dbHapusBanyak_(
+    'Notifikasi',
+    dbFilter_('Notifikasi', function (n) { return notifMs_(n.tampil || n.dibuat) < batas; }).map(function (n) { return n.id; }),
+  );
 }

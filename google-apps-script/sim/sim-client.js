@@ -107,6 +107,9 @@
       ['Siswa', 'Sebagai Ahmad: <b>Materi</b>, lalu <b>Evaluasi → Kuis Eksponen → Mulai kuis</b> (ada hitung mundur), dan kumpulkan <b>Latihan Soal Logaritma</b>.'],
       ['Trainer', 'Masuk sebagai Mr. Asmar. <b>Evaluasi → Hasil</b> pada Kuis Eksponen: statistik, analisis butir, beri skor esai. <b>Buat evaluasi</b>: lampirkan file jenis apa saja (PDF, audio, GeoGebra, ZIP…).'],
       ['Admin', '<b>WhatsApp</b>: grup X/XI/XII Reguler tersambung ke gateway tiruan; Kotak keluar berisi konfirmasi PTS pribadi ke Rizky. Untuk Persiapan Kedinasan, klik <b>Ambil daftar grup</b>, pilih grupnya, <b>Simpan</b>, lalu <b>Uji</b>.'],
+      ['Siswa', 'Sebagai Ahmad: lencana merah pada menu <b>Notifikasi</b> berisi pengumuman admin dan jadwal X Reguler dari Mr. Asmar. Pesan terbaru juga tampil di <b>Beranda</b>; lencana hilang setelah dibuka.'],
+      ['Trainer', 'Masuk sebagai Mr. Asmar. <b>Jadwal & Presensi</b>: tombol <b>🔔 Kabari</b> pada pertemuan mendatang membuka <b>Notifikasi → Kirim</b> dengan jadwal kelas sudah terisi. Kirim, lalu lihat <b>Terkirim</b> (jumlah yang sudah melihat). Masuk lagi sebagai Ahmad untuk melihat pesannya.'],
+      ['Admin', '<b>Notifikasi</b>: kabar permintaan PTS baru masuk otomatis. Tab <b>Kirim</b>: kirim ke semua pengguna, per peran, per kelas (bisa diteruskan ke grup WhatsApp), atau orang tertentu, sekarang atau terjadwal.'],
       ['Siswa baru', 'Masuk sebagai Fajar: aplikasi mewajibkan ganti kata sandi awal sebelum melanjutkan.'],
     ];
 

@@ -5,7 +5,7 @@
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.5.0',
+  VERSI: '1.6.0',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
@@ -118,6 +118,21 @@ var SKEMA = {
     kolom: ['id', 'jenis', 'kunciUnik', 'kelasId', 'pertemuanId', 'tujuan', 'pesan', 'status', 'jadwalKirim', 'dikirim', 'percobaan', 'respons', 'dibuat', 'oleh'],
     tipe: { jadwalKirim: 'ts', dikirim: 'ts', percobaan: 'num', dibuat: 'ts' },
   },
+  /**
+   * Notifikasi di aplikasi. sasaran: SEMUA, PERAN (sasaranIds = peran), KELAS (sasaranIds = id kelas),
+   * PENGGUNA (sasaranIds = id pengguna). tampil = waktu notifikasi mulai terlihat (bisa dijadwalkan).
+   */
+  Notifikasi: {
+    kunci: 'id',
+    kolom: ['id', 'jenis', 'judul', 'pesan', 'sasaran', 'sasaranIds', 'pengirimId', 'pengirimNama', 'dibuat', 'tampil', 'tautan', 'waIds'],
+    tipe: { sasaranIds: 'list', dibuat: 'ts', tampil: 'ts', waIds: 'list' },
+  },
+  /** Satu baris per pengguna: notifikasi yang tampil sebelum `terakhir` dianggap sudah dibaca. */
+  NotifDibaca: {
+    kunci: 'userId',
+    kolom: ['userId', 'terakhir'],
+    tipe: { terakhir: 'ts' },
+  },
   Log: {
     kunci: 'waktu',
     kolom: ['waktu', 'userId', 'nama', 'aksi', 'detail'],
@@ -148,6 +163,8 @@ var PENGATURAN_DEFAULT = {
   waTemplatePerubahan: { nilai: '', ket: 'Templat kabar perubahan/pembatalan jadwal (kosong = bawaan)' },
   ptsAktif: { nilai: 'TRUE', ket: 'Siswa dapat mengajukan Private Tutoring Session (PTS)' },
   ptsInfo: { nilai: '', ket: 'Keterangan PTS yang tampil di halaman siswa (biaya, ketentuan, dsb.)' },
+  notifWaTrainer: { nilai: 'TRUE', ket: 'Trainer boleh meneruskan notifikasi ke grup WhatsApp kelasnya (bila WhatsApp aktif)' },
+  notifSimpanHari: { nilai: '90', ket: 'Lama notifikasi disimpan sebelum dihapus otomatis, dalam hari (7–365)' },
   otomasiTerakhirMingguan: { nilai: '', ket: 'Diisi otomatis: waktu terakhir otomasi mingguan berjalan' },
   otomasiTerakhirHarian: { nilai: '', ket: 'Diisi otomatis: waktu terakhir otomasi harian berjalan' },
 };

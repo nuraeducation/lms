@@ -1,11 +1,13 @@
 package id.nuraeducation.lms;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Insets;
 import android.net.Uri;
@@ -31,13 +33,32 @@ import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.Locale;
+
 /**
  * Aplikasi Android Nura LMS: membuka tampilan web Nura LMS (GitHub Pages) di WebView.
  * Server & data tetap di Google Apps Script; aplikasi tidak menyimpan data sendiri selain sesi login di WebView.
  */
 public class MainActivity extends Activity {
 
+    /** Dikirim saat notifikasi HP diketuk: buka halaman Notifikasi. */
+    static final String AKSI_NOTIFIKASI = "id.nuraeducation.lms.NOTIFIKASI";
+
     private static final int KODE_PILIH_FILE = 7;
+    private static final int KODE_IZIN_NOTIFIKASI = 8;
+
+    /**
+     * Membaca sesi login & alamat server dari halaman LMS (frame utama saja), sekaligus memberi tahu halaman
+     * bahwa aplikasi ini mendukung notifikasi HP (window.NuraHP). Tidak memakai addJavascriptInterface,
+     * jadi halaman lain (mis. iframe video) tidak dapat memanggil kode aplikasi.
+     */
+    private static final String JS_SESI = "(function(){try{var c=window.NURA_CONFIG||{};window.NuraHP={notifikasi:true,izin:%s};"
+            + "return JSON.stringify({t:localStorage.getItem('nura_lms_token')||'',a:c.apiUrl||''});}catch(e){return '';}})()";
+    private static final String JS_BUKA_NOTIFIKASI = "(function(){if(window.S&&S.user&&typeof go==='function'){go('notifikasi',{});}else{location.hash='notifikasi';}})()";
 
     private FrameLayout akar;
     private WebView web;
@@ -70,7 +91,69 @@ public class MainActivity extends Activity {
         aturWebView();
         findViewById(R.id.coba_lagi).setOnClickListener(v -> cobaLagi());
 
-        if (simpanan == null || web.restoreState(simpanan) == null) web.loadUrl(BuildConfig.WEB_URL);
+        if (simpanan == null || web.restoreState(simpanan) == null) {
+            web.loadUrl(BuildConfig.WEB_URL + (dariNotifikasi(getIntent()) ? "#notifikasi" : ""));
+        } else if (dariNotifikasi(getIntent())) {
+            web.loadUrl(BuildConfig.WEB_URL + "#notifikasi");
+        }
+    }
+
+    // ------------------------------------------------------------------ Notifikasi HP
+
+    private static boolean dariNotifikasi(Intent i) {
+        return i != null && AKSI_NOTIFIKASI.equals(i.getAction());
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        if (!dariNotifikasi(i) || webMati) return;
+        String url = web.getUrl();
+        if (!gagalMuat && url != null && tautan.tentukan(url) == Tautan.Tujuan.DALAM) web.evaluateJavascript(JS_BUKA_NOTIFIKASI, null);
+        else web.loadUrl(BuildConfig.WEB_URL + "#notifikasi");
+    }
+
+    /** Baca sesi dari halaman LMS (setelah halaman dimuat, setelah berpindah halaman, dan saat aplikasi ditinggalkan). */
+    private void sinkronSesi() {
+        if (webMati || gagalMuat) return;
+        String url = web.getUrl();
+        if (url == null || tautan.tentukan(url) != Tautan.Tujuan.DALAM) return;
+        String izin = LayananNotifikasi.bolehTampil(this) ? "true" : "false";
+        web.evaluateJavascript(String.format(Locale.ROOT, JS_SESI, izin), this::terimaSesi);
+    }
+
+    private void terimaSesi(String hasil) {
+        String token;
+        String api;
+        try {
+            Object isi = new JSONArray("[" + hasil + "]").opt(0); // hasil = nilai JavaScript dalam bentuk JSON
+            if (!(isi instanceof String) || ((String) isi).isEmpty()) return; // halaman belum siap: jangan ubah apa pun
+            JSONObject o = new JSONObject((String) isi);
+            token = o.optString("t", "");
+            api = o.optString("a", "");
+        } catch (JSONException e) {
+            return;
+        }
+        if (LayananNotifikasi.simpanSesi(this, token, api)) mintaIzinNotifikasi();
+    }
+
+    /** Android 13+: minta izin menampilkan notifikasi sekali, setelah pengguna pertama kali masuk. */
+    private void mintaIzinNotifikasi() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
+        if (!LayananNotifikasi.tandaiTanyaIzin(this)) return;
+        requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, KODE_IZIN_NOTIFIKASI);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int kode, String[] izin, int[] hasil) {
+        if (kode != KODE_IZIN_NOTIFIKASI) {
+            super.onRequestPermissionsResult(kode, izin, hasil);
+            return;
+        }
+        LayananNotifikasi.aktifkan(this, true);
+        sinkronSesi(); // perbarui keterangan izin di halaman
     }
 
     // ------------------------------------------------------------------ WebView
@@ -116,11 +199,13 @@ public class MainActivity extends Activity {
             progres.setVisibility(View.GONE);
             if (!gagalMuat) panelOffline.setVisibility(View.GONE);
             perbaruiTombolKembali();
+            sinkronSesi();
         }
 
         @Override
         public void doUpdateVisitedHistory(WebView v, String url, boolean muatUlang) {
             perbaruiTombolKembali();
+            sinkronSesi(); // mis. setelah login, tampilan web berpindah ke #beranda
         }
 
         @Override
@@ -398,11 +483,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        LayananNotifikasi.aplikasiTerbuka = true;
         if (!webMati) web.onResume();
     }
 
     @Override
     protected void onPause() {
+        LayananNotifikasi.aplikasiTerbuka = false;
+        sinkronSesi(); // mis. pengguna baru saja keluar dari LMS
         if (!webMati) web.onPause();
         super.onPause();
     }
