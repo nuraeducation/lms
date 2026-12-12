@@ -170,8 +170,8 @@ describe("UI Nura LMS (E2E)", () => {
     await page.fill("#form-materi [name=judul]", "Video Logaritma");
     await page.locator("#form-materi .seg label", { hasText: "Tautan" }).click();
     await page.fill("#form-materi [name=url]", "https://youtu.be/abcdefghijk");
-    await tombolModal(page, "Simpan");
-    await toast(page, /Materi disimpan/);
+    await page.click("#form-materi #simpan");
+    await toast(page, /Materi ditambahkan/);
     await page.getByRole("cell", { name: /Video Logaritma/ }).waitFor();
     assert.deepEqual(page.errors, []);
     await page.close();

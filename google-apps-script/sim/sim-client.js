@@ -105,6 +105,7 @@
       ['Siswa', 'Masuk sebagai Ahmad. Buka <b>Request PTS</b> untuk melihat status & jadwal sesi, lalu coba <b>Ajukan PTS</b> baru. Sesi yang terjadwal juga muncul di <b>Jadwal</b> dengan tanda PTS.'],
       ['Trainer', 'Masuk sebagai Mr. Yoga. <b>Jadwal & Presensi</b>: sesi "PTS · Ahmad Fauzi" tampil di jadwal, dan daftar presensinya hanya berisi Ahmad.'],
       ['Siswa', 'Sebagai Ahmad: <b>Materi</b>, lalu <b>Evaluasi → Kuis Eksponen → Mulai kuis</b> (ada hitung mundur), dan kumpulkan <b>Latihan Soal Logaritma</b>.'],
+      ['Trainer', 'Sebagai Mr. Asmar: <b>Materi → ✏️ Ubah</b> pada "Ringkasan Bab Eksponen" membuka halaman <b>Ubah materi</b>. Ubah isinya, centang <b>Beri tahu siswa</b>, lalu <b>Simpan perubahan</b>. Menu <b>Lainnya ▾</b> berisi Terbitkan/Jadikan draf, <b>Salin ke kelas lain</b>, dan Hapus.'],
       ['Trainer', 'Masuk sebagai Mr. Asmar. <b>Evaluasi → Hasil</b> pada Kuis Eksponen: statistik, analisis butir, beri skor esai. <b>Buat evaluasi</b>: lampirkan file jenis apa saja (PDF, audio, GeoGebra, ZIP…).'],
       ['Admin', '<b>WhatsApp</b>: grup X/XI/XII Reguler tersambung ke gateway tiruan; Kotak keluar berisi konfirmasi PTS pribadi ke Rizky. Untuk Persiapan Kedinasan, klik <b>Ambil daftar grup</b>, pilih grupnya, <b>Simpan</b>, lalu <b>Uji</b>.'],
       ['Siswa', 'Sebagai Ahmad: lencana merah pada menu <b>Notifikasi</b> berisi pengumuman admin dan jadwal X Reguler dari Mr. Asmar. Pesan terbaru juga tampil di <b>Beranda</b>; lencana hilang setelah dibuka.'],

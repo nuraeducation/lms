@@ -64,6 +64,11 @@ function rpc(action, payload) {
     }
     var err = new Error(res.error || 'Terjadi kesalahan.');
     err.kode = res.kode;
+    if (/^Aksi tidak dikenal/.test(err.message)) {
+      // Tampilan (mis. GitHub Pages) lebih baru daripada kode Apps Script di server.
+      err.kode = 'VERSI';
+      err.message = 'Fitur ini memerlukan server LMS versi terbaru. Minta admin memperbarui kode Apps Script (Kode.gs & Index.html), lalu terapkan versi baru.';
+    }
     throw err;
   });
 }
@@ -124,6 +129,32 @@ function ukuranTeks(b) {
 function linkify(teks) {
   return esc(teks).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
 }
+/**
+ * Label kolom untuk tabel .kartu-hp (dipakai CSS saat tabel tampil sebagai kartu di HP).
+ * Kolom pertama menjadi judul kartu; kolom tanpa judul (mis. tombol aksi) tidak diberi label.
+ */
+var labelTabelTertunda = false;
+function labelTabelHp() {
+  labelTabelTertunda = false;
+  $all('table.kartu-hp').forEach(function (t) {
+    var judul = $all('thead th', t).map(function (th) { return th.textContent.trim(); });
+    $all('tbody tr', t).forEach(function (tr) {
+      var i = 0;
+      Array.prototype.forEach.call(tr.children, function (td) {
+        if (i > 0 && judul[i] && !td.hasAttribute('data-label')) td.setAttribute('data-label', judul[i]);
+        i += td.colSpan || 1;
+      });
+    });
+  });
+}
+if (window.MutationObserver) {
+  new MutationObserver(function () {
+    if (labelTabelTertunda) return;
+    labelTabelTertunda = true;
+    (window.requestAnimationFrame || setTimeout)(labelTabelHp);
+  }).observe(document.body, { childList: true, subtree: true });
+}
+
 function salinTeks(teks) {
   var ta = document.createElement('textarea');
   ta.value = teks;
@@ -445,7 +476,40 @@ function parseHash(h) {
   return { name: parts[0] || 'beranda', params: params };
 }
 
+/**
+ * Penjaga perubahan belum disimpan: halaman penyunting mengisi S.jaga = function () { return adaPerubahan; }.
+ * Pindah halaman lewat menu/tautan/tombol kembali menanyakan konfirmasi lebih dulu.
+ */
+function tanyaTinggalkan(lanjut) {
+  konfirmasi('Perubahan yang belum disimpan akan hilang. Tinggalkan halaman ini?', { judul: 'Perubahan belum disimpan', ya: 'Tinggalkan', bahaya: true }).then(function (ya) {
+    if (!ya) return;
+    S.jaga = null;
+    lanjut();
+  });
+}
+
+/**
+ * Tombol kembali/maju saat ada perubahan belum disimpan: tetap di penyunting (alamat dikembalikan),
+ * tanyakan dulu; bila "Tinggalkan", buka halaman tujuan. Mengembalikan true bila navigasi ditahan.
+ */
+function jagaRiwayat(tujuan, dorong, ganti) {
+  if (!(S.jaga && S.jaga())) return false;
+  var kini = hashDari(S.route.name, S.route.params);
+  try { dorong(kini); } catch (e) { /* riwayat tidak tersedia */ }
+  tanyaTinggalkan(function () {
+    try { ganti(tujuan); } catch (e) { /* riwayat tidak tersedia */ }
+    S.route = parseHash(tujuan);
+    renderView();
+  });
+  return true;
+}
+window.addEventListener('beforeunload', function (e) {
+  if (S.jaga && S.jaga()) { e.preventDefault(); e.returnValue = ''; }
+});
+
 function go(name, params, gantiRiwayat) {
+  if (S.jaga && S.jaga()) return tanyaTinggalkan(function () { go(name, params, gantiRiwayat); });
+  S.jaga = null;
   S.route = { name: name, params: params || {} };
   var h = hashDari(name, params);
   try {
@@ -503,6 +567,7 @@ function tutupMenu() {
 }
 
 function renderView() {
+  S.jaga = null;
   if (!S.user) return renderLogin();
   if (!$('#view')) renderShell();
   cekNotif(false);
@@ -689,7 +754,7 @@ VIEWS.profil = {
 var NOTIF = { baru: 0, terakhir: '', contoh: null, sudah: false, sibuk: false, waktuCek: 0, timer: 0, uid: '', tidakAda: false };
 var NOTIF_JEDA_MS = 90000;
 var NOTIF_JEDA_MIN_MS = 20000;
-var NOTIF_IKON = { PESAN: '📢', JADWAL: '🗓️', PTS: '🎓', SISTEM: '🔔' };
+var NOTIF_IKON = { PESAN: '📢', JADWAL: '🗓️', PTS: '🎓', MATERI: '📚', SISTEM: '🔔' };
 var NOTIF_TAUTAN = { jadwal: 'Lihat jadwal', materi: 'Buka materi', evaluasi: 'Buka evaluasi', nilai: 'Lihat nilai', pts: 'Buka Request PTS' };
 
 function lencanaHtml() { return '<span class="lencana" data-notif-lencana hidden></span>'; }
@@ -722,7 +787,7 @@ function mulaiNotif() {
 
 /** Tampilan GitHub Pages bisa lebih baru dari kode Apps Script: server < 1.6 belum mengenal notifikasi. */
 function serverTanpaNotif(e) {
-  return /Aksi tidak dikenal/.test(String((e && e.message) || ''));
+  return !!e && (e.kode === 'VERSI' || /Aksi tidak dikenal/.test(String(e.message || '')));
 }
 
 function cekNotif(paksa) {
@@ -791,7 +856,7 @@ function itemNotifHtml(n) {
     '<div class="notif-judul"><b>' + esc(n.judul) + '</b>' + (n.baru ? '<span class="badge b-brand">Baru</span>' : '') + '</div>' +
     '<div class="notif-pesan">' + linkify(n.pesan) + '</div>' +
     '<div class="muted small">' + esc(n.pengirim) + ' · ' + esc(n.untuk) + ' · ' + fmtWaktu(n.tampil) + '</div>' +
-    (tautanNotifAda(n.tautan) ? '<button type="button" class="linkbtn" data-tautan="' + esc(n.tautan) + '">' + NOTIF_TAUTAN[n.tautan] + ' →</button>' : '') + '</div></li>';
+    (tautanNotifAda(n.tautan) ? '<button type="button" class="linkbtn" data-tautan="' + esc(n.tautan) + '" data-tautan-id="' + esc(n.tautanId || '') + '">' + (n.tautan === 'materi' && n.tautanId ? 'Buka materi' : NOTIF_TAUTAN[n.tautan]) + ' →</button>' : '') + '</div></li>';
 }
 
 /** Keterangan notifikasi HP: hanya di aplikasi Android versi yang mendukungnya (window.NuraHP diisi aplikasi). */
@@ -830,7 +895,7 @@ VIEWS.notifikasi = {
       el.innerHTML = kepala + infoNotifHp() + '<div class="card">' +
         (d.item.length ? '<ul class="list notif-list">' + d.item.map(itemNotifHtml).join('') + '</ul>' : kosongHtml('Belum ada notifikasi.')) + '</div>';
       pasangKepala();
-      $all('[data-tautan]', el).forEach(function (b) { b.onclick = function () { go(b.dataset.tautan, {}); }; });
+      $all('[data-tautan]', el).forEach(function (b) { b.onclick = function () { go(b.dataset.tautan, b.dataset.tautanId ? { id: b.dataset.tautanId } : {}); }; });
       if (d.terakhir && d.terakhir > NOTIF.terakhir) NOTIF.terakhir = d.terakhir;
       NOTIF.sudah = true;
       NOTIF.waktuCek = Date.now();
@@ -1002,7 +1067,9 @@ function mulaiAplikasi() {
     // Tombol kembali/maju browser & tautan langsung ke halaman tertentu.
     window.addEventListener('popstate', function () {
       if (!S.user) return;
-      S.route = parseHash(location.hash.replace(/^#/, ''));
+      var tujuan = location.hash.replace(/^#/, '');
+      if (jagaRiwayat(tujuan, function (h) { history.pushState(null, '', '#' + h); }, function (h) { history.replaceState(null, '', '#' + h); })) return;
+      S.route = parseHash(tujuan);
       renderView();
     });
     return awal(location.hash.replace(/^#/, ''));
@@ -1010,8 +1077,9 @@ function mulaiAplikasi() {
   try {
     google.script.history.setChangeHandler(function (e) {
       if (!S.user) return;
-      var r = parseHash(e.location.hash);
-      S.route = r;
+      var h = e.location.hash;
+      if (jagaRiwayat(h, function (x) { google.script.history.push({ h: x }, null, x); }, function (x) { google.script.history.replace({ h: x }, null, x); })) return;
+      S.route = parseHash(h);
       renderView();
     });
     google.script.url.getLocation(function (loc) { awal(loc.hash); });

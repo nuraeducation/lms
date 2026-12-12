@@ -29,7 +29,7 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
 - **Notifikasi** dari trainer & admin (mis. jadwal malam ini, kelas libur, pengingat tugas), dengan lencana jumlah pesan baru di menu dan lonceng
 
 **Trainer**
-- Unggah materi (file/tautan/teks) untuk kelas yang diampu, simpan sebagai draf atau terbitkan
+- Unggah materi (file/tautan/teks) untuk kelas yang diampu, simpan sebagai draf atau terbitkan. **Ubah materi** kapan saja di halaman penyunting tersendiri, salin ke kelas lain, dan beri tahu siswa lewat notifikasi (lihat [Mengelola materi](#mengelola-materi-trainer--admin))
 - Buat kuis pilihan ganda & esai, atau **tempel banyak soal sekaligus** dari Word/teks
 - **Lampirkan file apa pun** ke kuis maupun tugas/latihan soal (hingga 10 file per evaluasi) dan ke **setiap soal** (gambar grafik, audio listening, dll.). Lampiran kuis baru terlihat siswa setelah kuis dimulai
 - Pengolahan hasil: statistik (rata-rata, tertinggi, terendah, % tuntas KKM), **analisis butir soal**, penilaian esai & tugas dengan umpan balik, reset jawaban agar siswa mengulang, **ekspor ke Google Sheets**
@@ -168,6 +168,29 @@ WhatsApp resmi (Cloud API Meta) **tidak dapat mengirim ke grup**, sehingga aplik
 
 **Risiko yang perlu diketahui**: gateway berbasis WhatsApp biasa bukan layanan resmi Meta. Nomor yang mengirim pesan massal ke banyak orang tak dikenal dapat diblokir WhatsApp. Pengingat ke grup kelas sendiri (beberapa pesan per hari) umumnya aman, tetapi tetap gunakan nomor khusus lembaga. Token disimpan di *Script Properties* (tidak di Spreadsheet) dan tidak pernah dikirim kembali ke browser.
 
+## Mengelola materi (trainer & admin)
+
+Menu **Materi** menampilkan semua materi kelas yang Anda ampu (admin: semua kelas), dapat dicari dan disaring per kelas atau status. Di HP, setiap materi tampil sebagai kartu dengan tombol **✏️ Ubah**, **Lihat**, dan **Lainnya ▾** yang selalu terlihat.
+
+**Mengubah materi.** Ketuk **✏️ Ubah** (atau judul materi). Halaman **Ubah materi** berisi:
+- kelas, mata pelajaran, judul, dan jenis materi (**File**, **Tautan / Video**, **Bacaan**);
+- **File**: file saat ini dengan tombol **Buka**. Pilih file baru hanya bila ingin menggantinya;
+- **Tautan**: tanda ✓ bila tautan berupa video YouTube atau file Google Drive (diputar/ditampilkan langsung untuk siswa);
+- isi bacaan/deskripsi hingga 20.000 karakter, dengan penghitung karakter;
+- **Status**: *Terbit* (terlihat siswa) atau *Draf* (hanya trainer & admin);
+- **🔔 Beri tahu siswa**: siswa kelas itu menerima notifikasi *Materi baru* atau *Materi diperbarui* dengan tombol **Buka materi** yang langsung membuka isinya;
+- **Pratinjau**: melihat materi seperti tampilan siswa sebelum disimpan;
+- siapa yang membuat dan yang terakhir mengubah, serta tombol **Hapus materi ini**.
+
+Bila Anda meninggalkan halaman (menu lain, tombol kembali di HP) sebelum menyimpan, aplikasi bertanya dulu agar perubahan tidak hilang. Bila dua trainer mengubah materi yang sama bersamaan, simpanan kedua ditolak dengan keterangan siapa yang lebih dulu mengubah, sehingga tidak ada perubahan yang tertimpa diam-diam. Pilih **Muat ulang** untuk melihat versi terbaru.
+
+**Menu Lainnya ▾**:
+- **Terbitkan / Jadikan draf** tanpa membuka formulir. Saat menerbitkan, siswa dapat langsung diberi tahu.
+- **Salin ke kelas lain**: pilih satu atau beberapa kelas yang Anda ampu. File Google Drive dipakai bersama (tidak diunggah ulang); salinan dapat diubah terpisah. File dipindahkan ke sampah Drive hanya bila sudah tidak dipakai materi mana pun.
+- **Hapus**: notifikasi yang menautkan materi itu ikut dihapus.
+
+Trainer pendamping di kelas yang sama dapat mengubah materi rekannya. Siswa melihat tanda **Diperbarui** pada materi terbit yang isinya diubah.
+
 ## Notifikasi
 
 Menu **Notifikasi** (semua peran) berisi pesan dari trainer & admin serta pemberitahuan otomatis. Jumlah pesan baru tampil sebagai lencana merah di menu, di lonceng kanan atas (HP), dan di judul tab browser. Pesan terbaru juga muncul sebagai pita di **Beranda**. Saat aplikasi terbuka, pesan baru diperiksa sekitar setiap 1,5 menit dan muncul sebagai kotak kecil di pojok layar.
@@ -194,6 +217,7 @@ Tab **Terkirim** menampilkan jumlah penerima yang sudah melihat (*Dilihat 12/30*
 | Kejadian | Penerima |
 |---|---|
 | Admin mengubah jam/tanggal/ruang/trainer, membatalkan, mengaktifkan kembali, atau menambah pertemuan dengan centang **🔔 Beri tahu kelas lewat notifikasi aplikasi** (otomatis tercentang untuk pertemuan 14 hari ke depan) | siswa & trainer kelas itu |
+| Trainer/admin menyimpan, menerbitkan, atau menyalin materi dengan centang **🔔 Beri tahu siswa** | siswa & trainer lain di kelas materi itu |
 | Siswa mengajukan PTS | semua admin |
 | Admin menjadwalkan, mengubah, menolak, atau membatalkan PTS | siswa yang meminta dan trainer PTS (termasuk trainer lama bila diganti) |
 
@@ -263,6 +287,8 @@ Tempel ulang `Kode.gs` dan `Index.html`, simpan, lalu **Terapkan → Kelola pene
 1. Klik **Isi data awal Nura**. Bila ruang/trainer Nura sudah dibuat manual, data itu dipakai, tidak digandakan, dan Ruang 2 ditandai cadangan.
 2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
 3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
+
+**Versi 1.7** menyempurnakan [pengelolaan materi](#mengelola-materi-trainer--admin): halaman **Ubah materi** tersendiri (pratinjau, status terbit/draf, beri tahu siswa, info siapa yang mengubah, peringatan perubahan belum disimpan, pencegahan perubahan saling menimpa), menu **Lainnya** (terbitkan/draf, salin ke kelas lain, hapus), dan notifikasi materi yang langsung membuka materinya. Di HP, tabel yang punya tombol aksi (materi, evaluasi, pengguna, kelas, ruang, jadwal, PTS, WhatsApp) kini tampil sebagai kartu sehingga tombol **Ubah/Hapus/Kerjakan** tidak lagi terpotong di luar layar. **Tempel ulang `Kode.gs` dan `Index.html`, lalu terapkan versi baru**. Tidak ada izin baru; kolom baru di tab *Materi* dan *Notifikasi* ditambahkan otomatis. Aplikasi Android tidak perlu dipasang ulang.
 
 **Versi 1.6** menambah [Notifikasi](#notifikasi): pesan dari trainer & admin ke siswa (per kelas, per peran, perorangan, atau semua), isian cepat *jadwal hari ini/besok*, pengiriman terjadwal, penerusan ke grup WhatsApp, pemberitahuan otomatis untuk perubahan jadwal & PTS, serta notifikasi HP di aplikasi Android. **Tempel ulang `Kode.gs` dan `Index.html`, lalu terapkan versi baru**. Tidak ada izin baru. Tab *Notifikasi* dan *NotifDibaca* dibuat otomatis. GitHub Pages terbit otomatis. Agar notifikasi muncul di HP, pengguna Android perlu memasang APK terbaru (lihat [Memasang di HP](#memasang-di-hp)).
 

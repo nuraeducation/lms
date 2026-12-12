@@ -1,5 +1,5 @@
 /**
- * Nura LMS v1.6.0 — Google Apps Script
+ * Nura LMS v1.7.0 — Google Apps Script
  * File gabungan dari src/*.js (dibuat oleh tools/build.mjs). Jangan diedit langsung;
  * ubah file di src/ lalu jalankan ulang build.
  */
@@ -12,7 +12,7 @@
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.6.0',
+  VERSI: '1.7.0',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
@@ -80,8 +80,8 @@ var SKEMA = {
   },
   Materi: {
     kunci: 'id',
-    kolom: ['id', 'kelasId', 'mapel', 'judul', 'deskripsi', 'tipe', 'url', 'fileId', 'namaFile', 'ukuran', 'trainerId', 'terbit', 'dibuat', 'diubah'],
-    tipe: { ukuran: 'num', terbit: 'bool', dibuat: 'ts', diubah: 'ts' },
+    kolom: ['id', 'kelasId', 'mapel', 'judul', 'deskripsi', 'tipe', 'url', 'fileId', 'namaFile', 'ukuran', 'trainerId', 'terbit', 'dibuat', 'diubah', 'diubahOleh', 'isiDiubah'],
+    tipe: { ukuran: 'num', terbit: 'bool', dibuat: 'ts', diubah: 'ts', isiDiubah: 'ts' },
   },
   Evaluasi: {
     kunci: 'id',
@@ -131,7 +131,7 @@ var SKEMA = {
    */
   Notifikasi: {
     kunci: 'id',
-    kolom: ['id', 'jenis', 'judul', 'pesan', 'sasaran', 'sasaranIds', 'pengirimId', 'pengirimNama', 'dibuat', 'tampil', 'tautan', 'waIds'],
+    kolom: ['id', 'jenis', 'judul', 'pesan', 'sasaran', 'sasaranIds', 'pengirimId', 'pengirimNama', 'dibuat', 'tampil', 'tautan', 'waIds', 'tautanId'],
     tipe: { sasaranIds: 'list', dibuat: 'ts', tampil: 'ts', waIds: 'list' },
   },
   /** Satu baris per pengguna: notifikasi yang tampil sebelum `terakhir` dianggap sudah dibaca. */
@@ -1541,6 +1541,8 @@ function daftarRute_() {
     'trainer.materi': { peran: STAF, fn: trainerMateri_ },
     'trainer.materi.simpan': { peran: STAF, tulis: true, fn: trainerMateriSimpan_ },
     'trainer.materi.hapus': { peran: STAF, tulis: true, fn: trainerMateriHapus_ },
+    'trainer.materi.terbit': { peran: STAF, tulis: true, fn: trainerMateriTerbit_ },
+    'trainer.materi.salin': { peran: STAF, tulis: true, fn: trainerMateriSalin_ },
     'trainer.evaluasi': { peran: STAF, fn: trainerEvaluasi_ },
     'trainer.evaluasi.detail': { peran: STAF, fn: trainerEvaluasiDetail_ },
     'trainer.evaluasi.simpan': { peran: STAF, tulis: true, fn: trainerEvaluasiSimpan_ },
@@ -1623,7 +1625,11 @@ function api(req) {
     var data = rute.tulis ? denganKunci_(function () { dbPastikanModeTulis_(); return rute.fn(ctx); }) : rute.fn(ctx);
     return { ok: true, data: jsonAman_(data === undefined ? null : data) };
   } catch (e) {
-    if (e instanceof AppError_ || (e && e.name === 'AppError')) return { ok: false, error: e.message };
+    if (e instanceof AppError_ || (e && e.name === 'AppError')) {
+      var r = { ok: false, error: e.message };
+      if (e.kode === 'BENTROK') r.kode = e.kode; // klien dapat menawarkan "muat ulang"
+      return r;
+    }
     var ref = Utilities.getUuid().slice(0, 8);
     console.error('[' + ref + '] ' + (e && e.stack ? e.stack : e));
     return { ok: false, error: 'Terjadi kesalahan pada server (kode ' + ref + '). Coba lagi atau hubungi admin.' };
@@ -2015,6 +2021,7 @@ function siswaMateri_(ctx) {
         ukuran: m.ukuran,
         trainerNama: namaDari_(peta.pengguna, m.trainerId),
         dibuat: m.dibuat,
+        diperbarui: m.isiDiubah || '',
       };
     });
 }
@@ -2278,21 +2285,58 @@ function trainerKelas_(ctx) {
 // Materi
 // ---------------------------------------------------------------------------
 
+var MATERI_MAKS_SALIN = 50;
+
 function trainerMateri_(ctx) {
   var ids = kelasAksesStaf_(ctx.user);
   var peta = petaData_();
   return dbFilter_('Materi', function (m) { return ids.indexOf(m.kelasId) >= 0; })
-    .sort(function (a, b) { return String(b.dibuat).localeCompare(String(a.dibuat)); })
+    .sort(function (a, b) { return String(b.diubah || b.dibuat).localeCompare(String(a.diubah || a.dibuat)); })
     .map(function (m) {
-      return Object.assign(m, { kelasNama: namaDari_(peta.kelas, m.kelasId), trainerNama: namaDari_(peta.pengguna, m.trainerId) });
+      return Object.assign(m, {
+        kelasNama: namaDari_(peta.kelas, m.kelasId),
+        trainerNama: namaDari_(peta.pengguna, m.trainerId),
+        diubahNama: m.diubahOleh ? namaDari_(peta.pengguna, m.diubahOleh) : '',
+      });
     });
+}
+
+/** Materi yang boleh diubah pengguna ini (kelasnya diampu, atau admin). */
+function materiStaf_(user, id) {
+  var m = dbCari_('Materi', vTeks_(id, 'Materi', { wajib: true, maks: 40 }));
+  if (!m) gagal_('Materi tidak ditemukan. Mungkin sudah dihapus.');
+  pastikanAksesKelas_(user, m.kelasId);
+  return m;
+}
+
+/**
+ * Cegah perubahan saling menimpa: klien mengirim nilai `diubah` saat formulir dibuka.
+ * Bila materi sudah diubah orang lain sejak itu, simpan ditolak dengan keterangan siapa & kapan.
+ */
+function materiCekBentrok_(lama, diubahSebelum, user) {
+  if (diubahSebelum === undefined || diubahSebelum === null) return; // klien lama: tanpa pemeriksaan
+  if (String(lama.diubah || '') === String(diubahSebelum || '')) return;
+  var oleh = lama.diubahOleh === user.id ? 'Anda (di tab/perangkat lain)' : namaDari_(petaData_().pengguna, lama.diubahOleh) || 'pengguna lain';
+  var t = new Date(lama.diubah);
+  var kapan = isNaN(t.getTime()) ? '' : ' pada ' + logicTanggalPanjang_(Utilities.formatDate(t, zonaWaktu_(), 'yyyy-MM-dd')) + ' pukul ' + Utilities.formatDate(t, zonaWaktu_(), 'HH.mm');
+  var e = new AppError_('Materi ini sudah diubah oleh ' + oleh + kapan + ' setelah Anda membukanya. Muat ulang untuk melihat versi terbaru, lalu ulangi perubahan Anda.');
+  e.kode = 'BENTROK';
+  throw e;
+}
+
+/** File materi dapat dipakai bersama oleh salinannya: buang dari Drive hanya bila tidak dipakai materi lain. */
+function buangFileMateri_(fileId, kecualiIds) {
+  if (!fileId) return;
+  var kecuali = {};
+  (kecualiIds || []).forEach(function (id) { kecuali[id] = true; });
+  var dipakai = dbFilter_('Materi', function (m) { return m.fileId === fileId && !kecuali[m.id]; }).length;
+  if (!dipakai) buangFile_(fileId);
 }
 
 function trainerMateriSimpan_(ctx) {
   var p = ctx.payload;
-  var lama = p.id ? dbCari_('Materi', p.id) : null;
-  if (p.id && !lama) gagal_('Materi tidak ditemukan.');
-  if (lama) pastikanAksesKelas_(ctx.user, lama.kelasId);
+  var lama = p.id ? materiStaf_(ctx.user, p.id) : null;
+  if (lama) materiCekBentrok_(lama, p.diubahSebelum, ctx.user);
   var kelasId = vTeks_(p.kelasId, 'Kelas', { wajib: true, maks: 40 });
   pastikanAksesKelas_(ctx.user, kelasId);
   var tipe = vPilihan_(p.tipe, ['FILE', 'LINK', 'TEKS'], 'Tipe materi');
@@ -2304,6 +2348,7 @@ function trainerMateriSimpan_(ctx) {
     tipe: tipe,
     terbit: vBool_(p.terbit),
     diubah: sekarangIso_(),
+    diubahOleh: ctx.user.id,
     url: '',
     fileId: lama ? lama.fileId : '',
     namaFile: lama ? lama.namaFile : '',
@@ -2313,10 +2358,11 @@ function trainerMateriSimpan_(ctx) {
     data.url = vTeks_(p.url, 'Tautan', { wajib: true, maks: 1000 });
     if (!/^https?:\/\//i.test(data.url)) gagal_('Tautan harus diawali http:// atau https://');
   }
+  var fileLama = '';
   if (tipe === 'FILE') {
     if (p.file && p.file.data) {
       var f = simpanFile_(p.file, 'Materi');
-      if (data.fileId) buangFile_(data.fileId);
+      fileLama = data.fileId;
       data.fileId = f.fileId;
       data.namaFile = f.namaFile;
       data.ukuran = f.ukuran;
@@ -2324,29 +2370,74 @@ function trainerMateriSimpan_(ctx) {
     if (!data.fileId) gagal_('Pilih file yang akan diunggah.');
     data.url = 'https://drive.google.com/file/d/' + data.fileId + '/view';
   } else if (data.fileId) {
-    buangFile_(data.fileId);
+    fileLama = data.fileId;
     data.fileId = '';
     data.namaFile = '';
     data.ukuran = null;
   }
+  if (fileLama) buangFileMateri_(fileLama, lama ? [lama.id] : []);
+  // "Diperbarui" untuk siswa: hanya bila isi materi yang sudah terbit berubah (bukan status/kelas/mapel).
+  var isiBerubah = lama && ['judul', 'deskripsi', 'tipe', 'url', 'fileId'].some(function (k) { return String(lama[k] || '') !== String(data[k] || ''); });
+  data.isiDiubah = lama && lama.terbit && isiBerubah ? data.diubah : lama ? lama.isiDiubah || '' : '';
 
+  var hasil;
   if (lama) {
     dbUbah_('Materi', lama.id, data);
     catatLog_(ctx.user, 'MATERI_UBAH', data.judul);
-    return { id: lama.id };
+    hasil = Object.assign({}, lama, data);
+  } else {
+    hasil = Object.assign({ id: idBaru_('M'), trainerId: ctx.user.id, dibuat: data.diubah }, data);
+    dbTambah_('Materi', hasil);
+    catatLog_(ctx.user, 'MATERI_TAMBAH', data.judul);
   }
-  var baru = Object.assign({ id: idBaru_('M'), trainerId: ctx.user.id, dibuat: sekarangIso_() }, data);
-  dbTambah_('Materi', baru);
-  catatLog_(ctx.user, 'MATERI_TAMBAH', data.judul);
-  return { id: baru.id };
+  var notifId = vBool_(p.kabari) && hasil.terbit ? notifMateri_(hasil, lama && lama.terbit ? 'UBAH' : 'BARU', ctx.user) : '';
+  return { id: hasil.id, diubah: hasil.diubah, notifId: notifId };
+}
+
+/** Terbitkan / jadikan draf tanpa membuka formulir. */
+function trainerMateriTerbit_(ctx) {
+  var p = ctx.payload;
+  var m = materiStaf_(ctx.user, p.id);
+  var terbit = vBool_(p.terbit);
+  var patch = { terbit: terbit, diubah: sekarangIso_(), diubahOleh: ctx.user.id };
+  dbUbah_('Materi', m.id, patch);
+  catatLog_(ctx.user, terbit ? 'MATERI_TERBIT' : 'MATERI_DRAF', m.judul);
+  var notifId = terbit && vBool_(p.kabari) ? notifMateri_(Object.assign({}, m, patch), 'BARU', ctx.user) : '';
+  return { terbit: terbit, diubah: patch.diubah, notifId: notifId };
+}
+
+/** Salin materi ke kelas lain. File Drive dipakai bersama (tidak digandakan). */
+function trainerMateriSalin_(ctx) {
+  var p = ctx.payload;
+  var m = materiStaf_(ctx.user, p.id);
+  var ids = unik_((Array.isArray(p.kelasIds) ? p.kelasIds : []).map(String));
+  if (!ids.length) gagal_('Pilih minimal satu kelas tujuan.');
+  if (ids.length > MATERI_MAKS_SALIN) gagal_('Maksimal ' + MATERI_MAKS_SALIN + ' kelas sekaligus.');
+  var kelas = indeksBy_(dbSemua_('Kelas'));
+  ids.forEach(function (id) {
+    if (!kelas[id]) gagal_('Kelas tujuan tidak ditemukan.');
+    pastikanAksesKelas_(ctx.user, id);
+  });
+  var terbit = vBool_(p.terbit);
+  var kabari = terbit && vBool_(p.kabari);
+  var now = sekarangIso_();
+  var baru = ids.map(function (kelasId) {
+    return {
+      id: idBaru_('M'), kelasId: kelasId, mapel: m.mapel, judul: m.judul, deskripsi: m.deskripsi, tipe: m.tipe, url: m.url,
+      fileId: m.fileId, namaFile: m.namaFile, ukuran: m.ukuran, trainerId: ctx.user.id, terbit: terbit, dibuat: now, diubah: now, diubahOleh: ctx.user.id,
+    };
+  });
+  baru.forEach(function (x) { dbTambah_('Materi', x); });
+  catatLog_(ctx.user, 'MATERI_SALIN', m.judul + ' → ' + ids.map(function (id) { return kelas[id].nama; }).join(', '));
+  var notif = kabari ? baru.map(function (x) { return notifMateri_(x, 'BARU', ctx.user); }) : [];
+  return { ids: baru.map(function (x) { return x.id; }), notifIds: notif };
 }
 
 function trainerMateriHapus_(ctx) {
-  var m = dbCari_('Materi', ctx.payload.id);
-  if (!m) gagal_('Materi tidak ditemukan.');
-  pastikanAksesKelas_(ctx.user, m.kelasId);
-  buangFile_(m.fileId);
+  var m = materiStaf_(ctx.user, ctx.payload.id);
   dbHapus_('Materi', m.id);
+  buangFileMateri_(m.fileId, [m.id]);
+  notifHapusTautan_('materi', m.id);
   catatLog_(ctx.user, 'MATERI_HAPUS', m.judul);
   return true;
 }
@@ -3151,8 +3242,9 @@ function adminKelasHapus_(ctx) {
   r.pertemuan = dbHapusBanyak_('Pertemuan', pertemuan);
   r.pola = dbHapusBanyak_('PolaJadwal', dbFilter_('PolaJadwal', function (s) { return s.kelasId === k.id; }).map(function (s) { return s.id; }));
   var materi = dbFilter_('Materi', function (m) { return m.kelasId === k.id; });
-  materi.forEach(function (m) { buangFile_(m.fileId); });
-  r.materi = dbHapusBanyak_('Materi', materi.map(function (m) { return m.id; }));
+  var materiIds = materi.map(function (m) { return m.id; });
+  r.materi = dbHapusBanyak_('Materi', materiIds);
+  materi.forEach(function (m) { buangFileMateri_(m.fileId, materiIds); }); // salinan di kelas lain tetap memakai filenya
   var evIds = dbFilter_('Evaluasi', function (e) { return e.kelasId === k.id; }).map(function (e) { return e.id; });
   r.evaluasi = evIds.length;
   hapusEvaluasiBeserta_(evIds);
@@ -5183,6 +5275,7 @@ function notifFormat_(n, peta, baru) {
     pengirim: n.pengirimNama || 'Sistem',
     tampil: n.tampil,
     tautan: n.tautan || '',
+    tautanId: n.tautanId || '',
     untuk: notifLabelSasaran_(n, peta, true),
     baru: !!baru,
   };
@@ -5488,6 +5581,7 @@ function notifBuat_(isi, user) {
     dibuat: now,
     tampil: now,
     tautan: '',
+    tautanId: '',
     waIds: [],
   }, isi);
   n.judul = String(n.judul).slice(0, 100);
@@ -5528,6 +5622,31 @@ function notifPribadi_(userIds, judul, pesan, tautan, user) {
   var ids = unik_(userIds.filter(Boolean));
   if (!ids.length) return '';
   return notifBuat_({ jenis: 'PTS', judul: judul, pesan: pesan, sasaran: 'PENGGUNA', sasaranIds: ids, tautan: tautan || '' }, user);
+}
+
+var NOTIF_TIPE_MATERI = { FILE: 'File', LINK: 'Tautan/video', TEKS: 'Bacaan' };
+
+/** Kabar materi baru/diperbarui untuk siswa (dan trainer lain) di kelas materi itu. jenis: BARU, UBAH. */
+function notifMateri_(m, jenis, user) {
+  var kelas = dbCari_('Kelas', m.kelasId);
+  var ringkas = String(m.deskripsi || '').replace(/\s+/g, ' ').trim();
+  if (ringkas.length > 280) ringkas = ringkas.slice(0, 277) + '…';
+  return notifBuat_({
+    jenis: 'MATERI',
+    judul: (jenis === 'UBAH' ? 'Materi diperbarui: ' : 'Materi baru: ') + m.judul,
+    pesan: [(kelas ? kelas.nama : '') + (m.mapel ? ' · ' + m.mapel : '') + ' · ' + (NOTIF_TIPE_MATERI[m.tipe] || 'Materi'), ringkas].filter(Boolean).join('\n\n'),
+    sasaran: 'KELAS',
+    sasaranIds: [m.kelasId],
+    tautan: 'materi',
+    tautanId: m.id,
+  }, user);
+}
+
+/** Hapus notifikasi yang menautkan ke data yang sudah dihapus (mis. materi). */
+function notifHapusTautan_(tautan, id) {
+  var ids = dbFilter_('Notifikasi', function (n) { return n.tautan === tautan && n.tautanId === id; }).map(function (n) { return n.id; });
+  if (ids.length) dbHapusBanyak_('Notifikasi', ids);
+  return ids.length;
 }
 
 /** Hapus notifikasi lama (pemeliharaan harian, di dalam kunci). */

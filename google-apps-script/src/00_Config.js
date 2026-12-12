@@ -5,7 +5,7 @@
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.6.0',
+  VERSI: '1.7.0',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
@@ -73,8 +73,8 @@ var SKEMA = {
   },
   Materi: {
     kunci: 'id',
-    kolom: ['id', 'kelasId', 'mapel', 'judul', 'deskripsi', 'tipe', 'url', 'fileId', 'namaFile', 'ukuran', 'trainerId', 'terbit', 'dibuat', 'diubah'],
-    tipe: { ukuran: 'num', terbit: 'bool', dibuat: 'ts', diubah: 'ts' },
+    kolom: ['id', 'kelasId', 'mapel', 'judul', 'deskripsi', 'tipe', 'url', 'fileId', 'namaFile', 'ukuran', 'trainerId', 'terbit', 'dibuat', 'diubah', 'diubahOleh', 'isiDiubah'],
+    tipe: { ukuran: 'num', terbit: 'bool', dibuat: 'ts', diubah: 'ts', isiDiubah: 'ts' },
   },
   Evaluasi: {
     kunci: 'id',
@@ -124,7 +124,7 @@ var SKEMA = {
    */
   Notifikasi: {
     kunci: 'id',
-    kolom: ['id', 'jenis', 'judul', 'pesan', 'sasaran', 'sasaranIds', 'pengirimId', 'pengirimNama', 'dibuat', 'tampil', 'tautan', 'waIds'],
+    kolom: ['id', 'jenis', 'judul', 'pesan', 'sasaran', 'sasaranIds', 'pengirimId', 'pengirimNama', 'dibuat', 'tampil', 'tautan', 'waIds', 'tautanId'],
     tipe: { sasaranIds: 'list', dibuat: 'ts', tampil: 'ts', waIds: 'list' },
   },
   /** Satu baris per pengguna: notifikasi yang tampil sebelum `terakhir` dianggap sudah dibaca. */

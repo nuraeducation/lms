@@ -162,6 +162,22 @@ describe("Versi GitHub Pages (E2E lintas origin)", () => {
     await page.reload();
     await page.locator(".nav a.active", { hasText: "Materi" }).waitFor(); // sesi & halaman tetap
 
+    // Halaman Ubah materi: tombol kembali saat ada perubahan belum disimpan ditanya dulu.
+    await page.locator("#baris button", { hasText: "Ubah" }).first().click();
+    await page.waitForURL(/#materi-edit\?id=/);
+    const alamatEditor = page.url();
+    await page.locator("#form-materi [name=judul]").fill("Judul yang belum disimpan");
+    await page.goBack();
+    const tanya = page.locator(".modal", { hasText: "Perubahan yang belum disimpan akan hilang" });
+    await tanya.waitFor();
+    assert.equal(page.url(), alamatEditor, "alamat tetap di penyunting selama bertanya");
+    await tanya.locator(".modal-foot button", { hasText: "Batal" }).click();
+    assert.equal(await page.locator("#form-materi [name=judul]").inputValue(), "Judul yang belum disimpan");
+    await page.goBack();
+    await tanya.locator(".modal-foot button", { hasText: "Tinggalkan" }).click();
+    await page.waitForURL(/#materi$/);
+    await page.locator(".content h1", { hasText: /^Materi$/ }).waitFor();
+
     // Unggah ±2 MB lewat fetch (base64 di badan POST).
     const r = await page.evaluate(() => {
       const besar = "x".repeat(1500000);

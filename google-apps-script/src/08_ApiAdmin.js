@@ -346,8 +346,9 @@ function adminKelasHapus_(ctx) {
   r.pertemuan = dbHapusBanyak_('Pertemuan', pertemuan);
   r.pola = dbHapusBanyak_('PolaJadwal', dbFilter_('PolaJadwal', function (s) { return s.kelasId === k.id; }).map(function (s) { return s.id; }));
   var materi = dbFilter_('Materi', function (m) { return m.kelasId === k.id; });
-  materi.forEach(function (m) { buangFile_(m.fileId); });
-  r.materi = dbHapusBanyak_('Materi', materi.map(function (m) { return m.id; }));
+  var materiIds = materi.map(function (m) { return m.id; });
+  r.materi = dbHapusBanyak_('Materi', materiIds);
+  materi.forEach(function (m) { buangFileMateri_(m.fileId, materiIds); }); // salinan di kelas lain tetap memakai filenya
   var evIds = dbFilter_('Evaluasi', function (e) { return e.kelasId === k.id; }).map(function (e) { return e.id; });
   r.evaluasi = evIds.length;
   hapusEvaluasiBeserta_(evIds);

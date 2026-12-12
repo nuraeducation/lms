@@ -121,6 +121,11 @@
   .btn svg { width: 16px; height: 16px; }
   .linkbtn { background: none; border: 0; padding: 0; color: var(--brand); font-weight: 600; cursor: pointer; }
   .linkbtn.danger { color: var(--danger); }
+  .linkbtn.judul-materi { color: var(--text); font-weight: 700; text-align: left; font-size: inherit; }
+  .linkbtn.judul-materi:hover { color: var(--brand); text-decoration: underline; }
+  .menu-aksi { display: flex; flex-direction: column; gap: 8px; }
+  .menu-aksi .btn { justify-content: flex-start; width: 100%; height: auto; min-height: 40px; padding: 8px 14px; white-space: normal; text-align: left; }
+  .file-kini { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #f8fafc; margin-bottom: 8px; }
 
   label.field { display: block; }
   .field > span { display: block; font-size: 12px; font-weight: 600; color: #334155; margin-bottom: 5px; }
@@ -142,6 +147,22 @@
   table.t td { padding: 10px 12px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
   table.t tr:last-child td { border-bottom: 0; }
   table.t tr.hl td { background: #fffbeb; }
+  /* Di HP, tabel yang punya tombol aksi tampil sebagai kartu agar tombol Ubah/Hapus/Kerjakan tidak terpotong. */
+  @media (max-width: 700px) {
+    table.t.kartu-hp thead { display: none; }
+    table.t.kartu-hp, table.t.kartu-hp tbody, table.t.kartu-hp tr, table.t.kartu-hp td { display: block; width: auto; }
+    table.t.kartu-hp tr { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+    table.t.kartu-hp tr:last-child { border-bottom: 0; }
+    table.t.kartu-hp tr.hl { background: #fffbeb; }
+    table.t.kartu-hp td { border: 0; padding: 2px 0; text-align: left; white-space: normal; background: none; }
+    table.t.kartu-hp td[data-label] { position: relative; padding-left: 36%; min-height: 22px; }
+    table.t.kartu-hp td[data-label]::before { content: attr(data-label); position: absolute; left: 0; top: 4px; width: 33%; color: var(--muted); font-size: 12px; line-height: 1.3; }
+    table.t.kartu-hp td:first-child { padding-bottom: 6px; font-size: 14px; }
+    table.t.kartu-hp td:last-child:not([data-label]):not(:first-child) { padding-top: 10px; }
+    table.t.kartu-hp td:last-child .btn { margin: 2px 0; }
+    table.t.kartu-hp td[colspan] { padding: 0; }
+    table.t.kartu-hp td:empty { display: none; }
+  }
 
   .badge { display: inline-flex; align-items: center; gap: 4px; border-radius: 999px; padding: 2px 8px; font-size: 11px; font-weight: 600; background: #f1f5f9; color: #475569; white-space: nowrap; }
   .b-ok { background: var(--ok-soft); color: var(--ok); }
@@ -208,7 +229,7 @@
   .modal.wide { max-width: 860px; }
   .modal-head { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--line); }
   .modal-body { padding: 18px 20px; }
-  .modal-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--line); background: #f8fafc; border-radius: 0 0 14px 14px; }
+  .modal-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--line); background: #f8fafc; border-radius: 0 0 14px 14px; }
   .embed { position: relative; padding-top: 56.25%; border-radius: 10px; overflow: hidden; background: #000; }
   .embed iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
   .embed.audio { padding-top: 0; height: 120px; background: #f1f5f9; }

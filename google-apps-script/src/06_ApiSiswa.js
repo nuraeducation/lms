@@ -138,6 +138,7 @@ function siswaMateri_(ctx) {
         ukuran: m.ukuran,
         trainerNama: namaDari_(peta.pengguna, m.trainerId),
         dibuat: m.dibuat,
+        diperbarui: m.isiDiubah || '',
       };
     });
 }

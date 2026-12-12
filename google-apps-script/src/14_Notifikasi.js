@@ -106,6 +106,7 @@ function notifFormat_(n, peta, baru) {
     pengirim: n.pengirimNama || 'Sistem',
     tampil: n.tampil,
     tautan: n.tautan || '',
+    tautanId: n.tautanId || '',
     untuk: notifLabelSasaran_(n, peta, true),
     baru: !!baru,
   };
@@ -411,6 +412,7 @@ function notifBuat_(isi, user) {
     dibuat: now,
     tampil: now,
     tautan: '',
+    tautanId: '',
     waIds: [],
   }, isi);
   n.judul = String(n.judul).slice(0, 100);
@@ -451,6 +453,31 @@ function notifPribadi_(userIds, judul, pesan, tautan, user) {
   var ids = unik_(userIds.filter(Boolean));
   if (!ids.length) return '';
   return notifBuat_({ jenis: 'PTS', judul: judul, pesan: pesan, sasaran: 'PENGGUNA', sasaranIds: ids, tautan: tautan || '' }, user);
+}
+
+var NOTIF_TIPE_MATERI = { FILE: 'File', LINK: 'Tautan/video', TEKS: 'Bacaan' };
+
+/** Kabar materi baru/diperbarui untuk siswa (dan trainer lain) di kelas materi itu. jenis: BARU, UBAH. */
+function notifMateri_(m, jenis, user) {
+  var kelas = dbCari_('Kelas', m.kelasId);
+  var ringkas = String(m.deskripsi || '').replace(/\s+/g, ' ').trim();
+  if (ringkas.length > 280) ringkas = ringkas.slice(0, 277) + '…';
+  return notifBuat_({
+    jenis: 'MATERI',
+    judul: (jenis === 'UBAH' ? 'Materi diperbarui: ' : 'Materi baru: ') + m.judul,
+    pesan: [(kelas ? kelas.nama : '') + (m.mapel ? ' · ' + m.mapel : '') + ' · ' + (NOTIF_TIPE_MATERI[m.tipe] || 'Materi'), ringkas].filter(Boolean).join('\n\n'),
+    sasaran: 'KELAS',
+    sasaranIds: [m.kelasId],
+    tautan: 'materi',
+    tautanId: m.id,
+  }, user);
+}
+
+/** Hapus notifikasi yang menautkan ke data yang sudah dihapus (mis. materi). */
+function notifHapusTautan_(tautan, id) {
+  var ids = dbFilter_('Notifikasi', function (n) { return n.tautan === tautan && n.tautanId === id; }).map(function (n) { return n.id; });
+  if (ids.length) dbHapusBanyak_('Notifikasi', ids);
+  return ids.length;
 }
 
 /** Hapus notifikasi lama (pemeliharaan harian, di dalam kunci). */

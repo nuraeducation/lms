@@ -81,7 +81,7 @@ VIEWS.pengguna = {
         '<div class="toolbar"><input class="input grow" id="cari" placeholder="Cari nama atau username…">' +
         (peran === 'SISWA' ? '<select class="input" id="f-kelas">' + opsiHtml(kelas, params.kelas || '', 'Semua kelas') + '</select>' : '') +
         '<select class="input" id="f-aktif"><option value="">Semua status</option><option value="1">Aktif</option><option value="0">Nonaktif</option></select></div>' +
-        '<div class="card"><div class="table-wrap"><table class="t"><thead><tr><th>Nama</th><th>Username</th><th>' + (peran === 'SISWA' ? 'Kelas' : peran === 'TRAINER' ? 'Mengampu' : 'Telepon') + '</th><th>Login terakhir</th><th>Status</th><th></th></tr></thead><tbody id="baris"></tbody></table></div></div>';
+        '<div class="card"><div class="table-wrap"><table class="t kartu-hp"><thead><tr><th>Nama</th><th>Username</th><th>' + (peran === 'SISWA' ? 'Kelas' : peran === 'TRAINER' ? 'Mengampu' : 'Telepon') + '</th><th>Login terakhir</th><th>Status</th><th></th></tr></thead><tbody id="baris"></tbody></table></div></div>';
       var tampil = function () {
         var q = $('#cari', el).value.toLowerCase();
         var k = $('#f-kelas', el) ? $('#f-kelas', el).value : '';
@@ -208,7 +208,7 @@ VIEWS.kelas = {
       var trainer = r[1].filter(function (u) { return u.aktif; });
       var ruang = r[2];
       el.innerHTML = pageHead('Kelas', 'Kelompok belajar siswa beserta trainer pengampu dan cara penentuan ruangnya.', '<button class="btn" id="tambah">' + ikon('plus') + 'Tambah kelas</button>') +
-        '<div class="card"><div class="table-wrap"><table class="t"><thead><tr><th>Kelas</th><th>Trainer</th><th>Siswa</th><th>Ruang</th><th>Pola jadwal</th><th>Status</th><th></th></tr></thead><tbody>' +
+        '<div class="card"><div class="table-wrap"><table class="t kartu-hp"><thead><tr><th>Kelas</th><th>Trainer</th><th>Siswa</th><th>Ruang</th><th>Pola jadwal</th><th>Status</th><th></th></tr></thead><tbody>' +
         (list.length ? list.map(function (k, i) {
           return '<tr><td><b>' + esc(k.nama) + '</b><div class="muted small">' + esc([k.program, k.jenjang].filter(Boolean).join(' · ')) + '</div></td><td>' + (k.trainerNama.map(esc).join(', ') || '<span class="muted">–</span>') +
             '</td><td>' + k.jumlahSiswa + '</td><td>' + (k.modeRuang === 'TETAP' ? '<span class="badge b-info">Tetap: ' + esc(k.ruangTetapNama) + '</span>' : '<span class="badge b-brand">Rotasi</span>') +
@@ -344,7 +344,7 @@ VIEWS.ruang = {
   render: function (el) {
     return rpc('admin.ruang').then(function (list) {
       el.innerHTML = pageHead('Ruang', 'Ruang utama dipakai bergiliran. Ruang cadangan hanya dipakai bila ruang utama tidak cukup untuk kelas yang belajar bersamaan.', '<button class="btn" id="tambah">' + ikon('plus') + 'Tambah ruang</button>') +
-        '<div class="card"><div class="table-wrap"><table class="t"><thead><tr><th>Urutan</th><th>Ruang</th><th>Kapasitas</th><th>Lokasi</th><th>Pertemuan mendatang</th><th>Status</th><th></th></tr></thead><tbody>' +
+        '<div class="card"><div class="table-wrap"><table class="t kartu-hp"><thead><tr><th>Urutan</th><th>Ruang</th><th>Kapasitas</th><th>Lokasi</th><th>Pertemuan mendatang</th><th>Status</th><th></th></tr></thead><tbody>' +
         (list.length ? list.map(function (r, i) {
           return '<tr><td>' + esc(r.urutan) + '</td><td><b>' + esc(r.nama) + '</b> ' + (r.cadangan ? '<span class="badge b-warn">Cadangan</span>' : '<span class="badge b-brand">Utama</span>') + '</td><td>' + (r.kapasitas ? r.kapasitas + ' orang' : '<span class="muted">tak dibatasi</span>') + '</td><td>' + esc(r.lokasi || '–') + '</td><td>' + r.pertemuanMendatang +
             '</td><td>' + (r.aktif ? '<span class="badge b-ok">Aktif</span>' : '<span class="badge">Nonaktif</span>') + '</td><td class="right nowrap"><button class="btn sm out" data-ubah="' + i + '">Ubah</button> <button class="btn sm ghost" data-hapus="' + i + '" style="color:var(--danger)">Hapus</button></td></tr>';
@@ -448,7 +448,7 @@ function renderPertemuan(el, params) {
       '<button class="btn sm" id="tambah">' + ikon('plus') + 'Pertemuan tambahan</button></div>' +
       (d.jumlahKonflik ? alertHtml('⚠️ Ada <b>' + d.jumlahKonflik + '</b> bentrok/kekurangan ruang pada rentang ini. Baris bertanda kuning perlu ditangani: ubah ruang/jam, tambah ruang, atau batalkan.', 'warn') + '<div style="height:12px"></div>' : '') +
       (d.pertemuan.length ? kelompokkanPerTanggal(d.pertemuan).map(function (g) {
-        return '<div class="day-group"><h3>' + fmtTgl(g.tanggal) + (g.tanggal === hari ? ' · Hari ini' : '') + '</h3><div class="card"><div class="table-wrap"><table class="t"><tbody>' + g.items.map(function (m) {
+        return '<div class="day-group"><h3>' + fmtTgl(g.tanggal) + (g.tanggal === hari ? ' · Hari ini' : '') + '</h3><div class="card"><div class="table-wrap"><table class="t kartu-hp"><tbody>' + g.items.map(function (m) {
           var i = d.pertemuan.indexOf(m);
           return '<tr class="' + (m.konflik.length ? 'hl' : '') + '"><td class="nowrap" style="width:110px"><b>' + esc(m.mulai) + '–' + esc(m.selesai) + '</b></td><td><b>' + esc(m.kelasNama) + '</b><div class="muted small">' + esc(m.mapel || '') + (m.trainerNama ? ' · ' + esc(m.trainerNama) : '') + '</div></td>' +
             '<td>' + (m.ruangNama ? '<b>' + esc(m.ruangNama) + '</b>' : '<span class="muted">—</span>') + '</td><td>' + badgeStatus(m.status) + ' ' + (m.jenis === 'PTS' ? '<span class="badge b-brand">🎓 PTS</span> ' : m.sumber === 'MANUAL' ? '<span class="badge b-accent">Manual</span> ' : '<span class="badge">Otomatis</span> ') +
@@ -619,7 +619,7 @@ function renderPola(el) {
     var list = r[0];
     var o = r[1].opsi;
     el.innerHTML = '<div class="toolbar"><span class="muted grow">Pola berulang setiap minggu. Setiap perubahan langsung memperbarui jadwal mendatang (bila sinkron otomatis aktif).</span><button class="btn" id="tambah">' + ikon('plus') + 'Tambah pola</button></div>' +
-      '<div class="card"><div class="table-wrap"><table class="t"><thead><tr><th>Kelas</th><th>Hari</th><th>Jam</th><th>Mata pelajaran</th><th>Trainer</th><th>Status</th><th></th></tr></thead><tbody>' +
+      '<div class="card"><div class="table-wrap"><table class="t kartu-hp"><thead><tr><th>Kelas</th><th>Hari</th><th>Jam</th><th>Mata pelajaran</th><th>Trainer</th><th>Status</th><th></th></tr></thead><tbody>' +
       (list.length ? list.map(function (s, i) {
         return '<tr><td><b>' + esc(s.kelasNama) + '</b></td><td>' + esc(s.hariNama) + '</td><td class="nowrap">' + esc(s.mulai) + '–' + esc(s.selesai) + '</td><td>' + (s.bergilir ? '<span class="badge b-brand" title="Mengikuti urutan mapel bergiliran kelas">🔁 Bergiliran</span>' : esc(s.mapel || '–')) + '</td><td>' + (s.trainerNama ? esc(s.trainerNama) : '<span class="muted">Otomatis (pengampu)</span>') +
           '</td><td>' + (s.aktif ? '<span class="badge b-ok">Aktif</span>' : '<span class="badge">Nonaktif</span>') + '</td><td class="right nowrap"><button class="btn sm out" data-ubah="' + i + '">Ubah</button> <button class="btn sm ghost" data-hapus="' + i + '" style="color:var(--danger)">Hapus</button></td></tr>';
@@ -672,7 +672,7 @@ function renderPengampu(el) {
   return rpc('admin.pengampu').then(function (d) {
     el.innerHTML = '<div class="toolbar"><span class="muted grow">Trainer yang dijadwalkan otomatis untuk setiap mata pelajaran. Jenjang kosong = berlaku untuk semua jenjang; pengampu khusus jenjang didahulukan.</span>' +
       (d.pengampu.length ? '' : '<button class="btn out" id="data-awal">Isi data awal Nura</button>') + '<button class="btn" id="tambah">' + ikon('plus') + 'Tambah pengampu</button></div>' +
-      '<div class="card"><div class="table-wrap"><table class="t"><thead><tr><th>Mata pelajaran</th><th>Jenjang</th><th>Trainer</th><th></th></tr></thead><tbody>' +
+      '<div class="card"><div class="table-wrap"><table class="t kartu-hp"><thead><tr><th>Mata pelajaran</th><th>Jenjang</th><th>Trainer</th><th></th></tr></thead><tbody>' +
       (d.pengampu.length ? d.pengampu.map(function (x, i) {
         return '<tr><td><b>' + esc(x.mapel) + '</b></td><td>' + (x.jenjang ? esc(x.jenjang) : '<span class="muted">Semua jenjang</span>') + '</td><td>' + esc(x.trainerNama || '(trainer dihapus)') + '</td>' +
           '<td class="right nowrap"><button class="btn sm out" data-ubah="' + i + '">Ubah</button> <button class="btn sm ghost" data-hapus="' + i + '" style="color:var(--danger)">Hapus</button></td></tr>';
@@ -889,7 +889,7 @@ function gambarWhatsApp(el, d) {
     '<div class="card" style="margin-top:16px"><div class="card-head"><h2>Grup WhatsApp per kelas</h2>' +
     (w.penyedia === 'FONNTE' ? '<button class="btn sm out" id="wa-ambil-grup">Ambil daftar grup</button>' : '') + '</div>' +
     '<datalist id="wa-daftar-grup"></datalist>' +
-    '<div class="table-wrap"><table class="t"><thead><tr><th>Kelas</th><th>Siswa</th><th style="min-width:260px">ID grup WhatsApp</th><th>Jeda</th><th></th></tr></thead><tbody>' +
+    '<div class="table-wrap"><table class="t kartu-hp"><thead><tr><th>Kelas</th><th>Siswa</th><th style="min-width:260px">ID grup WhatsApp</th><th>Jeda</th><th></th></tr></thead><tbody>' +
     (d.kelas.length ? d.kelas.map(function (k, i) {
       return '<tr data-baris="' + i + '"' + (k.aktif ? '' : ' class="muted"') + '><td><b>' + esc(k.nama) + '</b>' + (k.aktif ? '' : ' <span class="badge">Nonaktif</span>') + '</td><td>' + k.jumlahSiswa + '</td>' +
         '<td><input class="input" data-grup value="' + esc(k.waGrup) + '" placeholder="120363…@g.us" list="wa-daftar-grup"><div class="muted small" data-nama-grup></div></td>' +
@@ -908,7 +908,7 @@ function gambarWhatsApp(el, d) {
 
     // --- Riwayat
     '<div class="card" style="margin-top:16px"><div class="card-head"><h2>Riwayat pesan</h2><span class="muted small">150 terbaru · disimpan 90 hari</span></div>' +
-    '<div class="table-wrap" style="max-height:520px;overflow-y:auto"><table class="t"><thead><tr><th>Waktu</th><th>Jenis</th><th>Kelas / tujuan</th><th>Pesan</th><th>Status</th><th></th></tr></thead><tbody>' +
+    '<div class="table-wrap" style="max-height:520px;overflow-y:auto"><table class="t kartu-hp"><thead><tr><th>Waktu</th><th>Jenis</th><th>Kelas / tujuan</th><th>Pesan</th><th>Status</th><th></th></tr></thead><tbody>' +
     (d.pesan.length ? d.pesan.map(function (r, i) {
       var waktu = r.status === 'TERKIRIM' ? r.dikirim : r.jadwalKirim || r.dibuat;
       var dapatUlang = r.status === 'GAGAL' || r.status === 'BATAL';
@@ -1085,7 +1085,7 @@ VIEWS['ADMIN:pts'] = {
         '<div class="tabs">' + [['menunggu', 'Menunggu'], ['terjadwal', 'Terjadwal'], ['riwayat', 'Riwayat']].map(function (t) {
           return '<button data-tab="' + t[0] + '" class="' + (tab === t[0] ? 'active' : '') + '">' + t[1] + ' (' + per[t[0]].length + ')</button>';
         }).join('') + '</div>' +
-        '<div class="card"><div class="table-wrap"><table class="t"><thead><tr><th>Siswa</th><th>Mapel & topik</th><th>' + (tab === 'menunggu' ? 'Usulan waktu' : 'Jadwal') + '</th><th>Status</th><th></th></tr></thead><tbody>' +
+        '<div class="card"><div class="table-wrap"><table class="t kartu-hp"><thead><tr><th>Siswa</th><th>Mapel & topik</th><th>' + (tab === 'menunggu' ? 'Usulan waktu' : 'Jadwal') + '</th><th>Status</th><th></th></tr></thead><tbody>' +
         (list.length ? list.map(function (x) {
           var i = d.daftar.indexOf(x);
           var m = x.pertemuan;

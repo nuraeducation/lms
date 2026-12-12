@@ -22,30 +22,49 @@ function driveId(url) {
   return m ? m[1] : '';
 }
 
-/** Modal detail materi dengan pratinjau video YouTube / Google Drive. */
-function bukaMateri(m) {
-  var isi = '<p class="muted small" style="margin-bottom:10px">' + esc(m.kelasNama) + (m.mapel ? ' · ' + esc(m.mapel) : '') + (m.trainerNama ? ' · ' + esc(m.trainerNama) : '') + '</p>';
+/**
+ * Modal detail materi dengan pratinjau video YouTube / Google Drive.
+ * opts.ubah: tampilkan tombol "Ubah materi" (trainer/admin); opts.catatan: keterangan di atas (pratinjau).
+ */
+function bukaMateri(m, opts) {
+  opts = opts || {};
+  var isi = (opts.catatan ? alertHtml(esc(opts.catatan), 'info') + '<div style="height:10px"></div>' : '') +
+    '<p class="muted small" style="margin-bottom:10px">' + esc(m.kelasNama) + (m.mapel ? ' · ' + esc(m.mapel) : '') + (m.trainerNama ? ' · ' + esc(m.trainerNama) : '') + '</p>';
   var yt = youtubeId(m.url);
   var dr = m.fileId || driveId(m.url);
   if (m.tipe === 'TEKS') {
-    isi += '<div class="pre">' + linkify(m.deskripsi) + '</div>';
+    isi += m.deskripsi ? '<div class="pre">' + linkify(m.deskripsi) + '</div>' : '<p class="muted">Belum ada isi bacaan.</p>';
   } else {
     if (m.deskripsi) isi += '<p class="pre" style="margin-bottom:12px">' + linkify(m.deskripsi) + '</p>';
     if (yt) isi += '<div class="embed"><iframe src="https://www.youtube-nocookie.com/embed/' + esc(yt) + '" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture"></iframe></div>';
     else if (dr) isi += '<div class="embed" style="padding-top:70%"><iframe src="https://drive.google.com/file/d/' + esc(dr) + '/preview" allow="autoplay"></iframe></div>';
-    isi += '<p style="margin-top:12px" class="actions"><a class="btn sec" href="' + esc(m.url) + '" target="_blank" rel="noopener">' + ikon('ext') + (m.tipe === 'FILE' ? 'Buka file' : 'Buka tautan') + '</a>' +
-      (m.fileId ? '<a class="btn out" href="' + esc(urlUnduh(m.fileId)) + '" target="_blank" rel="noopener">Unduh</a>' : '') +
-      (m.namaFile ? ' <span class="muted small">' + esc(m.namaFile) + ' ' + ukuranTeks(m.ukuran) + '</span>' : '') + '</p>';
+    if (m.url) {
+      isi += '<p style="margin-top:12px" class="actions"><a class="btn sec" href="' + esc(m.url) + '" target="_blank" rel="noopener">' + ikon('ext') + (m.tipe === 'FILE' ? 'Buka file' : 'Buka tautan') + '</a>' +
+        (m.fileId ? '<a class="btn out" href="' + esc(urlUnduh(m.fileId)) + '" target="_blank" rel="noopener">Unduh</a>' : '') +
+        (m.namaFile ? ' <span class="muted small">' + esc(m.namaFile) + ' ' + ukuranTeks(m.ukuran) + '</span>' : '') + '</p>';
+    } else if (m.namaFile) {
+      isi += '<p class="muted small" style="margin-top:12px">📄 ' + esc(m.namaFile) + ' ' + ukuranTeks(m.ukuran) + '</p>';
+    }
   }
-  modal({ judul: m.judul, isi: isi, lebar: true });
+  modal({
+    judul: m.judul,
+    isi: isi,
+    lebar: true,
+    tombol: opts.ubah ? [{ teks: 'Tutup', kelas: 'out' }, { teks: '✏️ Ubah materi', aksi: function () { opts.ubah(); } }] : null,
+  });
+}
+
+/** Isi materi diubah trainer setelah diterbitkan (diisi server sebagai `diperbarui`). */
+function materiDiperbarui(m) {
+  return !!m.diperbarui;
 }
 
 var TIPE_MATERI = { FILE: ['File', 'b-info'], LINK: ['Tautan / Video', 'b-brand'], TEKS: ['Bacaan', 'b-accent'] };
 function kartuMateriHtml(m, i) {
   var t = TIPE_MATERI[m.tipe] || ['', ''];
   return '<div class="card mcard ' + esc(m.tipe) + '"><div class="thumb"></div><div class="card-body">' +
-    '<div class="pill-list"><span class="badge ' + t[1] + '">' + t[0] + '</span>' + (m.mapel ? '<span class="badge">' + esc(m.mapel) + '</span>' : '') + '</div>' +
-    '<h3>' + esc(m.judul) + '</h3><p class="muted small">' + esc(m.kelasNama) + ' · ' + fmtWaktu(m.dibuat) + '</p>' +
+    '<div class="pill-list"><span class="badge ' + t[1] + '">' + t[0] + '</span>' + (m.mapel ? '<span class="badge">' + esc(m.mapel) + '</span>' : '') + (materiDiperbarui(m) ? '<span class="badge b-warn">Diperbarui</span>' : '') + '</div>' +
+    '<h3>' + esc(m.judul) + '</h3><p class="muted small">' + esc(m.kelasNama) + ' · ' + (materiDiperbarui(m) ? 'diperbarui ' + fmtWaktu(m.diperbarui) : fmtWaktu(m.dibuat)) + '</p>' +
     '<div style="margin-top:auto;padding-top:8px"><button class="btn sec sm" data-buka="' + i + '">Buka materi</button></div></div></div>';
 }
 
@@ -112,7 +131,7 @@ VIEWS['SISWA:evaluasi'] = {
   render: function (el) {
     return rpc('siswa.evaluasi').then(function (list) {
       el.innerHTML = pageHead('Evaluasi', 'Kuis dan tugas dari trainer di kelas Anda.') +
-        '<div class="card"><div class="table-wrap"><table class="t"><thead><tr><th>Judul</th><th>Jenis</th><th>Kelas</th><th>Tenggat</th><th>Status</th><th>Nilai</th><th></th></tr></thead><tbody>' +
+        '<div class="card"><div class="table-wrap"><table class="t kartu-hp"><thead><tr><th>Judul</th><th>Jenis</th><th>Kelas</th><th>Tenggat</th><th>Status</th><th>Nilai</th><th></th></tr></thead><tbody>' +
         (list.length ? list.map(function (e) {
           var aksi = { TERBUKA: 'Kerjakan', DIKERJAKAN: 'Lanjutkan', DIKUMPULKAN: 'Lihat', DINILAI: 'Lihat hasil', BELUM_DIBUKA: 'Detail', DITUTUP: 'Detail' }[e.statusSaya];
           return '<tr><td><b>' + esc(e.judul) + '</b>' + (e.mapel ? '<div class="muted small">' + esc(e.mapel) + '</div>' : '') + '</td><td>' + labelTipeEv(e.tipe) + '</td><td>' + esc(e.kelasNama) +

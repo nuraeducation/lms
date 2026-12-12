@@ -54,6 +54,8 @@ function daftarRute_() {
     'trainer.materi': { peran: STAF, fn: trainerMateri_ },
     'trainer.materi.simpan': { peran: STAF, tulis: true, fn: trainerMateriSimpan_ },
     'trainer.materi.hapus': { peran: STAF, tulis: true, fn: trainerMateriHapus_ },
+    'trainer.materi.terbit': { peran: STAF, tulis: true, fn: trainerMateriTerbit_ },
+    'trainer.materi.salin': { peran: STAF, tulis: true, fn: trainerMateriSalin_ },
     'trainer.evaluasi': { peran: STAF, fn: trainerEvaluasi_ },
     'trainer.evaluasi.detail': { peran: STAF, fn: trainerEvaluasiDetail_ },
     'trainer.evaluasi.simpan': { peran: STAF, tulis: true, fn: trainerEvaluasiSimpan_ },
@@ -136,7 +138,11 @@ function api(req) {
     var data = rute.tulis ? denganKunci_(function () { dbPastikanModeTulis_(); return rute.fn(ctx); }) : rute.fn(ctx);
     return { ok: true, data: jsonAman_(data === undefined ? null : data) };
   } catch (e) {
-    if (e instanceof AppError_ || (e && e.name === 'AppError')) return { ok: false, error: e.message };
+    if (e instanceof AppError_ || (e && e.name === 'AppError')) {
+      var r = { ok: false, error: e.message };
+      if (e.kode === 'BENTROK') r.kode = e.kode; // klien dapat menawarkan "muat ulang"
+      return r;
+    }
     var ref = Utilities.getUuid().slice(0, 8);
     console.error('[' + ref + '] ' + (e && e.stack ? e.stack : e));
     return { ok: false, error: 'Terjadi kesalahan pada server (kode ' + ref + '). Coba lagi atau hubungi admin.' };
