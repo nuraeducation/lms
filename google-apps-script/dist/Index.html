@@ -186,6 +186,8 @@
   #banner-server { margin-bottom: 14px; }
   .langkah-server { padding-left: 20px; margin: 10px 0; }
   .langkah-server li { margin: 6px 0; }
+  .alamat-server { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+  .alamat-server > code { display: block; word-break: break-all; font-size: 12px; margin-top: 4px; }
 
   .list { list-style: none; margin: 0; padding: 0; }
   .list > li { padding: 12px 18px; border-bottom: 1px solid #f1f5f9; display: flex; gap: 12px; align-items: center; }
@@ -565,12 +567,26 @@ var FITUR_VERSI = [
 function fiturMenungguServer() {
   return FITUR_VERSI.filter(function (f) { return serverSebelum(f[0]); }).map(function (f) { return f[1]; });
 }
+/** Id penerapan dari alamat aplikasi web …/macros/s/<id>/exec (untuk dicocokkan di Kelola penerapan). */
+function idPenerapan(url) {
+  var m = /\/s\/([A-Za-z0-9_-]+)\/exec/.exec(String(url || ''));
+  return m ? m[1] : '';
+}
 function langkahPerbaruiServer() {
+  var id = MODE_GAS ? '' : idPenerapan(ALAMAT_API);
+  var penerapan = id
+    ? '<li>Klik <b>Terapkan → Kelola penerapan</b>. Pilih penerapan yang <b>ID penerapan</b>-nya berakhiran <code>…' + esc(id.slice(-8)) + '</code> (alamat server halaman ini, lihat di bawah), klik <b>✏️ (Edit)</b>, pada <b>Versi</b> pilih <b>Versi baru</b>, lalu <b>Terapkan</b>.</li>'
+    : '<li>Klik <b>Terapkan → Kelola penerapan → ✏️ (Edit)</b>, pada <b>Versi</b> pilih <b>Versi baru</b>, lalu <b>Terapkan</b>. Alamat aplikasi web tidak berubah.</li>';
   return '<ol class="langkah-server">' +
     '<li>Buka file <b>Kode.gs</b> dan <b>Index.html</b> versi ' + VERSI_TAMPILAN + ' di repositori GitHub, folder <code>google-apps-script/dist</code>.</li>' +
     '<li>Di editor Apps Script, ganti seluruh isi <b>Kode.gs</b> dan <b>Index.html</b> dengan isi file tersebut, lalu klik <b>Simpan</b>.</li>' +
-    '<li>Klik <b>Terapkan → Kelola penerapan → ✏️ (Edit)</b>, pada <b>Versi</b> pilih <b>Versi baru</b>, lalu <b>Terapkan</b>. Alamat aplikasi web tidak berubah.</li>' +
-    '</ol><p class="small muted">Menyimpan kode saja belum cukup: alamat aplikasi web (…/exec) tetap menjalankan versi yang terakhir <b>diterapkan</b>.</p>';
+    penerapan +
+    '<li>Muat ulang halaman ini. Peringatan kuning hilang bila server sudah diperbarui.</li>' +
+    '</ol>' +
+    '<p class="small muted">Menyimpan kode saja belum cukup: alamat aplikasi web (…/exec) tetap menjalankan versi yang terakhir <b>diterapkan</b>. ' +
+    'Jangan memilih <b>Penerapan baru</b>: itu membuat alamat baru yang tidak dipakai halaman ini.</p>' +
+    (id ? '<div class="alamat-server"><div class="small muted">Alamat server yang dipakai halaman ini (variabel <code>NURA_API_URL</code> di GitHub):</div><code>' + esc(ALAMAT_API) + '</code></div>' +
+      '<p class="small muted">Bila penerapan dengan ID itu tidak ada di daftar (terhapus/diarsipkan) atau Anda sengaja memakai alamat lain, salin <b>URL aplikasi web</b> penerapan yang benar ke <b>Settings → Secrets and variables → Actions → Variables → NURA_API_URL</b> di repositori GitHub, lalu jalankan ulang alur kerja <b>Terbitkan Nura LMS ke GitHub Pages</b> (tab <b>Actions</b>).</p>' : '');
 }
 /** Peringatan untuk staf bila server belum diperbarui. Siswa tidak diberi peringatan. */
 function bannerServerLama() {
@@ -578,13 +594,15 @@ function bannerServerLama() {
   var fitur = fiturMenungguServer();
   return alertHtml('<b>Server LMS masih versi ' + esc(S.info.versi) + ', tampilan sudah versi ' + VERSI_TAMPILAN + '.</b> ' +
     (fitur.length ? 'Belum dapat dipakai sampai server diperbarui: ' + esc(fitur.join('; ')) + '. ' : '') +
-    (S.user.peran === 'ADMIN' ? '<button type="button" class="linkbtn" data-cara-server>Cara memperbarui server</button>' : 'Minta admin memperbarui kode Apps Script, lalu menerapkan versi baru.'), 'warn');
+    (S.user.peran === 'ADMIN' ? '' : 'Minta admin (pengelola Apps Script) memperbarui server. ') +
+    '<button type="button" class="linkbtn" data-cara-server>Cara memperbarui server</button>', 'warn');
 }
 function infoServerLama(pesan) {
   modal({
     judul: 'Server LMS perlu diperbarui',
-    isi: (pesan ? '<p>' + esc(pesan) + '</p>' : '') +
-      (S.user && S.user.peran === 'ADMIN' ? langkahPerbaruiServer() : '<p>Minta admin memperbarui kode Apps Script (Kode.gs & Index.html) ke versi ' + VERSI_TAMPILAN + ', lalu menerapkan versi baru. Setelah itu muat ulang halaman ini.</p>'),
+    isi: (pesan ? '<p>' + esc(pesan) + '</p>' : '<p>Server LMS masih versi <b>' + esc(S.info.versi) + '</b>, sedangkan tampilan ini versi <b>' + VERSI_TAMPILAN + '</b>. Langkah berikut dilakukan oleh pengelola Apps Script (pemilik Spreadsheet database):</p>') +
+      langkahPerbaruiServer(),
+    lebar: true,
     tombol: [{ teks: 'Mengerti' }],
   });
 }

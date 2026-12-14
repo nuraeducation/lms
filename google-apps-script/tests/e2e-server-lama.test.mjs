@@ -62,13 +62,25 @@ describe("Server Apps Script belum diperbarui (E2E)", () => {
     await page.locator(".nav a", { hasText: "Evaluasi" }).click();
     await page.locator("#banner-server").waitFor();
     assert.deepEqual(page.errors, []);
+    // Tampilan GitHub Pages: alamat server & akhiran ID penerapan ditampilkan agar penerapan yang benar yang diperbarui.
+    const isi = await page.evaluate(() => {
+      window.MODE_GAS = false;
+      window.ALAMAT_API = "https://script.google.com/macros/s/AKfycbxContohIdPenerapan_Q9wXyZ12/exec";
+      infoServerLama("");
+      return document.querySelectorAll(".modal")[document.querySelectorAll(".modal").length - 1].innerText;
+    });
+    assert.match(isi, /versi 1\.7\.0[\s\S]*versi \d+\.\d+\.\d+/);
+    assert.match(isi, /ID penerapan-nya berakhiran …Q9wXyZ12/);
+    assert.match(isi, /AKfycbxContohIdPenerapan_Q9wXyZ12\/exec/);
+    assert.match(isi, /Jangan memilih Penerapan baru/);
+    assert.match(isi, /NURA_API_URL[\s\S]*Terbitkan Nura LMS ke GitHub Pages/);
     await page.close();
   });
 
   it("trainer: soal isian tidak dikirim ke server lama; galat tipe soal diganti penjelasan", async () => {
     const page = await halaman();
     await masuk(page, "rina", "trainer123");
-    assert.match(await page.locator("#banner-server").innerText(), /Minta admin memperbarui/);
+    assert.match(await page.locator("#banner-server").innerText(), /Minta admin \(pengelola Apps Script\) memperbarui server/);
     await page.evaluate(() => go("evaluasi"));
     await page.click("#baru");
     await page.selectOption("#form-ev [name=kelasId]", { label: "X IPA 1" });
