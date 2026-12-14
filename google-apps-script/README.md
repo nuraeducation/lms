@@ -33,6 +33,7 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
 - Unggah materi (file/tautan/teks) untuk kelas yang diampu, simpan sebagai draf atau terbitkan. **Ubah materi** kapan saja di halaman penyunting tersendiri, salin ke kelas lain, dan beri tahu siswa lewat notifikasi (lihat [Mengelola materi](#mengelola-materi-trainer--admin))
 - Buat kuis dengan 5 tipe soal: **pilihan ganda** (boleh poin per pilihan, mis. TKP), **pilihan ganda kompleks**, **benar/salah**, **isian singkat**, dan **esai**. Bisa juga **tempel banyak soal sekaligus** dari Word/teks
 - **Ujian CBT**: token ujian, bagian/subtes dengan **ambang batas** dan waktu per bagian (seperti UTBK), acak soal & pilihan, kunci satu perangkat, batas keluar halaman, nilai disembunyikan sampai diumumkan, serta halaman **Pantau ujian** untuk pengawas
+- **Soal CBT langsung dari file**: cukup unggah file soal (Word, PDF, Excel, atau foto). Nomor soal, pilihan, kunci jawaban, gambar, pembahasan, bagian/subtes, judul, mapel, dan durasi terbaca otomatis (lihat [Impor soal dari file](#impor-soal-dari-file-word-pdf-excel-foto))
 - **Lampirkan file apa pun** ke kuis maupun tugas/latihan soal (hingga 10 file per evaluasi) dan ke **setiap soal** (gambar grafik, audio listening, dll.). Lampiran kuis baru terlihat siswa setelah kuis dimulai
 - Pengolahan hasil: statistik (rata-rata, tertinggi, terendah, % tuntas KKM), **analisis butir soal**, penilaian esai & tugas dengan umpan balik, reset jawaban agar siswa mengulang, **ekspor ke Google Sheets**
 - Jadwal mengajar, **presensi** (Hadir/Izin/Sakit/Alpa) & jurnal pertemuan, rekap nilai & kehadiran per kelas. Sesi PTS yang diampu ikut tampil, dan presensinya hanya berisi siswa yang meminta sesi itu
@@ -199,9 +200,9 @@ Trainer pendamping di kelas yang sama dapat mengubah materi rekannya. Siswa meli
 
 ### Menyusun ujian (trainer & admin)
 
-1. **Evaluasi → Ujian CBT** (atau **Buat evaluasi** lalu pilih jenis *Ujian CBT*). Pilih kelas, isi judul & petunjuk, lalu lampirkan file bila perlu.
+1. **Evaluasi → Ujian CBT** (atau **Buat evaluasi** lalu pilih jenis *Ujian CBT*). Pilih kelas, isi judul & petunjuk, lalu lampirkan file bila perlu. Cara tercepat: **Evaluasi → 📄 Ujian CBT dari file**, lalu pilih file soal. Soal langsung tersusun (lihat [Impor soal dari file](#impor-soal-dari-file-word-pdf-excel-foto)).
 2. **Bagian / subtes** (opsional): mis. *TWK, TIU, TKP* atau *PU, PPU, PBM, PK*. Isi **Ambang batas** untuk skor minimal tiap bagian (passing grade). Siswa yang skornya di bawah ambang pada salah satu bagian ditandai **Tidak lolos**.
-3. **Soal**: tambahkan satu per satu atau **Tempel soal** (klik *Lihat contoh* untuk formatnya). Ada 5 tipe soal:
+3. **Soal**: **📄 Unggah file soal**, **Tempel soal** (klik *Lihat contoh* untuk formatnya), atau tambahkan satu per satu. Ada 5 tipe soal:
 
    | Tipe | Cara menilai | Format tempel |
    |---|---|---|
@@ -221,6 +222,46 @@ Trainer pendamping di kelas yang sama dapat mengubah materi rekannya. Siswa meli
    - **Tiap bagian punya waktu sendiri** (seperti UTBK): bagian dikerjakan berurutan dengan waktunya masing-masing. Bagian yang ditutup atau habis waktunya tidak dapat dibuka lagi, dan durasi total dihitung otomatis.
    - **Acak urutan soal / pilihan jawaban**, **Tampilkan kunci & pembahasan**, dan **Sembunyikan nilai sampai diumumkan**.
    - **Dibuka mulai** & **Tenggat**: setelah tenggat ujian tidak dapat dimulai, dan yang masih mengerjakan dikumpulkan otomatis.
+
+### Impor soal dari file (Word, PDF, Excel, foto)
+
+Admin dan trainer cukup mengunggah file soal. Sistem membaca isinya dan langsung mengubahnya menjadi soal CBT, lalu Anda tinggal memeriksa dan menyimpan.
+
+1. Buka **Evaluasi → 📄 Ujian CBT dari file**, atau di editor evaluasi klik **📄 Unggah file soal**. File juga bisa **diseret** ke kartu *Soal*.
+2. Pilih file. Dalam beberapa detik muncul ringkasan, misalnya *"40 soal terbaca: 35 pilihan ganda · 5 esai; kunci dibaca dari daftar kunci jawaban; 3 gambar dilampirkan"*.
+3. Bila editor sudah berisi soal, pilih **Tambahkan di akhir** atau **Ganti semua soal**. Hasil impor dapat dibatalkan dengan **Batalkan impor**.
+4. Soal yang perlu diperiksa (mis. kunci jawabannya tidak ditemukan) ditandai **kuning** dan didaftar di ringkasan. Lengkapi, pilih kelas, lalu **Simpan evaluasi**.
+
+**Format file yang dapat dibaca**
+
+| File | Cara dibaca |
+|---|---|
+| Word `.docx` | langsung di browser: nomor otomatis Word, tabel, gambar, pangkat/indeks (x², H₂O), rumus Equation, warna sorot & huruf tebal |
+| Excel `.xlsx`, `.csv` | langsung di browser: baris judul kolom `No · Soal · A · B · C · D · E · Kunci · Pembahasan · Bobot · Bagian · Tipe`. Tiap lembar (sheet) berjudul kolom menjadi satu bagian |
+| PDF, Word lama `.doc`, `.odt`, `.rtf` | dikonversi lewat Google Drive milik akun pemasang (PDF hasil scan ikut dibaca dengan OCR) |
+| Foto/scan soal `.jpg` `.png` | dibaca dengan OCR Google Drive. Hasilnya bergantung pada ketajaman foto, jadi periksa kembali |
+| Teks `.txt` | sama seperti **Tempel soal** |
+
+**Yang dikenali otomatis**
+
+- **Judul, mata pelajaran, waktu, dan petunjuk** dari kop soal (mis. `Mata Pelajaran : Matematika`, `Waktu : 90 menit`). Isian yang masih kosong di formulir terisi sendiri.
+- **Nomor soal** `1.` `1)` `Soal 1:` atau penomoran otomatis Word. Daftar bernomor di dalam soal (pernyataan 1), 2), 3)) tetap menjadi bagian soal.
+- **Pilihan jawaban** `A.` `a)` `(A)`, baik satu baris per pilihan maupun sebaris (`A. 4  B. 5  C. 6`).
+- **Kunci jawaban**, dengan salah satu cara berikut:
+  - tanda `*` atau ✓ di pilihan yang benar;
+  - pilihan yang **disorot**, **diwarnai**, **ditebalkan**, atau **digarisbawahi**;
+  - baris `Kunci: B` atau `Jawaban: B` di bawah soal;
+  - daftar **KUNCI JAWABAN** di akhir dokumen (`1. B 2. A 3. C …` atau tabel nomor-kunci).
+- **Tipe soal**: lebih dari satu kunci → PG kompleks, `[B]`/`[S]` → benar/salah, poin `[1]`…`[5]` → TKP, jawaban singkat tanpa pilihan → isian, sisanya esai.
+- **Bagian/subtes**: baris `Bagian: TWK`, judul bab (Heading), atau `I. PILIHAN GANDA` / `II. URAIAN`.
+- **Wacana/bacaan** untuk beberapa soal (`Bacalah teks berikut untuk soal nomor 3–5`) ikut ditampilkan di setiap soal tersebut.
+- **Gambar** di soal diunggah sebagai lampiran soal. Skor `(skor 2)` atau baris `Bobot: 2` menjadi bobot soal.
+
+Klik **Unduh templat Word** (di kartu *Soal* yang masih kosong) untuk contoh dokumen yang pasti terbaca sempurna.
+
+**Mengaktifkan pembacaan PDF/DOC/foto (sekali saja, oleh admin)**: buka editor Apps Script, klik **+** di samping **Layanan**, pilih **Drive API**, klik **Tambahkan**, lalu **Terapkan → Kelola penerapan → Versi baru**. File Word `.docx` dan Excel tetap dapat dibaca tanpa langkah ini. Bila layanan ini belum aktif saat PDF diunggah, aplikasi menampilkan petunjuk yang sama.
+
+> Rumus yang dibuat dengan *MathType*/*Equation 3.0* lama tersimpan sebagai gambar WMF yang tidak dapat ditampilkan browser. Soal seperti ini ditandai kuning agar rumusnya diketik ulang atau diganti gambar PNG/JPG.
 
 ### Mengerjakan (siswa)
 
@@ -348,6 +389,8 @@ Tempel ulang [`google-apps-script/dist/Kode.gs`](dist/Kode.gs) dan [`google-apps
 1. Klik **Isi data awal Nura**. Bila ruang/trainer Nura sudah dibuat manual, data itu dipakai, tidak digandakan, dan Ruang 2 ditandai cadangan.
 2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
 3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
+
+**Versi 1.9** menambah [impor soal dari file](#impor-soal-dari-file-word-pdf-excel-foto): cukup unggah file Word, PDF, Excel, atau foto soal, lalu nomor, pilihan, kunci jawaban (tanda *, warna sorot/tebal, baris *Kunci:*, atau daftar kunci di akhir), gambar, bagian, judul, mapel, dan durasi langsung menjadi soal CBT. Tersedia juga templat Word yang dapat diunduh. **Tempel ulang `Kode.gs` dan `Index.html`, lalu terapkan versi baru**. Tidak ada izin baru dan tidak ada perubahan data. Agar PDF, Word lama (`.doc`), dan foto soal ikut terbaca, tambahkan layanan **Drive API** sekali (lihat [langkahnya](#impor-soal-dari-file-word-pdf-excel-foto)).
 
 **Versi 1.8** menambah [Ujian CBT](#ujian-cbt): token ujian, satu soal per layar dengan panel nomor & ragu-ragu, simpan otomatis (tetap aman saat offline), deteksi keluar halaman & kunci ujian, kunci satu perangkat, bagian/subtes dengan ambang batas dan waktu per bagian, tipe soal baru (PG kompleks, benar/salah, isian singkat, poin per pilihan untuk TKP), nilai disembunyikan sampai diumumkan, dan halaman **Pantau ujian** untuk pengawas. **Tempel ulang `Kode.gs` dan `Index.html`, lalu terapkan versi baru**. Tidak ada izin baru; kolom baru di tab *Evaluasi*, *Soal*, dan *Jawaban* ditambahkan otomatis. Kuis lama tetap berjalan seperti biasa. Aplikasi Android tidak perlu dipasang ulang.
 
@@ -540,6 +583,8 @@ src/
   13_Pts.js         request Private Tutoring Session (siswa mengajukan, admin menjadwalkan/menolak)
   14_Notifikasi.js  notifikasi: kirim/jadwalkan/tarik, penerima & hak akses, isian jadwal, pemberitahuan otomatis
   15_Cbt.js         ujian CBT: token, simpan otomatis (cache + Sheets), perangkat, pelanggaran, bagian berwaktu, pantau pengawas
+  16_ImporSoal.js   konversi PDF/DOC/foto soal menjadi .docx lewat Google Drive (file sementara langsung dihapus)
+  ImporSoal.html    pembaca file soal di browser (Word, Excel, CSV, teks) & pengurai soal otomatis, templat Word
   Index.html, Styles.html, Logo.html, App.html, ViewsSiswa.html, ViewsTrainer.html, ViewsAdmin.html
 tools/build.mjs     menyusun dist/ (versi salin-tempel)
 tools/build-sim.mjs menyusun sim/dist/index.html (simulasi di browser)
@@ -578,6 +623,7 @@ Pratinjau lokal menjalankan kode server yang sama di atas tiruan Google Sheets/D
 - **File materi & tugas** di Google Drive dibagikan "siapa saja yang memiliki tautan" agar siswa tanpa akun Google bisa membukanya. Tautan hanya ditampilkan ke siswa di kelas terkait, tetapi siapa pun yang memegang tautan tetap dapat membuka file. Jangan unggah dokumen rahasia. Pada akun Google Workspace yang melarang berbagi publik, file tetap tersimpan, tetapi siswa perlu login Google untuk membukanya.
 - **Kuota Google (akun gratis)**: sekitar 30 eksekusi bersamaan per pemilik skrip, waktu pemicu total ±90 menit/hari (pemicu WhatsApp 10 menit memakai sebagian kecil kuota ini), dan ±20.000 panggilan layanan eksternal per hari. Cocok untuk lembaga hingga ratusan siswa. Bila pada jam sibuk muncul pesan "Server sedang sibuk", minta pengguna mencoba lagi beberapa detik kemudian. Untuk ribuan pengguna aktif bersamaan, gunakan versi Next.js di root repositori.
 - **Ujian CBT**: jawaban yang sedang dikerjakan disimpan sementara di *CacheService* (cepat, tanpa antre kunci Spreadsheet) dan ditulis ke tab *Jawaban* setiap ±4 menit, saat pelanggaran, saat pindah bagian, dan saat selesai. Waktu dihitung oleh server, sehingga mengubah jam HP tidak menambah waktu. Kunci jawaban tidak dikirim ke HP siswa sebelum ujian selesai (dan hanya bila diizinkan). Untuk ujian serentak besar (di atas ±100 siswa sekaligus), bagi menjadi beberapa sesi dengan **Dibuka mulai** berbeda agar kuota eksekusi Google tidak penuh.
+- **Impor soal dari file**: Word dan Excel dibaca seluruhnya di browser, jadi isi file tidak dikirim ke server. PDF, `.doc`, dan foto dikirim ke Google Drive akun pemasang untuk dikonversi, lalu dokumen sementaranya langsung dihapus. Hanya gambar soal yang disimpan, sebagai lampiran soal. Pembacaan otomatis sangat akurat untuk dokumen yang rapi, tetapi tetap periksa ringkasan dan soal bertanda kuning sebelum menyimpan, terutama untuk hasil OCR dari foto atau scan.
 - **Notifikasi** disimpan di tab *Notifikasi* (satu baris per pesan) dan *NotifDibaca* (kapan terakhir tiap pengguna membuka menu Notifikasi). Penerima ditentukan saat pesan dibaca, jadi siswa yang pindah kelas langsung mengikuti notifikasi kelas barunya. Aplikasi Android menyimpan token sesi di penyimpanan pribadi aplikasi untuk memeriksa pesan baru dan menghapusnya saat pengguna keluar. Isi notifikasi tampil di layar kunci HP sesuai setelan HP masing-masing, jadi jangan kirim data rahasia lewat notifikasi.
 - **Akun Google Workspace for Education** kadang membatasi opsi "Anyone" menjadi "Siapa saja di domain". Hubungi admin Workspace bila siswa tidak bisa membuka tautan.
 - **Tampilan GitHub Pages**: token sesi disimpan di browser (bukan cookie) dan dikirim di badan permintaan, sehingga situs lain tidak dapat menumpang sesi pengguna. Halaman memakai *Content Security Policy* yang hanya mengizinkan koneksi ke `script.google.com` dan `script.googleusercontent.com`.

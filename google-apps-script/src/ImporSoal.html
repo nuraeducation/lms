@@ -1,0 +1,1634 @@
+<script>
+/* ==========================================================================
+ * IMPOR SOAL DARI FILE
+ * Word (.docx) dan Excel (.xlsx) dibaca langsung di peramban, tanpa server.
+ * PDF, Word lama (.doc), .odt, .rtf, dan foto soal dikonversi server lewat Google Drive
+ * menjadi .docx, lalu dibaca dengan cara yang sama.
+ * Hasil bacaan (baris teks + format + gambar) diurai uraiSoal() menjadi soal CBT.
+ * ========================================================================== */
+
+var EKS_IMPOR_LANGSUNG = ['docx', 'docm', 'dotx', 'xlsx', 'xlsm', 'txt', 'md', 'csv'];
+var EKS_IMPOR_SERVER = ['pdf', 'doc', 'odt', 'rtf', 'htm', 'html', 'png', 'jpg', 'jpeg', 'gif'];
+var TERIMA_IMPOR = '.docx,.doc,.pdf,.odt,.rtf,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.gif';
+
+function galatImpor(pesan, kode) {
+  var e = new Error(pesan);
+  e.kode = kode || 'IMPOR';
+  return e;
+}
+function nolImpor() { return null; }
+
+/* ---------------------------------------------------------------- ZIP (arsip Office) */
+function bacaZip(buf) {
+  var u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  var dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  var akhir = -1;
+  for (var i = u8.length - 22; i >= 0 && i >= u8.length - 65557; i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { akhir = i; break; }
+  }
+  if (akhir < 0) throw galatImpor('File tidak dapat dibuka: bukan dokumen Office (.docx/.xlsx) yang valid, atau file rusak.', 'ZIP');
+  var jumlah = dv.getUint16(akhir + 10, true);
+  var p = dv.getUint32(akhir + 16, true);
+  var dek = new TextDecoder('utf-8');
+  var isi = {};
+  for (var k = 0; k < jumlah && p + 46 <= u8.length; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    var nNama = dv.getUint16(p + 28, true);
+    var nEkstra = dv.getUint16(p + 30, true);
+    var nKomentar = dv.getUint16(p + 32, true);
+    var lokal = dv.getUint32(p + 42, true);
+    var nama = dek.decode(u8.subarray(p + 46, p + 46 + nNama)).replace(/\\/g, '/').replace(/^\/+/, '');
+    if (lokal + 30 <= u8.length) {
+      var mulai = lokal + 30 + dv.getUint16(lokal + 26, true) + dv.getUint16(lokal + 28, true);
+      isi[nama] = { metode: dv.getUint16(p + 10, true), data: u8.subarray(mulai, mulai + dv.getUint32(p + 20, true)) };
+    }
+    p += 46 + nNama + nEkstra + nKomentar;
+  }
+  return isi;
+}
+function entriZip(zip, nama) {
+  if (!nama) return null;
+  if (zip[nama]) return zip[nama];
+  var kecil = nama.toLowerCase();
+  for (var k in zip) if (k.toLowerCase() === kecil) return zip[k];
+  return null;
+}
+function bukaEntriZip(e) {
+  if (!e) return Promise.resolve(null);
+  if (e.metode === 0) return Promise.resolve(e.data);
+  if (e.metode !== 8) return Promise.reject(galatImpor('Metode kompresi file tidak didukung.', 'ZIP'));
+  if (typeof DecompressionStream === 'undefined') return Promise.reject(galatImpor('Peramban ini belum dapat membuka file Office secara langsung.', 'PERAMBAN'));
+  var aliran = new Blob([e.data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Response(aliran).arrayBuffer().then(function (b) { return new Uint8Array(b); });
+}
+function xmlZip(zip, nama) {
+  return bukaEntriZip(entriZip(zip, nama)).then(function (u) {
+    if (!u) return null;
+    var d = new DOMParser().parseFromString(new TextDecoder('utf-8').decode(u), 'application/xml');
+    if (d.getElementsByTagName('parsererror').length) throw galatImpor('Sebagian isi file rusak sehingga tidak dapat dibaca (' + nama + ').', 'XML');
+    return d;
+  });
+}
+
+/* ---------------------------------------------------------------- XML Office */
+var NS_IMPOR = {
+  'http://schemas.openxmlformats.org/wordprocessingml/2006/main': 'w',
+  'http://purl.oclc.org/ooxml/wordprocessingml/main': 'w',
+  'http://schemas.openxmlformats.org/officeDocument/2006/math': 'm',
+  'http://purl.oclc.org/ooxml/officeDocument/math': 'm',
+  'http://schemas.openxmlformats.org/officeDocument/2006/relationships': 'r',
+  'http://purl.oclc.org/ooxml/officeDocument/relationships': 'r',
+  'http://schemas.openxmlformats.org/drawingml/2006/main': 'a',
+  'http://purl.oclc.org/ooxml/drawingml/main': 'a',
+  'http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing': 'wp',
+  'urn:schemas-microsoft-com:vml': 'v',
+  'http://schemas.openxmlformats.org/markup-compatibility/2006': 'mc',
+  'http://schemas.openxmlformats.org/spreadsheetml/2006/main': 's',
+  'http://purl.oclc.org/ooxml/spreadsheetml/main': 's',
+};
+function xn(el) { return (NS_IMPOR[el.namespaceURI] || '') + ':' + el.localName; }
+function xAttr(el, nama) {
+  if (!el) return null;
+  var i = nama.indexOf(':');
+  var pfx = i >= 0 ? nama.slice(0, i) : '';
+  var lok = i >= 0 ? nama.slice(i + 1) : nama;
+  for (var k = 0; k < el.attributes.length; k++) {
+    var a = el.attributes[k];
+    if (a.localName === lok && (!pfx || NS_IMPOR[a.namespaceURI] === pfx)) return a.value;
+  }
+  return null;
+}
+function xAnak(el, nama) {
+  var out = [];
+  for (var c = el ? el.firstElementChild : null; c; c = c.nextElementSibling) if (!nama || xn(c) === nama) out.push(c);
+  return out;
+}
+function xSatu(el, nama) {
+  for (var c = el ? el.firstElementChild : null; c; c = c.nextElementSibling) if (xn(c) === nama) return c;
+  return null;
+}
+function xSemua(el, nama) {
+  if (!el) return [];
+  return Array.prototype.filter.call(el.getElementsByTagNameNS('*', nama.split(':')[1]), function (x) { return xn(x) === nama; });
+}
+function xVal(el, nama) { return xAttr(xSatu(el, nama), 'w:val'); }
+
+function gabungJalur(dir, t) {
+  var out = [];
+  (t.charAt(0) === '/' ? t.slice(1) : dir + t).split('/').forEach(function (x) {
+    if (x === '..') out.pop();
+    else if (x && x !== '.') out.push(x);
+  });
+  return out.join('/');
+}
+/** Relasi sebuah bagian paket Office → {rId: {tipe, target, luar}}. */
+function relasiZip(zip, bagian) {
+  var dir = bagian.replace(/[^/]*$/, '');
+  return xmlZip(zip, dir + '_rels/' + bagian.slice(dir.length) + '.rels').then(function (d) {
+    var out = {};
+    if (!d) return out;
+    Array.prototype.forEach.call(d.getElementsByTagNameNS('*', 'Relationship'), function (r) {
+      var luar = r.getAttribute('TargetMode') === 'External';
+      var t = r.getAttribute('Target') || '';
+      out[r.getAttribute('Id')] = { tipe: String(r.getAttribute('Type') || '').replace(/^.*\//, ''), target: luar ? t : gabungJalur(dir, t), luar: luar };
+    });
+    return out;
+  });
+}
+function cariRelasi(rel, tipe) {
+  for (var k in rel) if (rel[k].tipe === tipe && !rel[k].luar) return rel[k].target;
+  return '';
+}
+
+/* ---------------------------------------------------------------- Teks khusus */
+var PETA_ATAS = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹', '+': '⁺', '-': '⁻', '−': '⁻', '=': '⁼', '(': '⁽', ')': '⁾', n: 'ⁿ', i: 'ⁱ', x: 'ˣ', ' ': '' };
+var PETA_BAWAH = { '0': '₀', '1': '₁', '2': '₂', '3': '₃', '4': '₄', '5': '₅', '6': '₆', '7': '₇', '8': '₈', '9': '₉', '+': '₊', '-': '₋', '−': '₋', '=': '₌', '(': '₍', ')': '₎', a: 'ₐ', e: 'ₑ', o: 'ₒ', x: 'ₓ', n: 'ₙ', i: 'ᵢ', ' ': '' };
+function petaSkrip(s, peta, tanda) {
+  s = String(s || '');
+  if (!s.trim()) return s;
+  var bisa = s.split('').every(function (c) { return peta[c] !== undefined; });
+  if (bisa) return s.split('').map(function (c) { return peta[c]; }).join('');
+  return tanda + (s.length > 1 ? '(' + s + ')' : s);
+}
+function keAtas(s) { return petaSkrip(s, PETA_ATAS, '^'); }
+function keBawah(s) { return petaSkrip(s, PETA_BAWAH, '_'); }
+
+var SIMBOL_WORD = {
+  F0B4: '×', F0B8: '÷', F0B1: '±', F0A3: '≤', F0B3: '≥', F0B9: '≠', F0BB: '≈', F0D6: '√', F0B0: '°', F0D7: '·', F0A5: '∞', F0BA: '≡',
+  F070: 'π', F061: 'α', F062: 'β', F067: 'γ', F064: 'δ', F044: 'Δ', F071: 'θ', F06C: 'λ', F06D: 'μ', F073: 'σ', F053: 'Σ', F077: 'ω', F057: 'Ω', F072: 'ρ', F066: 'φ',
+  F0E5: '∑', F0F2: '∫', F0AE: '→', F0AC: '←', F0DE: '⇒', F0DB: '⇔', F0CE: '∈', F0C7: '∩', F0C8: '∪', F0CC: '⊂', F0C6: '∅', F0A2: '′', F0B2: '″', F0D8: '¬', F0D9: '∧', F0DA: '∨',
+};
+var SIMBOL_WINGDINGS = { F0FC: '✓', F0FB: '✗', F0FE: '☑', F0FD: '☒', F06C: '●', F0A7: '▪', F0D8: '➢', F0E0: '→', F06F: '□', F0A8: '◻' };
+function simbolWord(kode, font) {
+  var k = String(kode || '').toUpperCase();
+  if (/^[0-9A-F]{2}$/.test(k)) k = 'F0' + k;
+  return (/wingdings/i.test(font || '') ? SIMBOL_WINGDINGS[k] : SIMBOL_WORD[k]) || '';
+}
+function warnaMenonjol(hex) {
+  if (!/^[0-9a-f]{6}$/i.test(hex || '')) return false;
+  var r = parseInt(hex.slice(0, 2), 16);
+  var g = parseInt(hex.slice(2, 4), 16);
+  var b = parseInt(hex.slice(4, 6), 16);
+  var maks = Math.max(r, g, b);
+  return maks - Math.min(r, g, b) > 70 && maks > 100;
+}
+function hurufUrut(n, besar) {
+  var s = '';
+  n = Math.max(1, n);
+  while (n > 0) { n--; s = String.fromCharCode(65 + (n % 26)) + s; n = Math.floor(n / 26); }
+  return besar ? s : s.toLowerCase();
+}
+function angkaRomawi(n) {
+  var t = [[1000, 'M'], [900, 'CM'], [500, 'D'], [400, 'CD'], [100, 'C'], [90, 'XC'], [50, 'L'], [40, 'XL'], [10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
+  var s = '';
+  t.forEach(function (x) { while (n >= x[0]) { s += x[1]; n -= x[0]; } });
+  return s;
+}
+function formatNomorWord(n, fmt) {
+  switch (fmt) {
+    case 'upperLetter': return hurufUrut(n, true);
+    case 'lowerLetter': return hurufUrut(n, false);
+    case 'upperRoman': return angkaRomawi(n);
+    case 'lowerRoman': return angkaRomawi(n).toLowerCase();
+    case 'decimalZero': return (n < 10 ? '0' : '') + n;
+    default: return String(n);
+  }
+}
+
+/** Persamaan Word (OMML) → teks biasa, mis. x² + ½ → "x² + (1)/(2)". */
+function teksMath(el) {
+  var n = xn(el);
+  var a = function (nama) { var x = xSatu(el, nama); return x ? teksMath(x) : ''; };
+  var prop = function (prNama, nama, bawaan) {
+    var x = xSatu(xSatu(el, prNama), nama);
+    if (!x) return bawaan;
+    var v = xAttr(x, 'm:val');
+    return v === null ? bawaan : v;
+  };
+  var kurung = function (s) {
+    s = s.trim();
+    return s.length > 1 && /[+\-−×÷·*/=\s]/.test(s) && !/^\(.*\)$/.test(s) ? '(' + s + ')' : s;
+  };
+  switch (n) {
+    case 'm:t': return el.textContent;
+    case 'm:f': return kurung(a('m:num')) + '/' + kurung(a('m:den'));
+    case 'm:sSup': return a('m:e') + keAtas(a('m:sup'));
+    case 'm:sSub': return a('m:e') + keBawah(a('m:sub'));
+    case 'm:sSubSup': return a('m:e') + keBawah(a('m:sub')) + keAtas(a('m:sup'));
+    case 'm:sPre': return keBawah(a('m:sub')) + keAtas(a('m:sup')) + a('m:e');
+    case 'm:rad': {
+      var d = a('m:deg').trim();
+      return (d === '' || d === '2' ? '√' : d === '3' ? '∛' : d === '4' ? '∜' : keAtas(d) + '√') + kurung(a('m:e'));
+    }
+    case 'm:d': return prop('m:dPr', 'm:begChr', '(') + xAnak(el, 'm:e').map(teksMath).join(prop('m:dPr', 'm:sepChr', '|')) + prop('m:dPr', 'm:endChr', ')');
+    case 'm:nary': return prop('m:naryPr', 'm:chr', '∫') + keBawah(a('m:sub')) + keAtas(a('m:sup')) + ' ' + a('m:e');
+    case 'm:func': return a('m:fName') + ' ' + a('m:e');
+    case 'm:limLow': return a('m:e') + keBawah(a('m:lim'));
+    case 'm:limUpp': return a('m:e') + keAtas(a('m:lim'));
+    case 'm:m': return '[' + xAnak(el, 'm:mr').map(function (r) { return xAnak(r, 'm:e').map(teksMath).join('  '); }).join('; ') + ']';
+    case 'm:eqArr': return xAnak(el, 'm:e').map(teksMath).join('; ');
+    case 'm:acc': {
+      var ch = prop('m:accPr', 'm:chr', '̂');
+      return a('m:e') + (ch === '⃗' || ch === '→' ? '⃗' : '');
+    }
+  }
+  var s = '';
+  for (var c = el.firstElementChild; c; c = c.nextElementSibling) if (!/Pr$/.test(c.localName)) s += teksMath(c);
+  return s;
+}
+
+/* ---------------------------------------------------------------- Word (.docx) */
+var PENANDA_GAMBAR = /⟦G(\d+)⟧/g;
+var MIME_GAMBAR_IMPOR = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', jpe: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', webp: 'image/webp', svg: 'image/svg+xml', tif: 'image/tiff', tiff: 'image/tiff', wmf: 'image/x-wmf', emf: 'image/x-emf' };
+
+/**
+ * Baca .docx → {baris: [{t, mk, h, judul, daftar, otomatis}], gambar: [{nama, eks, didukung, rumus, ambil()}], sumber}.
+ * mk = penanda format per karakter (1 tebal, 2 sorot, 4 garis bawah, 8 berwarna) untuk mengenali kunci jawaban.
+ */
+function bacaDocx(buf, opsi) {
+  opsi = opsi || {};
+  var zip = bacaZip(buf);
+  var ctx = { gaya: {}, N: { abs: {}, num: {} }, hitung: {}, rel: {}, gambar: [], petaGambar: {} };
+  return relasiZip(zip, '').then(function (relAkar) {
+    var utama = cariRelasi(relAkar, 'officeDocument') || 'word/document.xml';
+    if (!entriZip(zip, utama)) throw galatImpor('Isi dokumen Word tidak ditemukan. Pastikan file berformat .docx.', 'DOCX');
+    return Promise.all([xmlZip(zip, utama), relasiZip(zip, utama)]).then(function (r) {
+      ctx.rel = r[1];
+      return Promise.all([
+        xmlZip(zip, cariRelasi(ctx.rel, 'styles') || 'word/styles.xml').catch(nolImpor),
+        xmlZip(zip, cariRelasi(ctx.rel, 'numbering') || 'word/numbering.xml').catch(nolImpor),
+      ]).then(function (s) {
+        ctx.gaya = gayaDocx(s[0]);
+        ctx.N = penomoranDocx(s[1]);
+        var body = xSemua(r[0], 'w:body')[0];
+        var baris = [];
+        if (body) blokDocx(body, ctx, baris);
+        return { baris: baris, gambar: ctx.gambar.map(function (g) { return berkasGambarZip(zip, g); }), sumber: opsi.sumber || 'docx' };
+      });
+    });
+  });
+}
+
+function gayaDocx(d) {
+  var gaya = {};
+  if (!d) return gaya;
+  xAnak(d.documentElement, 'w:style').forEach(function (s) {
+    var pPr = xSatu(s, 'w:pPr');
+    var numPr = xSatu(pPr, 'w:numPr');
+    gaya[xAttr(s, 'w:styleId')] = {
+      nama: String(xVal(s, 'w:name') || '').toLowerCase(),
+      induk: xVal(s, 'w:basedOn'),
+      numId: numPr ? xVal(numPr, 'w:numId') : null,
+      ilvl: numPr ? xVal(numPr, 'w:ilvl') : null,
+      outline: xSatu(pPr, 'w:outlineLvl') ? +xVal(pPr, 'w:outlineLvl') : null,
+      rPr: xSatu(s, 'w:rPr'),
+    };
+  });
+  return gaya;
+}
+function infoGayaDocx(ctx, id) {
+  var hasil = { judul: false, h: 0, numId: null, ilvl: null };
+  for (var n = 0; id && n < 8; n++) {
+    var g = ctx.gaya[id];
+    if (!g) break;
+    if (!hasil.judul && !hasil.h) {
+      var mh = /^(?:heading|judul)\s*(\d)$/.exec(g.nama);
+      if (g.nama === 'title' || g.nama === 'judul') hasil.judul = true;
+      else if (mh) hasil.h = +mh[1];
+      else if (g.outline !== null && g.outline >= 0 && g.outline < 9) hasil.h = g.outline + 1;
+    }
+    if (hasil.numId === null && g.numId !== null) { hasil.numId = g.numId; hasil.ilvl = g.ilvl; }
+    id = g.induk;
+  }
+  return hasil;
+}
+
+function penomoranDocx(d) {
+  var N = { abs: {}, num: {} };
+  if (!d) return N;
+  var level = function (l) { return { mulai: +(xVal(l, 'w:start') || 1), fmt: xVal(l, 'w:numFmt') || 'decimal', teks: xVal(l, 'w:lvlText') }; };
+  xAnak(d.documentElement, 'w:abstractNum').forEach(function (a) {
+    var lv = {};
+    xAnak(a, 'w:lvl').forEach(function (l) { lv[+(xAttr(l, 'w:ilvl') || 0)] = level(l); });
+    N.abs[xAttr(a, 'w:abstractNumId')] = lv;
+  });
+  xAnak(d.documentElement, 'w:num').forEach(function (n) {
+    var ov = {};
+    xAnak(n, 'w:lvlOverride').forEach(function (o) {
+      var penuh = xSatu(o, 'w:lvl');
+      var mulai = xSatu(o, 'w:startOverride') ? +xVal(o, 'w:startOverride') : penuh && xSatu(penuh, 'w:start') ? +xVal(penuh, 'w:start') : null;
+      ov[+(xAttr(o, 'w:ilvl') || 0)] = { mulai: mulai, lv: penuh ? level(penuh) : null };
+    });
+    N.num[xAttr(n, 'w:numId')] = { abs: xVal(n, 'w:abstractNumId'), ov: ov };
+  });
+  return N;
+}
+/** Nomor otomatis Word untuk satu paragraf (mis. "3." atau "B."), mengikuti hitungan seperti Word. */
+function nomorDocx(ctx, numId, ilvl) {
+  var n = ctx.N.num[numId];
+  if (!n || numId === '0') return null;
+  var lvAbs = ctx.N.abs[n.abs] || {};
+  var lv = function (k) { return (n.ov[k] && n.ov[k].lv) || lvAbs[k] || null; };
+  var def = lv(ilvl);
+  if (!def) return null;
+  var c = ctx.hitung[n.abs] || (ctx.hitung[n.abs] = []);
+  if (!ctx.hitung['#' + numId]) {
+    ctx.hitung['#' + numId] = true;
+    Object.keys(n.ov).forEach(function (k) {
+      if (n.ov[k].mulai === null) return;
+      c[+k] = n.ov[k].mulai - 1;
+      for (var j = +k + 1; j < 10; j++) c[j] = undefined;
+    });
+  }
+  if (c[ilvl] === undefined) c[ilvl] = def.mulai - 1;
+  c[ilvl]++;
+  for (var j = ilvl + 1; j < 10; j++) c[j] = undefined;
+  var daftar = n.abs + ':' + ilvl;
+  if (def.fmt === 'none') return null;
+  if (def.fmt === 'bullet') return { teks: '•', daftar: daftar };
+  var teks = String(def.teks === null ? '%' + (ilvl + 1) + '.' : def.teks).replace(/%(\d)/g, function (_, d) {
+    var k = +d - 1;
+    var v = c[k] === undefined ? (lv(k) ? lv(k).mulai : 1) : c[k];
+    return formatNomorWord(v, (lv(k) || def).fmt);
+  });
+  return { teks: teks, daftar: daftar };
+}
+
+function nyalaW(el) { return !/^(0|false|off)$/i.test(xAttr(el, 'w:val') || 'true'); }
+function formatRunDocx(rPr, ctx) {
+  var f = {};
+  var terap = function (pr) {
+    if (!pr) return;
+    var x;
+    if ((x = xSatu(pr, 'w:b'))) f.tebal = nyalaW(x);
+    if ((x = xSatu(pr, 'w:highlight'))) f.sorot = !/^none$/i.test(xAttr(x, 'w:val') || 'none');
+    if ((x = xSatu(pr, 'w:shd'))) {
+      var isi = String(xAttr(x, 'w:fill') || 'auto').toLowerCase();
+      if (isi !== 'auto' && isi !== 'ffffff' && isi !== 'none') f.sorot = true;
+    }
+    if ((x = xSatu(pr, 'w:u'))) f.garis = !/^none$/i.test(xAttr(x, 'w:val') || 'single');
+    if ((x = xSatu(pr, 'w:color'))) f.warna = warnaMenonjol(xAttr(x, 'w:val'));
+    if ((x = xSatu(pr, 'w:vertAlign'))) f.va = xAttr(x, 'w:val');
+    if ((x = xSatu(pr, 'w:caps'))) f.caps = nyalaW(x);
+    if ((x = xSatu(pr, 'w:vanish'))) f.sembunyi = nyalaW(x);
+  };
+  var rs = rPr ? xVal(rPr, 'w:rStyle') : null;
+  var rantai = [];
+  for (var n = 0; rs && n < 6 && ctx.gaya[rs]; n++) { rantai.unshift(ctx.gaya[rs].rPr); rs = ctx.gaya[rs].induk; }
+  rantai.forEach(terap);
+  terap(rPr);
+  f.m = (f.tebal ? 1 : 0) | (f.sorot ? 2 : 0) | (f.garis ? 4 : 0) | (f.warna ? 8 : 0);
+  return f;
+}
+
+function blokDocx(el, ctx, out) {
+  for (var c = el.firstElementChild; c; c = c.nextElementSibling) {
+    var n = xn(c);
+    if (n === 'w:p') paragrafDocx(c, ctx).forEach(function (l) { out.push(l); });
+    else if (n === 'w:tbl') tabelDocx(c, ctx, out);
+    else if (n === 'w:sdt') { var sc = xSatu(c, 'w:sdtContent'); if (sc) blokDocx(sc, ctx, out); }
+    else if (n === 'w:customXml' || n === 'w:ins' || n === 'w:moveTo') blokDocx(c, ctx, out);
+    else if (n === 'mc:AlternateContent') { var pil = xSatu(c, 'mc:Choice') || xSatu(c, 'mc:Fallback'); if (pil) blokDocx(pil, ctx, out); }
+  }
+}
+function paragrafDocx(p, ctx) {
+  var pPr = xSatu(p, 'w:pPr');
+  var g = infoGayaDocx(ctx, pPr ? xVal(pPr, 'w:pStyle') : null);
+  var numPr = xSatu(pPr, 'w:numPr');
+  var numId = numPr ? xVal(numPr, 'w:numId') : null;
+  var ilvl = numPr && xVal(numPr, 'w:ilvl') !== null ? +xVal(numPr, 'w:ilvl') : null;
+  if (numId === null && g.numId !== null) numId = g.numId;
+  if (ilvl === null) ilvl = g.ilvl !== null ? +g.ilvl : 0;
+  var nomor = numId !== null ? nomorDocx(ctx, numId, ilvl) : null;
+  var seg = [];
+  isiParagrafDocx(p, ctx, seg);
+  if (nomor) seg.unshift({ t: nomor.teks + ' ', m: 0 });
+  return pecahBarisSegmen(seg, { h: g.h, judul: g.judul, daftar: nomor ? nomor.daftar : null, otomatis: !!nomor });
+}
+function isiParagrafDocx(el, ctx, seg) {
+  for (var c = el.firstElementChild; c; c = c.nextElementSibling) {
+    var n = xn(c);
+    if (n === 'w:r') {
+      var f = formatRunDocx(xSatu(c, 'w:rPr'), ctx);
+      if (!f.sembunyi) isiRunDocx(c, ctx, seg, f);
+    } else if (n === 'w:hyperlink' || n === 'w:smartTag' || n === 'w:ins' || n === 'w:moveTo' || n === 'w:fldSimple' || n === 'w:customXml' || n === 'w:dir' || n === 'w:bdo') {
+      isiParagrafDocx(c, ctx, seg);
+    } else if (n === 'w:sdt') {
+      var sc = xSatu(c, 'w:sdtContent');
+      if (sc) isiParagrafDocx(sc, ctx, seg);
+    } else if (n === 'm:oMathPara') {
+      xAnak(c, 'm:oMath').forEach(function (o, i) { seg.push({ t: (i ? '; ' : '') + teksMath(o), m: 0 }); });
+    } else if (n === 'm:oMath') {
+      seg.push({ t: teksMath(c), m: 0 });
+    } else if (n === 'mc:AlternateContent') {
+      var pil = xSatu(c, 'mc:Choice') || xSatu(c, 'mc:Fallback');
+      if (pil) isiParagrafDocx(pil, ctx, seg);
+    }
+  }
+}
+function isiRunDocx(el, ctx, seg, f) {
+  var tambah = function (t) {
+    if (!t) return;
+    if (f.caps) t = t.toUpperCase();
+    if (f.va === 'superscript') t = keAtas(t);
+    else if (f.va === 'subscript') t = keBawah(t);
+    seg.push({ t: t, m: f.m });
+  };
+  for (var c = el.firstElementChild; c; c = c.nextElementSibling) {
+    var n = xn(c);
+    if (n === 'w:t') tambah(c.textContent);
+    else if (n === 'w:tab' || n === 'w:ptab') seg.push({ t: '\t', m: 0 });
+    else if (n === 'w:br' || n === 'w:cr') seg.push({ t: '\n', m: 0 });
+    else if (n === 'w:noBreakHyphen') tambah('-');
+    else if (n === 'w:sym') tambah(simbolWord(xAttr(c, 'w:char'), xAttr(c, 'w:font')));
+    else if (n === 'w:drawing' || n === 'w:pict' || n === 'w:object') gambarDocx(c, ctx, seg, n === 'w:object');
+    else if (n === 'mc:AlternateContent') { var pil = xSatu(c, 'mc:Choice') || xSatu(c, 'mc:Fallback'); if (pil) isiRunDocx(pil, ctx, seg, f); }
+    else if (n === 'm:oMath') seg.push({ t: teksMath(c), m: 0 });
+  }
+}
+function dalamKotakTeks(x, batas) {
+  for (var p = x.parentNode; p && p !== batas; p = p.parentNode) if (p.nodeType === 1 && xn(p) === 'w:txbxContent') return true;
+  return false;
+}
+/** Gambar & kotak teks dalam paragraf: gambar menjadi penanda ⟦Gn⟧, isi kotak teks ikut dibaca. */
+function gambarDocx(el, ctx, seg, ole) {
+  var ext = xSemua(el, 'wp:extent')[0];
+  var kecil = ext && +xAttr(ext, 'cx') < 180000 && +xAttr(ext, 'cy') < 180000; // ikon < 0,5 cm diabaikan
+  var ids = [];
+  xSemua(el, 'a:blip').forEach(function (b) { if (!dalamKotakTeks(b, el) && xAttr(b, 'r:embed')) ids.push(xAttr(b, 'r:embed')); });
+  xSemua(el, 'v:imagedata').forEach(function (v) { if (!dalamKotakTeks(v, el) && xAttr(v, 'r:id')) ids.push(xAttr(v, 'r:id')); });
+  if (!kecil) {
+    ids.forEach(function (id) {
+      var r = ctx.rel[id];
+      if (!r || r.luar) return;
+      var k = ctx.petaGambar[r.target];
+      if (k === undefined) {
+        k = ctx.gambar.length;
+        ctx.petaGambar[r.target] = k;
+        ctx.gambar.push({ jalur: r.target, ole: ole });
+      }
+      seg.push({ t: '⟦G' + k + '⟧', m: 0 });
+    });
+  }
+  xSemua(el, 'w:txbxContent').forEach(function (tb) {
+    if (dalamKotakTeks(tb, el)) return;
+    var b = [];
+    blokDocx(tb, ctx, b);
+    b.forEach(function (l) {
+      if (!l.t) return;
+      seg.push({ t: '\n', m: 0 });
+      for (var i = 0; i < l.t.length; i++) seg.push({ t: l.t.charAt(i), m: l.mk ? l.mk[i] : 0 });
+    });
+    if (b.length) seg.push({ t: '\n', m: 0 });
+  });
+}
+function berkasGambarZip(zip, g) {
+  var nama = g.jalur.replace(/^.*\//, '');
+  var eks = nama.indexOf('.') >= 0 ? nama.replace(/^.*\./, '').toLowerCase() : '';
+  return {
+    nama: nama,
+    eks: eks,
+    didukung: /^(png|jpe?g|jpe|gif|bmp|webp|svg)$/.test(eks),
+    rumus: !!g.ole || /^(wmf|emf)$/.test(eks),
+    ambil: function () {
+      return bukaEntriZip(entriZip(zip, g.jalur)).then(function (u) {
+        if (!u) throw galatImpor('Gambar ' + nama + ' tidak ditemukan di dalam dokumen.');
+        return new File([u], nama, { type: MIME_GAMBAR_IMPOR[eks] || 'application/octet-stream' });
+      });
+    },
+  };
+}
+/** Pecah segmen paragraf menjadi baris (Shift+Enter = baris baru) beserta penanda format per karakter. */
+function pecahBarisSegmen(seg, info) {
+  var out = [];
+  var kini = { t: '', mk: [] };
+  var dorong = function () {
+    out.push(Object.assign({ t: kini.t, mk: kini.mk }, info));
+    kini = { t: '', mk: [] };
+    info = { h: info.h, judul: info.judul, daftar: null, otomatis: false };
+  };
+  seg.forEach(function (s) {
+    s.t.split('\n').forEach(function (b, i) {
+      if (i > 0) dorong();
+      kini.t += b;
+      for (var k = 0; k < b.length; k++) kini.mk.push(s.m);
+    });
+  });
+  dorong();
+  return out;
+}
+
+/* ---------------------------------------------------------------- Tabel (Word, Excel, CSV) */
+function barisImpor(t, lain) { return Object.assign({ t: t, mk: null }, lain || {}); }
+function teksSelImpor(sel) { return (sel || []).map(function (l) { return l.t; }).join(' ').replace(/\s+/g, ' ').trim(); }
+function awaliBaris(l, awalan) {
+  var mk = null;
+  if (l.mk) { mk = []; for (var i = 0; i < awalan.length; i++) mk.push(0); mk = mk.concat(l.mk); }
+  return Object.assign({}, l, { t: awalan + l.t, mk: mk, daftar: null, otomatis: false });
+}
+function gabungSelImpor(list, pemisah) {
+  var t = '';
+  var mk = [];
+  list.forEach(function (l, i) {
+    if (i) { t += pemisah; for (var k = 0; k < pemisah.length; k++) mk.push(0); }
+    t += l.t;
+    for (var j = 0; j < l.t.length; j++) mk.push(l.mk ? l.mk[j] || 0 : 0);
+  });
+  return { t: t, mk: mk };
+}
+function tabelDocx(tbl, ctx, out) {
+  var baris = [];
+  var ambilBaris = function (wadah) {
+    xAnak(wadah).forEach(function (tr) {
+      var n = xn(tr);
+      if (n === 'w:tr') {
+        var sel = [];
+        var ambilSel = function (w) {
+          xAnak(w).forEach(function (tc) {
+            var m = xn(tc);
+            if (m === 'w:tc') { var isi = []; blokDocx(tc, ctx, isi); sel.push(isi); }
+            else if (m === 'w:sdt') { var sc = xSatu(tc, 'w:sdtContent'); if (sc) ambilSel(sc); }
+            else if (m === 'w:customXml') ambilSel(tc);
+          });
+        };
+        ambilSel(tr);
+        baris.push(sel);
+      } else if (n === 'w:sdt') {
+        var sc = xSatu(tr, 'w:sdtContent');
+        if (sc) ambilBaris(sc);
+      } else if (n === 'w:customXml') {
+        ambilBaris(tr);
+      }
+    });
+  };
+  ambilBaris(tbl);
+  susunTabelImpor(baris, out);
+}
+/** Kenali kepala tabel bank soal: No | Soal | A | B | … | Kunci | Pembahasan | Bobot | Bagian | Tipe. */
+function petaKolomImpor(kepala) {
+  var p = { opsi: {} };
+  var cocok = 0;
+  kepala.forEach(function (x, i) {
+    var t = String(x).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    var m;
+    if (/^(no|nomor|no soal|nomor soal|nomor butir|no urut|no butir)$/.test(t)) p.no = i;
+    else if (/^(soal|pertanyaan|butir soal|teks soal|uraian soal|isi soal|question|stem)$/.test(t)) p.soal = i;
+    else if ((m = /^(?:opsi|pilihan|option|pil|jawaban|choice)? ?([a-h])$/.exec(t))) p.opsi[m[1].charCodeAt(0) - 97] = i;
+    else if (/^(kunci|kunci jawaban|jawaban benar|jawaban|kj|answer|answer key|key)$/.test(t)) p.kunci = i;
+    else if (/^(pembahasan|penjelasan|explanation)$/.test(t)) p.bahas = i;
+    else if (/^(bobot|skor|poin|nilai|score|weight)$/.test(t)) p.bobot = i;
+    else if (/^(bagian|subtes|sub tes|section|kelompok|kategori)$/.test(t)) p.bagian = i;
+    else if (/^(tipe|jenis|tipe soal|jenis soal|type)$/.test(t)) p.tipe = i;
+    else return;
+    cocok++;
+  });
+  if (p.soal !== undefined && cocok >= 2) return p;
+  if (p.soal === undefined && p.no !== undefined && p.kunci !== undefined) return p;
+  return null;
+}
+function susunTabelImpor(rows, out) {
+  rows = rows.map(function (r) { return r.map(function (sel) { return (sel || []).filter(function (l) { return l.t.trim(); }); }); })
+    .filter(function (r) { return r.some(function (sel) { return sel.length; }); });
+  if (!rows.length) return;
+  var peta = petaKolomImpor(rows[0].map(teksSelImpor));
+  if (peta) { susunTabelBerkepala(rows.slice(1), peta, out); return; }
+  // Kunci mendatar: baris nomor (1 2 3 …) lalu baris jawaban (B C A …)
+  var nomorSaja = function (r) { var isi = r.filter(function (s) { return teksSelImpor(s); }); return isi.length >= 2 && isi.every(function (s) { return /^\d{1,3}[.)]?$/.test(teksSelImpor(s)); }); };
+  if (rows.length >= 2 && rows.length % 2 === 0 && rows.every(function (r, i) { return i % 2 || nomorSaja(r); })) {
+    out.push(barisImpor('', { kendali: 'kunci' }));
+    for (var i = 0; i < rows.length; i += 2) {
+      rows[i].forEach(function (s, j) {
+        var no = teksSelImpor(s).replace(/[.)]$/, '');
+        var v = teksSelImpor(rows[i + 1][j]);
+        if (no && v) out.push(barisImpor(no + '. ' + v));
+      });
+    }
+    return;
+  }
+  rows.forEach(function (r) {
+    var sel = r.filter(function (s) { return s.length; });
+    var mNo = sel.length >= 2 && sel[0].length === 1 && /^(\d{1,3})[.)]?$/.exec(sel[0][0].t.trim());
+    var sisa = mNo ? sel.slice(1) : sel;
+    var pendek = sisa.length >= 2 && sisa.every(function (s) { return s.length === 1 && s[0].t.length <= 100 && !/⟦G/.test(s[0].t); });
+    if (pendek || (mNo && sisa.length === 1 && sisa[0].length === 1)) {
+      var g = gabungSelImpor(sisa.map(function (s) { return s[0]; }), '\t');
+      var l = barisImpor(g.t, { mk: g.mk });
+      out.push(mNo ? awaliBaris(l, mNo[1] + '. ') : l);
+      return;
+    }
+    sisa.forEach(function (s, i) {
+      s.forEach(function (l, j) { out.push(mNo && i === 0 && j === 0 ? awaliBaris(l, mNo[1] + '. ') : l); });
+    });
+  });
+  out.push(barisImpor(''));
+}
+function susunTabelBerkepala(rows, p, out) {
+  var sel = function (r, k) { return k === undefined ? [] : r[k] || []; };
+  if (p.soal === undefined) {
+    out.push(barisImpor('', { kendali: 'kunci' }));
+    rows.forEach(function (r) {
+      var no = teksSelImpor(sel(r, p.no)).replace(/[.)]$/, '');
+      var k = teksSelImpor(sel(r, p.kunci));
+      if (/^\d{1,3}$/.test(no) && k) out.push(barisImpor(no + '. ' + k));
+      var b = teksSelImpor(sel(r, p.bahas));
+      if (b) out.push(barisImpor('Pembahasan: ' + b));
+    });
+    return;
+  }
+  var bagianKini = '';
+  var urut = 0;
+  var hurufOpsi = Object.keys(p.opsi).map(Number).sort(function (a, b) { return a - b; });
+  rows.forEach(function (r) {
+    var soal = sel(r, p.soal);
+    var opsi = hurufOpsi.map(function (j) { return sel(r, p.opsi[j]); }).filter(function (o) { return o.length; });
+    if (!soal.length && !opsi.length) return;
+    var bg = teksSelImpor(sel(r, p.bagian));
+    if (bg && bg !== bagianKini) { bagianKini = bg; out.push(barisImpor('Bagian: ' + bg)); }
+    urut++;
+    var no = teksSelImpor(sel(r, p.no)).replace(/[.)]$/, '');
+    var pertama = soal[0] || barisImpor('');
+    out.push(Object.assign({}, pertama, { kendali: 'soal', nomor: /^\d{1,4}$/.test(no) ? +no : urut, daftar: null, otomatis: false }));
+    soal.slice(1).forEach(function (l) { out.push(l); });
+    var tp = teksSelImpor(sel(r, p.tipe));
+    if (tp) out.push(barisImpor('Tipe: ' + tp));
+    opsi.forEach(function (o, j) {
+      var g = gabungSelImpor(o, ' ');
+      out.push(awaliBaris(barisImpor(g.t, { mk: g.mk }), hurufUrut(j + 1, true) + '. '));
+    });
+    var k = teksSelImpor(sel(r, p.kunci));
+    if (k) out.push(barisImpor('Kunci: ' + k));
+    var bh = sel(r, p.bahas);
+    if (bh.length) {
+      out.push(barisImpor('Pembahasan: ' + bh[0].t));
+      bh.slice(1).forEach(function (l) { out.push(barisImpor(l.t)); });
+    }
+    var bb = teksSelImpor(sel(r, p.bobot));
+    if (/^\d+(?:[.,]\d+)?$/.test(bb)) out.push(barisImpor('Bobot: ' + bb));
+  });
+  out.push(barisImpor(''));
+}
+
+/* ---------------------------------------------------------------- Excel (.xlsx) & CSV */
+function teksSiXlsx(si) {
+  return xSemua(si, 's:t').filter(function (t) { return xn(t.parentNode) !== 's:rPh'; }).map(function (t) { return t.textContent; }).join('');
+}
+function kolomExcel(ref) {
+  var m = /^([A-Z]+)/.exec(ref);
+  var n = 0;
+  for (var i = 0; m && i < m[1].length; i++) n = n * 26 + m[1].charCodeAt(i) - 64;
+  return n - 1;
+}
+function barisLembarXlsx(dok, ss) {
+  if (!dok) return [];
+  var rows = [];
+  xSemua(dok, 's:row').forEach(function (row) {
+    var r = [];
+    xAnak(row, 's:c').forEach(function (c, i) {
+      var ref = c.getAttribute('r') || '';
+      var kol = ref ? kolomExcel(ref) : i;
+      var t = c.getAttribute('t');
+      var v = xSatu(c, 's:v');
+      var nilai = '';
+      if (t === 's') nilai = ss[+(v ? v.textContent : -1)] || '';
+      else if (t === 'inlineStr') nilai = teksSiXlsx(xSatu(c, 's:is') || c);
+      else if (t === 'b') nilai = v && v.textContent === '1' ? 'TRUE' : 'FALSE';
+      else nilai = v ? v.textContent : '';
+      if (!t && /^-?\d+\.\d{9,}$/.test(nilai)) nilai = String(+(+nilai).toPrecision(12));
+      if (kol >= 0) r[kol] = nilai;
+    });
+    var o = [];
+    for (var i = 0; i < r.length; i++) o.push(r[i] === undefined ? '' : String(r[i]));
+    rows.push(o);
+  });
+  return rows;
+}
+function selDariTeks(v) {
+  return v ? String(v).replace(/\r\n?/g, '\n').split('\n').map(function (x) { return barisImpor(x); }) : [];
+}
+function bacaXlsx(buf) {
+  var zip = bacaZip(buf);
+  return relasiZip(zip, '').then(function (ra) {
+    var wb = cariRelasi(ra, 'officeDocument') || 'xl/workbook.xml';
+    return Promise.all([xmlZip(zip, wb), relasiZip(zip, wb)]).then(function (r) {
+      if (!r[0]) throw galatImpor('Isi buku kerja Excel tidak ditemukan.', 'XLSX');
+      var rel = r[1];
+      var lembar = xSemua(r[0], 's:sheet').map(function (s) {
+        var t = rel[xAttr(s, 'r:id')];
+        return { nama: s.getAttribute('name') || '', jalur: t ? t.target : '' };
+      }).filter(function (s) { return s.jalur; });
+      var muat = [xmlZip(zip, cariRelasi(rel, 'sharedStrings') || 'xl/sharedStrings.xml').catch(nolImpor)].concat(lembar.map(function (s) { return xmlZip(zip, s.jalur); }));
+      return Promise.all(muat).then(function (h) {
+        var ss = h[0] ? xAnak(h[0].documentElement, 's:si').map(teksSiXlsx) : [];
+        var tabel = lembar.map(function (s, i) { return { nama: s.nama, baris: barisLembarXlsx(h[i + 1], ss) }; })
+          .filter(function (t) { return t.baris.some(function (b) { return b.some(Boolean); }); });
+        var berkepala = function (t) {
+          var pertama = t.baris.filter(function (b) { return b.some(Boolean); })[0] || [];
+          return !!petaKolomImpor(pertama);
+        };
+        var banyak = tabel.filter(berkepala).length > 1;
+        var out = [];
+        tabel.forEach(function (t) {
+          if (banyak && berkepala(t)) out.push(barisImpor('Bagian: ' + t.nama));
+          susunTabelImpor(t.baris.map(function (b) { return b.map(selDariTeks); }), out);
+        });
+        return { baris: out, gambar: [], sumber: 'xlsx' };
+      });
+    });
+  });
+}
+function barisCsvImpor(teks) {
+  teks = String(teks || '').replace(/^﻿/, '');
+  var pertama = teks.split('\n')[0];
+  var hitung = function (c) { return pertama.split(c).length; };
+  var pem = hitung('\t') > hitung(';') && hitung('\t') > hitung(',') ? '\t' : hitung(';') > hitung(',') ? ';' : ',';
+  var rows = [[]];
+  var sel = '';
+  var kutip = false;
+  for (var i = 0; i < teks.length; i++) {
+    var c = teks.charAt(i);
+    if (kutip) {
+      if (c === '"' && teks.charAt(i + 1) === '"') { sel += '"'; i++; }
+      else if (c === '"') kutip = false;
+      else sel += c;
+    } else if (c === '"' && !sel) kutip = true;
+    else if (c === pem) { rows[rows.length - 1].push(sel); sel = ''; }
+    else if (c === '\n') { rows[rows.length - 1].push(sel.replace(/\r$/, '')); sel = ''; rows.push([]); }
+    else sel += c;
+  }
+  rows[rows.length - 1].push(sel);
+  return rows;
+}
+function barisTeksImpor(teks) {
+  return String(teks || '').replace(/\r\n?/g, '\n').split('\n').map(function (t) { return { t: t, mk: null }; });
+}
+
+/* ---------------------------------------------------------------- Pengurai soal */
+var RE_KATA_ESAI = /^(jelaskan|uraikan|sebutkan|tuliskan|tentukan|hitunglah|hitung|buatlah|bandingkan|analisislah|analisis|deskripsikan|gambarkan|berikan|mengapa|bagaimana|bagaimanakah|kemukakan|identifikasi|simpulkan|rumuskan|ceritakan|tunjukkan|buktikan|apa\s+yang\s+dimaksud|apakah\s+yang\s+dimaksud|apa\s+perbedaan)\b/i;
+var RE_BAGIAN_ESAI = /esai|essay|uraian/i;
+var RE_LABEL_BAHAS = /^(pembahasan|penjelasan|alasan|solusi|explanation)\s*[:=]\s*(.*)$/i;
+var RE_LABEL_KUNCI = /^(kunci(?:\s*jawaban)?|jawaban(?:\s*(?:benar|yang\s*benar))?|jawab|answer|ans|key|kj)\s*[:=]\s*(.*)$/i;
+var RE_LABEL_BOBOT = /^(bobot|poin|skor|nilai|score)(?:\s*soal)?\s*[:=]\s*(\d+(?:[.,]\d+)?)\s*$/i;
+var RE_LABEL_TIPE = /^(tipe|jenis)(\s*soal)?\s*[:=]\s*(.+)$/i;
+var RE_BOBOT_AKHIR = /\s*\(\s*(?:bobot|skor|poin|nilai)\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*\)\s*$/i;
+var RE_BS = /^(?:[-•–*]|[A-Ja-j][.)]|\d{1,2}[.)]|\(?[ivx]{1,4}[.)])\s*(.+?)\s*(?:\[\s*(B|S|Benar|Salah|T|F|True|False)\s*\]|\(\s*(Benar|Salah|True|False)\s*\))\s*$/i;
+var RE_OPSI = /^([*✓✔☑]\s*)?(?:[(\[]\s*([A-Ha-h])\s*[)\]]|([A-Ha-h])\s*[.)](?![A-Za-z]\.)|([A-Ha-h])(?=\t))\s*/;
+var RE_SEKSI_KUNCI = /^(?:[IVX]{1,4}[.)]\s*)?(kunci(?:\s+jawaban)?|jawaban\s+soal|answer\s*key|kunci\s+dan\s+pembahasan)\b\s*(.*)$/i;
+var RE_JENIS_BAGIAN = /^(?:[IVX]{1,4}\s*[.)]\s*)?(?:soal\s+)?(pilihan\s+ganda(?:\s+kompleks)?|pg(?:\s+kompleks)?|isian(?:\s+singkat)?|uraian(?:\s+singkat)?|esai|essay|benar[\s\-/]*salah|menjodohkan)(?:\s*\([^)]{0,40}\))?\s*:?\s*$/i;
+var RE_RENTANG_SOAL = /(?:soal|nomor|no\.?)\s*(?:nomor\s*|no\.?\s*)?(\d{1,3})\s*(?:[-–—]|s\.?\s*[\/.]?\s*d\.?|sampai(?:\s+dengan)?|hingga|dan)\s*(\d{1,3})/i;
+var RE_STIMULUS = /^(bacalah|perhatikan|cermatilah|cermati|simaklah|simak|amatilah|amati|teks\b|wacana|bacaan|kutipan|cerita|puisi|gambar\b|tabel\b|grafik|diagram|informasi|data\s+berikut)/i;
+var RE_INSTRUKSI = /^(pilihlah|berilah|jawablah|isilah|kerjakan|tentukan\s+benar|lingkarilah|silanglah)\b/i;
+var RE_HALAMAN = /^(?:(?:halaman|hal\.?|page)\s*\d+(?:\s*(?:dari|of|\/)\s*\d+)?|-\s*\d{1,3}\s*-)$/i;
+var RE_PENUTUP = /^[\s*~\-–—=_.!o0O☺]*(selamat\s+(mengerjakan|bekerja|ujian)|semoga\s+(sukses|berhasil)|good\s+luck)[\s*~\-–—=_.!o0O☺]*$|^(?:[*~\-–—=_]\s*){3,}$/i;
+
+function angkaImpor(s) { return Number(String(s).replace(',', '.')); }
+function cocokNomorSoal(t) {
+  var m;
+  if ((m = /^soal\s*(?:no(?:mor)?\.?\s*)?(\d{1,3})\s*[.:)\-–]?\s*(.*)$/i.exec(t))) return { n: +m[1], sisa: m[2], gaya: 'soal' };
+  if ((m = /^no(?:mor)?\.?\s*(\d{1,3})\s*[.:)]\s*(.*)$/i.exec(t))) return { n: +m[1], sisa: m[2], gaya: 'no' };
+  if ((m = /^\(\s*(\d{1,3})\s*\)\s*(.*)$/.exec(t))) return { n: +m[1], sisa: m[2], gaya: '()' };
+  if ((m = /^(\d{1,3})\s*([.)])(?!\d)\s*(.*)$/.exec(t))) return { n: +m[1], sisa: m[3], gaya: m[2] };
+  if ((m = /^(\d{1,3})\t\s*(.*)$/.exec(t))) return { n: +m[1], sisa: m[2], gaya: '.' };
+  return null;
+}
+function cocokOpsiSoal(t) {
+  var m = RE_OPSI.exec(t);
+  if (!m) return null;
+  var h = m[2] || m[3] || m[4];
+  return { i: h.toUpperCase().charCodeAt(0) - 65, besar: h === h.toUpperCase(), awal: m[0].length, bintangDepan: !!m[1] };
+}
+/** Cari penanda pilihan berikutnya dalam satu baris: "A. 2   B. 4   C. 6". */
+function pecahOpsiSebaris(t, dari, iBerikut, besar) {
+  var hasil = [];
+  var pos = dari;
+  for (var i = iBerikut; i < 8; i++) {
+    var h = String.fromCharCode((besar ? 65 : 97) + i);
+    var re = new RegExp('(^|\\s)(?:\\(\\s*' + h + '\\s*\\)|' + h + '\\s*[.)])(?=\\s)', 'g');
+    re.lastIndex = pos;
+    var m = re.exec(t);
+    if (!m) break;
+    var mulai = m.index + m[1].length;
+    var badan = m.index + m[0].length;
+    while (badan < t.length && /\s/.test(t.charAt(badan))) badan++;
+    hasil.push({ pos: mulai, awal: badan, i: i });
+    pos = badan;
+  }
+  return hasil;
+}
+function cariOpsiSebaris(t) {
+  for (var k = 0; k < 2; k++) {
+    var p = pecahOpsiSebaris(t, 0, 0, k === 0);
+    if (p.length >= 2 && p[0].pos > 0) return { daftar: p, besar: k === 0 };
+  }
+  return null;
+}
+function tandaFormatImpor(teks, mk) {
+  if (!mk || !mk.length) return 0;
+  var hasil = 0;
+  [1, 2, 4, 8].forEach(function (bit) {
+    var n = 0;
+    var ya = 0;
+    for (var i = 0; i < teks.length; i++) {
+      if (/\s/.test(teks.charAt(i))) continue;
+      n++;
+      if (mk[i] & bit) ya++;
+    }
+    if (n && ya / n >= 0.6) hasil |= bit;
+  });
+  return hasil;
+}
+function cocokBsSoal(t) {
+  var m = RE_BS.exec(t);
+  if (!m) return null;
+  var v = (m[2] || m[3]).toUpperCase();
+  return { teks: m[1].trim(), nilai: v === 'B' || v === 'BENAR' || v === 'T' || v === 'TRUE' };
+}
+function uraiEntriKunci(t) {
+  t = String(t || '').trim();
+  var re = /(\d{1,3})\s*(?:[.):=\-–]\s*|\s+)((?:[A-Ha-h](?:\s*[,&\/]\s*[A-Ha-h])*)|benar|salah)(?![A-Za-z0-9])/gi;
+  var daftar = [];
+  var m;
+  while ((m = re.exec(t))) daftar.push({ n: +m[1], v: m[2] });
+  if (daftar.length >= 2 && !t.replace(re, '').replace(/[\s,;.|\/]+/g, '')) return daftar;
+  if ((m = /^(\d{1,3})\s*(?:[.):=\-–]|\t)\s*(.+)$/.exec(t)) || (m = /^(\d{1,3})\s+([A-Ha-h])$/.exec(t))) return [{ n: +m[1], v: m[2].trim() }];
+  return null;
+}
+function rentangWacana(t) {
+  if (t.length > 300) return null;
+  var m = RE_RENTANG_SOAL.exec(t);
+  if (!m || !/(berikut|bacaan|teks|wacana|bacalah|perhatikan|cermati|simak|gambar|tabel|grafik|informasi|cerita|puisi|kutipan|paragraf|untuk)/i.test(t)) return null;
+  var a = +m[1];
+  var z = +m[2];
+  return z > a && z - a <= 30 ? [a, z] : null;
+}
+function semuaKapital(t) { return /[A-Z]/.test(t) && !/[a-z]/.test(t) && t.replace(/[^A-Za-z]/g, '').length >= 3; }
+function tampakJudulSoal(t) {
+  return t.length <= 120 && (semuaKapital(t) || /\b(ujian|ulangan|tes|test|try\s*out|tryout|kuis|quiz|latihan|penilaian|asesmen|assessment|evaluasi|pts|pas|pat|uts|uas|usp|usbn|skd|utbk|snbt|tka|sumatif|formatif|olimpiade|simulasi)\b/i.test(t));
+}
+function rapikanNamaBagian(t) {
+  t = String(t || '').replace(/\s+/g, ' ').replace(/[:.\s]+$/, '').trim();
+  if (semuaKapital(t) && t.length > 4) t = t.toLowerCase().replace(/(^|[\s/(-])([a-z])/g, function (_, a, b) { return a + b.toUpperCase(); });
+  return t.slice(0, 60);
+}
+function namaBagianDariPetunjuk(t, cadangan) {
+  if (/benar\s*(?:atau|\/)\s*salah/i.test(t)) return 'Benar/Salah';
+  if (/pilihan\s+ganda\s+kompleks/i.test(t)) return 'Pilihan Ganda Kompleks';
+  if (/pilih|tanda\s+silang|silang|lingkari|huruf\s+a\b/i.test(t)) return 'Pilihan Ganda';
+  if (/isian|isilah|titik/i.test(t)) return 'Isian';
+  if (/uraian|uraikan|esai|essay|jawablah|jelaskan/i.test(t)) return 'Uraian';
+  return cadangan;
+}
+function hurufDariKunci(kt, n, opsi) {
+  var s = String(kt || '').trim();
+  var bersih = s.replace(/\b(dan|and|atau|or)\b/gi, ',');
+  var huruf = [];
+  if (/^[\s,&\/;]*(?:[(\[]?[A-Ha-h][)\].]?[\s,&\/;]*)+$/.test(bersih)) huruf = bersih.match(/[A-Ha-h]/g) || [];
+  else {
+    var m = /^[(\[]?([A-Ha-h])(?:[.)\]:]|\s|$)/.exec(s);
+    if (m) huruf = [m[1]];
+  }
+  var idx = [];
+  huruf.forEach(function (h) { var k = h.toUpperCase().charCodeAt(0) - 65; if (k < n && idx.indexOf(k) < 0) idx.push(k); });
+  if (!idx.length && s) {
+    var norm = function (x) { return String(x).toLowerCase().replace(/\s+/g, ' ').trim(); };
+    for (var j = 0; j < opsi.length; j++) if (norm(opsi[j].teks) === norm(s)) { idx = [j]; break; }
+  }
+  return idx.sort(function (a, b) { return a - b; });
+}
+function poinDariKunci(kt, n) {
+  var re = /\b([A-Ha-h])\s*[=:(]\s*(\d+(?:[.,]\d+)?)/g;
+  var p = [];
+  var c = 0;
+  var m;
+  for (var i = 0; i < n; i++) p.push(0);
+  while ((m = re.exec(String(kt || '')))) {
+    var k = m[1].toUpperCase().charCodeAt(0) - 65;
+    if (k < n) { p[k] = angkaImpor(m[2]); c++; }
+  }
+  return c >= 2 ? p : null;
+}
+function bsDariKunci(kt, n) {
+  var s = String(kt || '').toUpperCase().trim();
+  var token = /^[BS]+$/.test(s) ? s.split('') : s.match(/\b(BENAR|SALAH|B|S|T|F|TRUE|FALSE)\b/g) || [];
+  if (token.length !== n) return null;
+  return token.map(function (x) { return x === 'B' || x === 'BENAR' || x === 'T' || x === 'TRUE'; });
+}
+function tipeDariTeks(t) {
+  t = String(t || '').toLowerCase();
+  if (/kompleks|pgk|jamak|lebih dari satu/.test(t)) return 'PGK';
+  if (/benar|salah|\bbs\b/.test(t)) return 'BS';
+  if (/isian|singkat/.test(t)) return 'ISIAN';
+  if (/esai|essay|uraian/.test(t)) return 'ESAI';
+  if (/pilihan|ganda|\bpg\b|\bmc\b/.test(t)) return 'PG';
+  return '';
+}
+
+/** Rapikan baris masukan: penanda gambar → daftar gbr, spasi, nomor halaman, dan baris yang berulang di tiap halaman. */
+function siapkanBarisImpor(masuk, opsi) {
+  var out = [];
+  var kosong = true;
+  (masuk || []).forEach(function (L) {
+    if (L.kendali && L.kendali !== 'soal') { out.push({ t: '', mk: null, gbr: [], kendali: L.kendali, kosong: kosong }); return; }
+    var mentah = String(L.t || '');
+    var src = L.mk || null;
+    var t = '';
+    var mk = [];
+    var gbr = [];
+    for (var i = 0; i < mentah.length; i++) {
+      var c = mentah.charAt(i);
+      if (c === '⟦') {
+        var m = /^⟦G(\d+)⟧/.exec(mentah.slice(i));
+        if (m) { if (!opsi.abaikanGambar) gbr.push(+m[1]); i += m[0].length - 1; continue; }
+      }
+      if (c === '​' || c === '﻿' || c === '­') continue;
+      t += c === ' ' || c === ' ' || c === ' ' ? ' ' : c;
+      mk.push(src ? src[i] || 0 : 0);
+    }
+    var a = 0;
+    var b = t.length;
+    while (a < b && /\s/.test(t.charAt(a))) a++;
+    while (b > a && /\s/.test(t.charAt(b - 1))) b--;
+    t = t.slice(a, b);
+    mk = src ? mk.slice(a, b) : null;
+    if (!t && !gbr.length && L.kendali !== 'soal') { kosong = true; return; }
+    if (!gbr.length && (RE_HALAMAN.test(t) || RE_PENUTUP.test(t))) return;
+    out.push({ t: t, mk: mk, gbr: gbr, h: L.h || 0, judul: !!L.judul, daftar: L.daftar || null, otomatis: !!L.otomatis, kendali: L.kendali || null, nomor: L.nomor, kosong: kosong });
+    kosong = false;
+  });
+  if (opsi.sumber === 'pdf' || opsi.sumber === 'gambar') {
+    var hitung = {};
+    out.forEach(function (L) { if (L.t.length >= 8) hitung[L.t] = (hitung[L.t] || 0) + 1; });
+    out = out.filter(function (L) { return !(hitung[L.t] >= 3 && !cocokNomorSoal(L.t) && !cocokOpsiSoal(L.t) && !RE_LABEL_KUNCI.test(L.t)); });
+  }
+  return out;
+}
+
+/**
+ * Urai baris dokumen/tempelan menjadi soal.
+ *   masuk: [{t, mk?, h?, judul?, daftar?, kendali?, nomor?}] (lihat bacaDocx/bacaXlsx/barisTeksImpor)
+ *   opsi:  {sumber: 'docx'|'pdf'|'gambar'|'xlsx'|'teks', abaikanGambar}
+ * Hasil: {soal, bagian, judul, mapel, durasiMenit, petunjuk, peringatan, kunciTakTerpakai}
+ *   soal[i]: {tipe, pertanyaan, opsi, kunci, kunciJamak, poinOpsi, bobot, pembahasan, bagian, nomorAsli, gambar: [id], perluCek: [alasan], sumberKunci}
+ */
+function uraiSoal(masuk, opsi) {
+  opsi = opsi || {};
+  var B = siapkanBarisImpor(masuk, opsi);
+  var hasil = { soal: [], bagian: [], judul: '', mapel: '', durasiMenit: null, petunjuk: '', peringatan: [], kunciTakTerpakai: 0 };
+  var gabungLunak = opsi.sumber === 'pdf' || opsi.sumber === 'gambar';
+  var bernomor = B.some(function (L) { return L.kendali === 'soal'; }) ||
+    B.filter(function (L) { return !L.kendali && cocokNomorSoal(L.t) && !rentangWacana(L.t); }).length >= 2;
+  var st = {
+    blok: null, zona: 'pembuka', bagian: '', setelahBagian: false, tolak: null, gayaTolak: '', daftarTolak: null, gaya: '', grup: 0, nomorTerakhir: null,
+    antara: null, wacana: [], kunci: [], grupKunci: 0, grupKunciBaru: false, kunciTerakhir: null, pembuka: [], catatan: [], modePetunjuk: false, nPetunjuk: 0, daftarBlok: [],
+  };
+
+  var blokBaru = function (n) {
+    return { nomor: n, grup: st.grup, bagian: st.bagian, teks: [], opsi: [], pernyataan: [], kunci: [], bahas: [], bobot: null, tipe: '', gbr: [], mode: null, hurufBesar: true, tertutup: false, gbrOpsi: false };
+  };
+  var tutupBlok = function () {
+    if (!st.blok) return;
+    st.daftarBlok.push(st.blok);
+    st.nomorTerakhir = st.blok.nomor;
+    st.blok = null;
+  };
+  var adaOpsiSetelah = function (i) {
+    if (cariOpsiSebaris(B[i].t)) return true;
+    for (var j = i + 1; j < B.length && j <= i + 14; j++) {
+      var L = B[j];
+      if (L.kendali || cocokNomorSoal(L.t)) return false;
+      var o = cocokOpsiSoal(L.t);
+      if (o && o.i === 0) return true;
+    }
+    return false;
+  };
+  var soalSegera = function (i) {
+    for (var j = i + 1; j < B.length && j <= i + 3; j++) {
+      if (B[j].kendali === 'soal' || cocokNomorSoal(B[j].t)) return true;
+      if (B[j].h || B[j].judul) return false;
+    }
+    return false;
+  };
+  var barisBerikutDaftarKunci = function (i) {
+    for (var j = i + 1; j < B.length && j <= i + 3; j++) {
+      var e = uraiEntriKunci(B[j].t);
+      if (e && (e.length >= 2 || /^[A-Ha-h]$/.test(e[0].v))) return true;
+    }
+    return false;
+  };
+
+  var bagianBaru = function (nama, catatan) {
+    nama = rapikanNamaBagian(nama);
+    if (!nama) return;
+    tutupBlok();
+    if (st.zona === 'kunci') st.zona = 'antara';
+    st.bagian = nama;
+    if (hasil.bagian.indexOf(nama) < 0) hasil.bagian.push(nama);
+    st.setelahBagian = true;
+    st.tolak = null;
+    if (st.zona !== 'pembuka') st.zona = 'antara';
+    if (catatan) st.catatan.push(catatan);
+  };
+  var cocokBagian = function (L) {
+    var t = L.t;
+    var m;
+    if ((m = /^(?:bagian|sub\s*tes|subtes|section)\s*[:=]\s*(.+)$/i.exec(t))) return { nama: m[1] };
+    if (t.length > 160) return null;
+    var lengkap = !st.blok || st.blok.opsi.length >= 2 || st.blok.pernyataan.length || st.blok.kunci.length || st.blok.tertutup;
+    var dariTeks = function (isi, cadangan) {
+      isi = isi.trim();
+      if (!isi) return { nama: cadangan };
+      if (isi.length <= 40 && !RE_INSTRUKSI.test(isi)) return { nama: isi };
+      return { nama: namaBagianDariPetunjuk(isi, cadangan), catatan: isi };
+    };
+    if ((m = /^bagian\s+([A-Z]|[IVX]{1,4}|\d{1,2})\s*(?:$|[.:\-–—)]\s*(.*)$)/i.exec(t)) && (lengkap || semuaKapital(t))) return dariTeks(m[2] || '', 'Bagian ' + m[1].toUpperCase());
+    if ((m = /^([IVX]{1,4})\s*[.)]\s+(.+)$/.exec(t)) && (semuaKapital(m[2]) || (lengkap && (RE_INSTRUKSI.test(m[2]) || RE_JENIS_BAGIAN.test(m[2]))))) return dariTeks(m[2], 'Bagian ' + m[1]);
+    if (RE_JENIS_BAGIAN.test(t) && lengkap) return { nama: t.replace(/^[IVX]{1,4}\s*[.)]\s*/, '').replace(/^soal\s+/i, '') };
+    return null;
+  };
+
+  var mulaiKunci = function () {
+    tutupBlok();
+    if (st.zona === 'pembuka') selesaiPembuka();
+    if (st.antara) simpanAntara(true);
+    if (st.kunci.length) st.grupKunciBaru = true;
+    st.zona = 'kunci';
+  };
+  var tambahEntri = function (e) {
+    var akhir = st.kunci[st.kunci.length - 1];
+    if (akhir && (e.n <= akhir.n || st.grupKunciBaru)) st.grupKunci++;
+    st.grupKunciBaru = false;
+    var x = { n: e.n, v: e.v, bahas: [], grup: st.grupKunci };
+    st.kunci.push(x);
+    st.kunciTerakhir = x;
+  };
+  var seksiKunci = function (i) {
+    var m = RE_SEKSI_KUNCI.exec(B[i].t);
+    if (!m) return null;
+    var sisa = m[2].replace(/^(?:(?:dan|&)\s*pembahasan\b)?\s*(?:(?:soal\s+)?(?:pilihan\s+ganda(?:\s+kompleks)?|pg|esai|essay|uraian|isian(?:\s+singkat)?|benar[\s\-/]*salah|tkp|twk|tiu|bagian\s+\S+)|\([^)]*\))?\s*/i, '');
+    var titikDua = /^[:.\-–]/.test(sisa);
+    sisa = sisa.replace(/^[:.\-–]\s*/, '');
+    if (!sisa) {
+      if (titikDua && st.blok && !barisBerikutDaftarKunci(i)) return null;
+      return [];
+    }
+    var e = uraiEntriKunci(sisa);
+    return e && (e.length >= 2 || /^\d/.test(sisa)) ? e : null;
+  };
+  var barisKunci = function (i) {
+    var L = B[i];
+    var t = L.t;
+    var m;
+    var c = cocokNomorSoal(t);
+    if (c && c.sisa.length > 3 && adaOpsiSetelah(i)) { st.zona = 'antara'; st.kunciTerakhir = null; return false; }
+    var e = uraiEntriKunci(t);
+    if (e) { e.forEach(tambahEntri); return true; }
+    if ((m = RE_LABEL_BAHAS.exec(t))) { if (st.kunciTerakhir) st.kunciTerakhir.bahas.push(m[2]); return true; }
+    if (L.h || RE_JENIS_BAGIAN.test(t) || /^(?:bagian|sub\s*tes|subtes)\b/i.test(t) || (/^([IVX]{1,4}|[A-E])\s*[.)]\s+\S/.test(t) && t.length < 60 && !/[a-z]{3}/.test(t.replace(/^\S+\s+/, '').slice(0, 1)))) {
+      if (st.kunci.length) st.grupKunciBaru = true;
+      st.kunciTerakhir = null;
+      return true;
+    }
+    if (st.kunciTerakhir) st.kunciTerakhir.bahas.push(t);
+    return true;
+  };
+
+  var simpanAntara = function (buang) {
+    var a = st.antara;
+    st.antara = null;
+    if (!a || buang) return null;
+    if (a.rentang) { a.mulai = st.daftarBlok.length; st.wacana.push(a); return null; }
+    return a;
+  };
+  var teksAntara = function (L) {
+    if (st.blok) st.blok.tertutup = true;
+    var r = rentangWacana(L.t);
+    if (!st.antara) st.antara = { teks: [], gbr: [], rentang: r };
+    else if (r && !st.antara.rentang) st.antara.rentang = r;
+    else if (r) { simpanAntara(); st.antara = { teks: [], gbr: [], rentang: r }; }
+    if (L.t) st.antara.teks.push(L.t);
+    st.antara.gbr = st.antara.gbr.concat(L.gbr);
+  };
+
+  var selesaiPembuka = function () {
+    var baris = st.pembuka;
+    st.pembuka = [];
+    var petunjuk = [];
+    var kop = true;
+    baris.forEach(function (L, k) {
+      var t = L.t;
+      var m;
+      if ((m = /^(?:mata\s*pelajaran|mapel|bidang\s*studi|mata\s*kuliah)\s*[:=]\s*(.+)$/i.exec(t))) { if (!hasil.mapel) hasil.mapel = m[1].replace(/[._\s]+$/, '').trim().slice(0, 80); kop = false; return; }
+      if ((m = /^(?:waktu|alokasi\s*waktu|durasi|lama\s*(?:ujian|mengerjakan|pengerjaan)|waktu\s*pengerjaan)\s*[:=]?\s*(\d{1,3})\s*(menit|mnt|min|jam)\b/i.exec(t))) { hasil.durasiMenit = +m[1] * (/jam/i.test(m[2]) ? 60 : 1); kop = false; return; }
+      if (/^(?:nama|kelas|no\.?\s*(?:absen|peserta|ujian|induk)|nis|nisn|nomor\s*(?:peserta|absen)|hari|tanggal|hari\s*\/\s*tanggal|hari,?\s*tanggal|sekolah|ruang|tahun\s*(?:pelajaran|ajaran)|semester|jurusan|program|guru|pengampu|kode\s*soal|paket|sesi|waktu)\b[^:]{0,24}:/i.test(t)) return;
+      if (/^[.\s_\-–—=]+$/.test(t)) return;
+      if (/^petunjuk\b/i.test(t)) {
+        var isi = t.replace(/^petunjuk[^:]*:?\s*/i, '');
+        if (isi && isi !== t) petunjuk.push(isi);
+        kop = false;
+        return;
+      }
+      if (!hasil.judul && (L.judul || L.h || (kop && tampakJudulSoal(t))) &&
+        (L.judul || !/\b(sekolah|sma|smk|smp|sd|mts|madrasah|yayasan|lembaga|dinas|kementerian|pemerintah|universitas|bimbel|education|edukasi|akademi|institut)\b/i.test(t))) {
+        hasil.judul = t.slice(0, 200);
+        return;
+      }
+      if (kop && semuaKapital(t) && k < 6) return;
+      kop = false;
+      petunjuk.push(t);
+    });
+    st.catatan = petunjuk.concat(st.catatan);
+    if (st.zona === 'pembuka') st.zona = 'antara';
+  };
+
+  var tambahTeksSoal = function (b, t) {
+    if (!t) return;
+    var akhir = b.teks.length ? b.teks[b.teks.length - 1] : null;
+    if (gabungLunak && akhir && !/[.:?!;]$/.test(akhir)) b.teks[b.teks.length - 1] = akhir + ' ' + t;
+    else b.teks.push(t);
+  };
+  var buatOpsi = function (L, a, z, bintangDepan) {
+    var raw = L.t.slice(a, z);
+    var mk = L.mk ? L.mk.slice(a, z) : null;
+    var teks = raw;
+    var benar = !!bintangDepan;
+    var poin = null;
+    var m;
+    for (var u = 0; u < 2; u++) {
+      if ((m = /\s*(?:\(\*\)|\*|[✓✔☑])\s*$/.exec(teks)) && m.index > 0) { benar = true; teks = teks.slice(0, m.index); }
+      if ((m = /\s*\[\s*(\d+(?:[.,]\d+)?)\s*\]\s*$/.exec(teks)) || (m = /\s*\(\s*(?:skor|poin|nilai|bobot)\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*\)\s*$/i.exec(teks))) { poin = angkaImpor(m[1]); teks = teks.slice(0, m.index); }
+    }
+    return { teks: teks.replace(/\t+/g, ' ').replace(/ {2,}/g, ' ').trim(), raw: raw, mk: mk, benar: benar, poin: poin };
+  };
+  var tambahOpsi = function (b, o, L) {
+    if (!b.opsi.length) b.hurufBesar = o.besar;
+    var lanjut = pecahOpsiSebaris(L.t, o.awal, b.opsi.length + 1, o.besar);
+    var batas = [{ a: o.awal, z: lanjut.length ? lanjut[0].pos : L.t.length, depan: o.bintangDepan }];
+    lanjut.forEach(function (x, k) { batas.push({ a: x.awal, z: k + 1 < lanjut.length ? lanjut[k + 1].pos : L.t.length }); });
+    batas.forEach(function (r) { b.opsi.push(buatOpsi(L, r.a, r.z, r.depan)); });
+    if (L.gbr.length) b.gbrOpsi = true;
+    b.mode = null;
+  };
+  var isiTeks = function (b, t, L) {
+    var off = L.t.length - t.length;
+    var mb = RE_BOBOT_AKHIR.exec(t);
+    if (mb && mb.index > 0) { b.bobot = angkaImpor(mb[1]); t = t.slice(0, mb.index); }
+    var p = cariOpsiSebaris(t);
+    if (p) {
+      tambahTeksSoal(b, t.slice(0, p.daftar[0].pos).trim());
+      b.hurufBesar = p.besar;
+      p.daftar.forEach(function (x, k) { b.opsi.push(buatOpsi(L, off + x.awal, off + (k + 1 < p.daftar.length ? p.daftar[k + 1].pos : t.length))); });
+      return;
+    }
+    tambahTeksSoal(b, t.replace(/\t+/g, ' '));
+  };
+  var lanjutkanOpsi = function (b, L) {
+    var o = b.opsi.length ? b.opsi[b.opsi.length - 1] : null;
+    if (o) {
+      o.teks = (o.teks + ' ' + L.t).trim();
+      o.raw = o.raw + ' ' + L.t;
+      if (o.mk && L.mk) o.mk = o.mk.concat([0], L.mk);
+      else o.mk = null;
+    } else if (b.pernyataan.length) {
+      b.pernyataan[b.pernyataan.length - 1].teks += ' ' + L.t;
+    }
+    if (L.gbr.length) b.gbrOpsi = true;
+  };
+
+  var mulaiSoal = function (n, sisa, L, gaya) {
+    tutupBlok();
+    if (st.zona === 'pembuka') selesaiPembuka();
+    if (st.nomorTerakhir !== null && n <= st.nomorTerakhir) st.grup++;
+    var a = simpanAntara();
+    var b = blokBaru(n);
+    st.blok = b;
+    st.zona = 'soal';
+    st.setelahBagian = false;
+    st.tolak = null;
+    if (gaya) st.gaya = gaya;
+    if (a) b.awalan = a;
+    if (sisa) isiTeks(b, sisa, L);
+    b.gbr = b.gbr.concat(L.gbr);
+  };
+  var terimaNomor = function (c, L, i) {
+    if (!bernomor) return false;
+    var b = st.blok;
+    if (!b) {
+      if (st.zona === 'pembuka' && st.modePetunjuk && !(c.n <= st.nPetunjuk) && !adaOpsiSetelah(i)) { st.nPetunjuk = c.n; return false; }
+      return true;
+    }
+    var harap = b.nomor + 1;
+    var sub = st.tolak !== null && c.n === st.tolak + 1 && !b.opsi.length && !b.pernyataan.length &&
+      (!st.gayaTolak || c.gaya === st.gayaTolak) && !(L.daftar && st.daftarTolak && L.daftar !== st.daftarTolak);
+    if (c.n === harap && !sub) return true;
+    var lengkap = b.opsi.length >= 2 || b.pernyataan.length > 0 || b.kunci.length > 0;
+    if (c.n === 1 && lengkap && c.gaya === st.gaya) return true;
+    if (c.n > harap && c.n <= harap + 2 && lengkap && !sub && c.gaya === st.gaya && c.sisa) return true;
+    return false;
+  };
+  var isiBlok = function (L) {
+    var b = st.blok;
+    var t = L.t;
+    var m;
+    if ((m = RE_LABEL_BAHAS.exec(t))) { b.mode = 'bahas'; if (m[2]) b.bahas.push(m[2]); return; }
+    if ((m = RE_LABEL_KUNCI.exec(t))) {
+      if (m[2].trim()) { b.kunci.push(m[2].trim()); b.mode = null; } else b.mode = 'kunci';
+      return;
+    }
+    if ((m = RE_LABEL_BOBOT.exec(t))) { b.bobot = angkaImpor(m[2]); return; }
+    if ((m = RE_LABEL_TIPE.exec(t)) && tipeDariTeks(m[3])) { b.tipe = tipeDariTeks(m[3]); return; }
+    if (b.mode === 'bahas') { b.bahas.push(t); return; }
+    if (b.mode === 'kunci') { b.kunci.push(t); return; }
+    if (b.tertutup) { teksAntara(L); return; }
+    var bs = cocokBsSoal(t);
+    if (bs && (b.teks.length || b.pernyataan.length) && !b.opsi.length) { b.pernyataan.push(bs); b.gbr = b.gbr.concat(L.gbr); return; }
+    var o = cocokOpsiSoal(t);
+    if (o && o.i === b.opsi.length && (!b.opsi.length || o.besar === b.hurufBesar) && !b.pernyataan.length) { tambahOpsi(b, o, L); return; }
+    if (b.opsi.length || b.pernyataan.length) {
+      if (RE_STIMULUS.test(t) || t.length > 160 || rentangWacana(t) || (L.kosong && bernomor)) { teksAntara(L); return; }
+      lanjutkanOpsi(b, L);
+      return;
+    }
+    isiTeks(b, t, L);
+    b.gbr = b.gbr.concat(L.gbr);
+  };
+  var gambarLepas = function (L) {
+    var b = st.blok;
+    if (b && !b.tertutup && b.opsi.length < 2 && !b.pernyataan.length && b.mode !== 'bahas') { b.gbr = b.gbr.concat(L.gbr); return; }
+    if (b || st.antara || st.zona === 'antara') { teksAntara(L); return; }
+    // gambar di kop/pembuka (logo) diabaikan
+  };
+
+  var prosesBaris = function (i) {
+    var L = B[i];
+    var t = L.t;
+    if (L.kendali === 'kunci') { mulaiKunci(); return; }
+    if (L.kendali === 'kunci-akhir') { if (st.zona === 'kunci') st.zona = 'antara'; return; }
+    if (L.kendali === 'soal') { mulaiSoal(L.nomor || (st.nomorTerakhir || 0) + 1, t, L, ''); return; }
+    if (!t && L.gbr.length) { if (st.zona !== 'kunci') gambarLepas(L); return; }
+    if (st.zona === 'kunci' && barisKunci(i)) return;
+    var sk = seksiKunci(i);
+    if (sk) { mulaiKunci(); sk.forEach(tambahEntri); return; }
+    var nb = cocokBagian(L);
+    if (nb) { bagianBaru(nb.nama, nb.catatan); return; }
+    var c = rentangWacana(t) ? null : cocokNomorSoal(t);
+    if (c && terimaNomor(c, L, i)) { mulaiSoal(c.n, c.sisa, L, c.gaya); return; }
+    if (c && st.blok) { st.tolak = c.n; st.gayaTolak = c.gaya; st.daftarTolak = L.daftar; }
+    if ((L.h || L.judul) && t.length <= 120 && !c) {
+      if (st.zona === 'pembuka') {
+        if (L.judul && !hasil.judul) { hasil.judul = t; return; }
+        if (soalSegera(i) && (hasil.judul || st.pembuka.some(function (x) { return x.judul || x.h; }))) { selesaiPembuka(); bagianBaru(t); return; }
+        st.pembuka.push(L);
+        return;
+      }
+      var berikut = B[i + 1];
+      if (berikut && !berikut.kendali && !cocokNomorSoal(berikut.t) && (berikut.t.length > 160 || RE_STIMULUS.test(berikut.t))) { tutupBlok(); teksAntara(L); return; }
+      if (t.length <= 80) { bagianBaru(t); return; }
+    }
+    if (!bernomor && L.kosong && st.blok) tutupBlok();
+    if (st.blok) { isiBlok(L); return; }
+    if (!bernomor) {
+      if (st.zona === 'pembuka' && !st.daftarBlok.length && /^(petunjuk|mata\s*pelajaran|mapel|waktu|alokasi|durasi|nama|kelas|hari|tanggal|sekolah|tahun)\b/i.test(t)) { st.pembuka.push(L); return; }
+      var cn = cocokNomorSoal(t);
+      mulaiSoal(cn ? cn.n : st.daftarBlok.length + 1, cn ? cn.sisa : t, L, '');
+      return;
+    }
+    if (st.zona === 'pembuka') {
+      if (st.antara || rentangWacana(t)) { teksAntara(L); return; }
+      if (/^petunjuk\b[^:]*:?\s*$/i.test(t)) st.modePetunjuk = true;
+      st.pembuka.push(L);
+      return;
+    }
+    if (st.antara || rentangWacana(t) || RE_STIMULUS.test(t) || t.length > 160) { teksAntara(L); return; }
+    st.catatan.push(t);
+  };
+
+  for (var i = 0; i < B.length; i++) prosesBaris(i);
+  tutupBlok();
+  if (st.zona === 'pembuka') selesaiPembuka();
+  var sisaAntara = simpanAntara();
+  if (sisaAntara && sisaAntara.teks.length) hasil.peringatan.push('Teks setelah soal terakhir diabaikan: "' + sisaAntara.teks[0].slice(0, 60) + (sisaAntara.teks[0].length > 60 ? '…' : '') + '".');
+
+  // Wacana untuk beberapa soal ("Teks berikut untuk soal nomor 5–7")
+  st.wacana.forEach(function (w) {
+    for (var k = w.mulai; k < st.daftarBlok.length; k++) {
+      var bk = st.daftarBlok[k];
+      if (bk.nomor >= w.rentang[0] && bk.nomor <= w.rentang[1]) { if (!bk.wacana) bk.wacana = w; }
+      else if (bk.nomor > w.rentang[1] || k > w.mulai + 40) break;
+    }
+  });
+
+  // Kunci jawaban di bagian akhir dokumen
+  if (st.kunci.length) {
+    var blk = st.daftarBlok;
+    var pasang = function (b, e) {
+      if (!b || b.kunciSeksi !== undefined) return false;
+      b.kunciSeksi = e.v;
+      b.bahasSeksi = e.bahas.join('\n').trim();
+      e.dipakai = true;
+      return true;
+    };
+    var petaNomor = {};
+    var kembar = false;
+    blk.forEach(function (b) { if (petaNomor[b.nomor]) kembar = true; else petaNomor[b.nomor] = b; });
+    if (!kembar) {
+      st.kunci.forEach(function (e) { pasang(petaNomor[e.n], e); });
+    } else {
+      var kelompok = function (list) { var g = {}; var urut = []; list.forEach(function (x) { if (!g[x.grup]) { g[x.grup] = []; urut.push(x.grup); } g[x.grup].push(x); }); return urut.map(function (k) { return g[k]; }); };
+      var gs = kelompok(blk);
+      var gk = kelompok(st.kunci);
+      if (gs.length === gk.length) {
+        gk.forEach(function (entri, x) {
+          var peta = {};
+          gs[x].forEach(function (b) { if (!peta[b.nomor]) peta[b.nomor] = b; });
+          entri.forEach(function (e) { pasang(peta[e.n], e); });
+        });
+      } else if (st.kunci.length === blk.length) {
+        st.kunci.forEach(function (e, x) { pasang(blk[x], e); });
+      } else {
+        st.kunci.forEach(function (e) {
+          for (var x = 0; x < blk.length; x++) if (blk[x].nomor === e.n && blk[x].kunciSeksi === undefined) { pasang(blk[x], e); break; }
+        });
+      }
+    }
+    hasil.kunciTakTerpakai = st.kunci.filter(function (e) { return !e.dipakai; }).length;
+    if (hasil.kunciTakTerpakai) hasil.peringatan.push(hasil.kunciTakTerpakai + ' baris kunci jawaban tidak cocok dengan nomor soal mana pun.');
+  }
+
+  hasil.soal = st.daftarBlok.map(jadikanSoalImpor).filter(Boolean);
+  hasil.petunjuk = st.catatan.join('\n').trim().slice(0, 5000);
+  // Bagian yang tidak dipakai soal mana pun tidak perlu dibuat.
+  hasil.bagian = hasil.bagian.filter(function (n) { return hasil.soal.some(function (q) { return q.bagian === n; }); });
+  return hasil;
+}
+
+/** Ubah satu blok mentah menjadi soal editor (tipe, kunci, poin, pembahasan) beserta daftar hal yang perlu dicek. */
+function jadikanSoalImpor(b) {
+  var perlu = [];
+  var teks = b.teks.slice();
+  var gbr = b.gbr.slice();
+  if (b.awalan) { teks = b.awalan.teks.concat(teks.length && b.awalan.teks.length ? [''] : [], teks); gbr = b.awalan.gbr.concat(gbr); }
+  if (b.wacana) { teks = b.wacana.teks.concat(teks.length ? [''] : [], teks); gbr = b.wacana.gbr.concat(gbr); }
+  var opsi = b.opsi;
+  if (opsi.length === 1 && !b.pernyataan.length) { teks.push((b.hurufBesar ? 'A' : 'a') + '. ' + opsi[0].teks); opsi = []; }
+  var kt = (b.kunci.length ? b.kunci.join(' ') : b.kunciSeksi || '').trim();
+  var bahas = b.bahas.join('\n').trim();
+  if (b.bahasSeksi) bahas = (bahas ? bahas + '\n' : '') + b.bahasSeksi;
+  var q = {
+    tipe: 'PG', pertanyaan: teks.join('\n').replace(/\t+/g, ' ').replace(/ {2,}/g, ' ').trim(), opsi: [], kunci: null, kunciJamak: null, poinOpsi: null,
+    bobot: b.bobot > 0 ? Math.min(100, b.bobot) : 1, pembahasan: bahas, bagian: b.bagian, lampiran: null, nomorAsli: b.nomor, gambar: [], perluCek: perlu, sumberKunci: '',
+  };
+  gbr.forEach(function (g) { if (q.gambar.indexOf(g) < 0) q.gambar.push(g); });
+  if (!q.pertanyaan && !opsi.length && !b.pernyataan.length && !kt && !q.gambar.length) return null;
+  var tipeMinta = b.tipe;
+  var bagianEsai = RE_BAGIAN_ESAI.test(b.bagian || '');
+  if (b.pernyataan.length && !opsi.length) {
+    q.tipe = 'BS';
+    q.opsi = b.pernyataan.map(function (p) { return p.teks; });
+    q.kunciJamak = b.pernyataan.map(function (p) { return p.nilai; });
+    q.sumberKunci = 'tanda';
+  } else if (opsi.length >= 2) {
+    var adaTanda = opsi.some(function (o) { return o.benar || o.poin !== null; });
+    var subEsai = !kt && !adaTanda && tipeMinta !== 'PG' && tipeMinta !== 'PGK' && !kunciDariFormatImpor(opsi).length &&
+      (bagianEsai || tipeMinta === 'ESAI' || opsi.filter(function (o) { return RE_KATA_ESAI.test(o.teks); }).length * 2 >= opsi.length);
+    if (subEsai) {
+      q.tipe = 'ESAI';
+      q.pertanyaan = (q.pertanyaan + '\n' + opsi.map(function (o, j) { return (b.hurufBesar ? hurufUrut(j + 1, true) : hurufUrut(j + 1, false)) + '. ' + o.teks; }).join('\n')).trim();
+    } else if (tipeMinta === 'BS') {
+      q.tipe = 'BS';
+      q.opsi = opsi.map(function (o) { return o.teks; });
+      q.kunciJamak = bsDariKunci(kt, opsi.length) || opsi.map(function () { return null; });
+      if (!bsDariKunci(kt, opsi.length)) perlu.push('tentukan Benar/Salah tiap pernyataan');
+    } else {
+      q.opsi = opsi.map(function (o) { return o.teks || '(gambar)'; });
+      terapkanKunciOpsiImpor(q, opsi, kt, tipeMinta, b.kunci.length ? 'kunci' : 'daftar', perlu);
+    }
+  } else if (kt) {
+    var alternatif = kt.split(/\s*\|\s*|\s+atau\s+|\s*;\s*/i).map(function (s) { return s.replace(/^["'“]|["'”.]$/g, '').trim(); }).filter(Boolean);
+    var kata = Math.max.apply(null, alternatif.map(function (s) { return s.split(/\s+/).length; }).concat([0]));
+    var esai = tipeMinta === 'ESAI' || (tipeMinta !== 'ISIAN' && (bagianEsai || kt.length > 40 || kata > 4 || (RE_KATA_ESAI.test(q.pertanyaan) && kata > 2)));
+    if (esai) {
+      q.tipe = 'ESAI';
+      q.pembahasan = ('Kunci jawaban: ' + kt + (q.pembahasan ? '\n' + q.pembahasan : '')).trim();
+    } else {
+      q.tipe = 'ISIAN';
+      q.kunciJamak = alternatif.slice(0, 10);
+      q.sumberKunci = b.kunci.length ? 'kunci' : 'daftar';
+    }
+  } else if (tipeMinta === 'ISIAN') {
+    q.tipe = 'ISIAN';
+    q.kunciJamak = [];
+    perlu.push('isi jawaban benar');
+  } else {
+    q.tipe = 'ESAI';
+  }
+  if (!q.pertanyaan) {
+    if (q.gambar.length) q.pertanyaan = 'Perhatikan gambar berikut.';
+    else perlu.push('pertanyaan masih kosong');
+  }
+  if (b.gbrOpsi) perlu.push('gambar pada pilihan jawaban tidak ikut terbaca — ketik ulang atau lampirkan pilihannya');
+  if (q.gambar.length > 1) perlu.push('soal ini memuat ' + q.gambar.length + ' gambar; hanya gambar pertama yang dilampirkan');
+  return q;
+}
+function kunciDariFormatImpor(opsi) {
+  var masker = opsi.map(function (o) { return tandaFormatImpor(o.raw, o.mk); });
+  var urutan = [2, 8, 1, 4]; // sorot, berwarna, tebal, garis bawah
+  for (var u = 0; u < urutan.length; u++) {
+    var pilih = [];
+    masker.forEach(function (m, j) { if (m & urutan[u]) pilih.push(j); });
+    if (pilih.length && pilih.length < opsi.length) return pilih;
+  }
+  return [];
+}
+function terapkanKunciOpsiImpor(q, opsi, kt, tipeMinta, sumberLabel, perlu) {
+  var n = opsi.length;
+  var poinKunci = poinDariKunci(kt, n);
+  if (opsi.some(function (o) { return o.poin !== null; }) || poinKunci) {
+    q.tipe = 'PG';
+    q.poinOpsi = poinKunci || opsi.map(function (o) { return o.poin === null ? 0 : o.poin; });
+    var maks = Math.max.apply(null, q.poinOpsi);
+    q.kunci = q.poinOpsi.indexOf(maks);
+    q.sumberKunci = 'poin';
+    if (!(maks > 0)) perlu.push('isi poin tiap pilihan');
+    return;
+  }
+  var set = [];
+  var sumber = '';
+  opsi.forEach(function (o, j) { if (o.benar) set.push(j); });
+  if (set.length) sumber = 'tanda';
+  if (!set.length && kt) { set = hurufDariKunci(kt, n, opsi); if (set.length) sumber = sumberLabel; }
+  if (!set.length) { set = kunciDariFormatImpor(opsi); if (set.length) sumber = 'format'; }
+  if (tipeMinta === 'PGK' || set.length > 1) {
+    q.tipe = 'PGK';
+    q.kunciJamak = set;
+  } else {
+    q.tipe = 'PG';
+    q.kunci = set.length ? set[0] : null;
+  }
+  q.sumberKunci = sumber;
+  if (!set.length) perlu.push('kunci jawaban belum terbaca — pilih jawaban yang benar');
+  var maksOpsi = q.tipe === 'PGK' ? 8 : 6;
+  if (n > maksOpsi) perlu.push('pilihan jawaban lebih dari ' + maksOpsi + ' — hapus yang berlebih');
+}
+
+/** Urai teks tempelan (kotak "Tempel soal") — memakai pengurai yang sama dengan impor file. */
+function parseTempelSoal(teks) {
+  return uraiSoal(barisTeksImpor(teks), { sumber: 'teks' });
+}
+
+/* ---------------------------------------------------------------- Membaca file apa pun */
+function eksFileImpor(nama) {
+  var i = String(nama || '').lastIndexOf('.');
+  return i > 0 ? nama.slice(i + 1).toLowerCase() : '';
+}
+function bacaBufferImpor(f) {
+  if (f.arrayBuffer) return f.arrayBuffer();
+  return new Promise(function (ok, gagal) {
+    var r = new FileReader();
+    r.onload = function () { ok(r.result); };
+    r.onerror = function () { gagal(galatImpor('Gagal membaca file.')); };
+    r.readAsArrayBuffer(f);
+  });
+}
+function bacaTeksImpor(f) {
+  return bacaBufferImpor(f).then(function (b) { return new TextDecoder('utf-8').decode(b); });
+}
+/**
+ * Baca file soal → Promise<{baris, gambar, sumber, abaikanGambar}>.
+ * .docx/.xlsx/.csv/.txt dibaca di peramban; format lain (dan .docx bila peramban tidak mampu) dikonversi server.
+ */
+function bacaFileSoal(f, kabar) {
+  kabar = kabar || function () {};
+  var eks = eksFileImpor(f.name);
+  var maks = (S.info && S.info.maksUnggahMb) || 25;
+  if (!f.size) return Promise.reject(galatImpor('File "' + f.name + '" kosong.'));
+  if (f.size > maks * 1048576) return Promise.reject(galatImpor('Ukuran "' + f.name + '" melebihi batas ' + maks + ' MB.'));
+  var word = eks === 'docx' || eks === 'docm' || eks === 'dotx';
+  if (EKS_IMPOR_LANGSUNG.indexOf(eks) >= 0) {
+    var baca;
+    if (eks === 'xlsx' || eks === 'xlsm') baca = bacaBufferImpor(f).then(bacaXlsx);
+    else if (eks === 'csv') {
+      baca = bacaTeksImpor(f).then(function (t) {
+        var out = [];
+        susunTabelImpor(barisCsvImpor(t).map(function (r) { return r.map(selDariTeks); }), out);
+        return { baris: out, gambar: [], sumber: 'csv' };
+      });
+    } else if (eks === 'txt' || eks === 'md') baca = bacaTeksImpor(f).then(function (t) { return { baris: barisTeksImpor(t), gambar: [], sumber: 'teks' }; });
+    else baca = bacaBufferImpor(f).then(function (b) { return bacaDocx(b, { sumber: 'docx' }); });
+    return baca.catch(function (e) {
+      if (word && (e.kode === 'PERAMBAN' || e.kode === 'ZIP' || e.kode === 'DOCX')) return konversiFileSoal(f, eks, kabar);
+      throw e;
+    });
+  }
+  if (EKS_IMPOR_SERVER.indexOf(eks) >= 0) return konversiFileSoal(f, eks, kabar);
+  return Promise.reject(galatImpor('Format .' + (eks || '?') + ' belum didukung. Gunakan Word (.docx/.doc), PDF, Excel (.xlsx), atau foto soal (.jpg/.png).'));
+}
+function konversiFileSoal(f, eks, kabar) {
+  kabar(/^(png|jpe?g|gif)$/.test(eks) ? 'Membaca tulisan pada foto (OCR) di Google Drive…' : 'Mengonversi file di Google Drive…');
+  return bacaBerkas(f).then(function (file) { return rpc('trainer.soal.konversi', { file: file }); }).then(function (r) {
+    var bin = atob(r.docx);
+    var u8 = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    var sumber = eks === 'pdf' ? 'pdf' : /^(png|jpe?g|gif)$/.test(eks) ? 'gambar' : 'docx';
+    kabar('Membaca hasil konversi…');
+    return bacaDocx(u8, { sumber: sumber }).then(function (d) {
+      if (sumber === 'gambar') d.abaikanGambar = true;
+      return d;
+    });
+  });
+}
+
+/* ---------------------------------------------------------------- Templat Word */
+var TABEL_CRC_IMPOR = null;
+function crc32Impor(u8) {
+  if (!TABEL_CRC_IMPOR) {
+    TABEL_CRC_IMPOR = [];
+    for (var n = 0; n < 256; n++) {
+      var c = n;
+      for (var k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      TABEL_CRC_IMPOR[n] = c >>> 0;
+    }
+  }
+  var crc = 0xffffffff;
+  for (var i = 0; i < u8.length; i++) crc = TABEL_CRC_IMPOR[(crc ^ u8[i]) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+/** Arsip ZIP tanpa kompresi: [{nama, isi (teks)}] → Blob. */
+function zipSimpanImpor(berkas, mime) {
+  var enc = new TextEncoder();
+  var potong = [];
+  var pusat = [];
+  var ofs = 0;
+  berkas.forEach(function (f) {
+    var nama = enc.encode(f.nama);
+    var data = enc.encode(f.isi);
+    var crc = crc32Impor(data);
+    var h = new Uint8Array(30 + nama.length);
+    var dh = new DataView(h.buffer);
+    dh.setUint32(0, 0x04034b50, true); dh.setUint16(4, 20, true); dh.setUint16(6, 0x0800, true); dh.setUint16(12, 0x5821, true);
+    dh.setUint32(14, crc, true); dh.setUint32(18, data.length, true); dh.setUint32(22, data.length, true); dh.setUint16(26, nama.length, true);
+    h.set(nama, 30);
+    var c = new Uint8Array(46 + nama.length);
+    var dc = new DataView(c.buffer);
+    dc.setUint32(0, 0x02014b50, true); dc.setUint16(4, 20, true); dc.setUint16(6, 20, true); dc.setUint16(8, 0x0800, true); dc.setUint16(14, 0x5821, true);
+    dc.setUint32(16, crc, true); dc.setUint32(20, data.length, true); dc.setUint32(24, data.length, true); dc.setUint16(28, nama.length, true); dc.setUint32(42, ofs, true);
+    c.set(nama, 46);
+    potong.push(h, data);
+    pusat.push(c);
+    ofs += h.length + data.length;
+  });
+  var ukPusat = pusat.reduce(function (n, c) { return n + c.length; }, 0);
+  var e = new Uint8Array(22);
+  var de = new DataView(e.buffer);
+  de.setUint32(0, 0x06054b50, true); de.setUint16(8, berkas.length, true); de.setUint16(10, berkas.length, true); de.setUint32(12, ukPusat, true); de.setUint32(16, ofs, true);
+  return new Blob(potong.concat(pusat, [e]), { type: mime || 'application/zip' });
+}
+var TEMPLAT_SOAL = [
+  { g: 'Title', t: 'Try Out CBT — Contoh Format Soal' },
+  { t: 'Mata Pelajaran: Matematika' },
+  { t: 'Waktu: 60 menit' },
+  { t: 'Petunjuk: Pilihlah jawaban yang paling tepat. Hapus contoh ini lalu ketik/tempel soal Anda dengan pola yang sama. Kunci boleh ditandai dengan tanda *, warna sorot/tebal, baris "Kunci: B", atau daftar KUNCI JAWABAN di akhir dokumen.' },
+  { g: 'Heading1', t: 'Bagian: Pilihan Ganda' },
+  { t: '1. Hasil dari 12 × 3 adalah …' }, { t: 'A. 32' }, { t: 'B. 36' }, { t: 'C. 38' }, { t: 'D. 42' },
+  { t: 'Kunci: B' }, { t: 'Pembahasan: 12 × 3 = 36.' },
+  { t: '2. Ibu kota Provinsi Jawa Barat adalah …' }, { t: 'A. Bandung', sorot: true }, { t: 'B. Semarang' }, { t: 'C. Surabaya' }, { t: 'D. Serang' },
+  { t: '3. Satuan gaya dalam SI adalah …' }, { t: 'A. Joule    B. Newton    C. Watt    D. Pascal' },
+  { t: '4. Pilih semua bilangan prima.' }, { t: 'A. 2 *' }, { t: 'B. 4' }, { t: 'C. 5 *' }, { t: 'D. 9' },
+  { t: '5. Tentukan benar atau salah setiap pernyataan.' }, { t: '- 2 + 2 = 4 [B]' }, { t: '- 3 × 3 = 6 [S]' },
+  { t: '6. 25% dari 1.200 adalah …' }, { t: 'Jawaban: 300 | tiga ratus' },
+  { g: 'Heading1', t: 'Bagian: TKP' },
+  { t: '7. Rekan kerja kesulitan menyelesaikan tugas. Sikap saya …' }, { t: 'A. Membiarkan saja [1]' }, { t: 'B. Membantu bila diminta [3]' }, { t: 'C. Menawarkan bantuan [5]' },
+  { g: 'Heading1', t: 'Bagian: Uraian' },
+  { t: '8. Jelaskan pengertian bilangan prima! (skor 5)' },
+  { g: 'Heading1', t: 'KUNCI JAWABAN' },
+  { t: '3. B' },
+  { t: '8. Bilangan asli lebih dari 1 yang hanya habis dibagi 1 dan bilangan itu sendiri.' },
+];
+// Ditulis terpisah agar tidak dibaca sebagai scriptlet oleh HtmlService.
+var XML_AWAL = '<' + '?xml version="1.0" encoding="UTF-8" standalone="yes"?' + '>';
+function unduhTemplatSoal() {
+  var x = function (s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+  var W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  var isi = TEMPLAT_SOAL.map(function (p) {
+    return '<w:p>' + (p.g ? '<w:pPr><w:pStyle w:val="' + p.g + '"/></w:pPr>' : '') + '<w:r>' + (p.sorot ? '<w:rPr><w:highlight w:val="yellow"/></w:rPr>' : '') +
+      '<w:t xml:space="preserve">' + x(p.t) + '</w:t></w:r></w:p>';
+  }).join('');
+  var gaya = function (id, nama, ukuran, tebal) {
+    return '<w:style w:type="paragraph" w:styleId="' + id + '"><w:name w:val="' + nama + '"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="240" w:after="120"/>' +
+      (id === 'Heading1' ? '<w:outlineLvl w:val="0"/>' : '') + '</w:pPr><w:rPr>' + (tebal ? '<w:b/>' : '') + '<w:sz w:val="' + ukuran + '"/></w:rPr></w:style>';
+  };
+  var blob = zipSimpanImpor([
+    { nama: '[Content_Types].xml', isi: XML_AWAL + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>' },
+    { nama: '_rels/.rels', isi: XML_AWAL + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>' },
+    { nama: 'word/_rels/document.xml.rels', isi: XML_AWAL + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
+    { nama: 'word/styles.xml', isi: XML_AWAL + '<w:styles xmlns:w="' + W + '"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="24"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="80"/></w:pPr></w:pPrDefault></w:docDefaults>' +
+      '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>' + gaya('Title', 'Title', 36, true) + gaya('Heading1', 'heading 1', 28, true) + '</w:styles>' },
+    { nama: 'word/document.xml', isi: XML_AWAL + '<w:document xmlns:w="' + W + '"><w:body>' + isi + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="709" w:footer="709" w:gutter="0"/></w:sectPr></w:body></w:document>' },
+  ], 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'Templat soal CBT.docx';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+  return blob;
+}
+</script>

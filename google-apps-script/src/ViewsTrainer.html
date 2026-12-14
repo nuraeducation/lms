@@ -334,7 +334,9 @@ function materiBentrok(pesan) {
 VIEWS.evaluasi = {
   render: function (el) {
     return rpc('trainer.evaluasi').then(function (list) {
-      el.innerHTML = pageHead('Evaluasi', 'Buat kuis (dinilai otomatis), ujian CBT, atau tugas/latihan soal, lampirkan file apa saja, lalu olah hasilnya.', '<button class="btn sec" id="baru-cbt">' + ikon('plus') + 'Ujian CBT</button><button class="btn" id="baru">' + ikon('plus') + 'Buat evaluasi</button>') +
+      el.innerHTML = pageHead('Evaluasi', 'Buat kuis (dinilai otomatis), ujian CBT, atau tugas/latihan soal, lampirkan file apa saja, lalu olah hasilnya. Punya file soal? Unggah saja — soal dibaca otomatis.',
+        '<label class="btn sec file-btn" id="label-cbt-file" title="Word, PDF, Excel, atau foto soal">📄 Ujian CBT dari file<input type="file" id="file-cbt" accept="' + TERIMA_IMPOR + '"></label>' +
+        '<button class="btn sec" id="baru-cbt">' + ikon('plus') + 'Ujian CBT</button><button class="btn" id="baru">' + ikon('plus') + 'Buat evaluasi</button>') +
         '<div class="card"><div class="table-wrap"><table class="t kartu-hp"><thead><tr><th>Judul</th><th>Kelas</th><th>Jenis</th><th>Tenggat</th><th>Terkumpul</th><th>Perlu dinilai</th><th>Rata-rata</th><th>Status</th><th></th></tr></thead><tbody>' +
         (list.length ? list.map(function (e) {
           return '<tr><td><b>' + esc(e.judul) + '</b>' + (e.mapel ? '<div class="muted small">' + esc(e.mapel) + '</div>' : '') + '</td><td>' + esc(e.kelasNama) + '</td><td>' + (e.tipe === 'KUIS' ? labelEv(e) + ' · ' + e.jumlahSoal + ' soal' : labelTipeEv(e.tipe)) + ((e.lampiran || []).length ? ' <span class="muted small" title="Lampiran">📎' + e.lampiran.length + '</span>' : '') +
@@ -344,6 +346,13 @@ VIEWS.evaluasi = {
         }).join('') : '<tr><td colspan="9">' + kosongHtml('Belum ada evaluasi.') + '</td></tr>') + '</tbody></table></div></div>';
       $('#baru', el).onclick = function () { go('evaluasi-edit'); };
       $('#baru-cbt', el).onclick = function () { go('evaluasi-edit', { cbt: 1 }); };
+      $('#file-cbt', el).onchange = function () {
+        var f = this.files && this.files[0];
+        this.value = '';
+        if (!f) return;
+        S.fileImpor = f;
+        go('evaluasi-edit', { cbt: 1, impor: 1 });
+      };
       $all('[data-pantau]', el).forEach(function (b) { b.onclick = function () { go('evaluasi-pantau', { id: b.dataset.pantau }); }; });
       $all('[data-hasil]', el).forEach(function (b) { b.onclick = function () { go('evaluasi-hasil', { id: b.dataset.hasil }); }; });
       $all('[data-ubah]', el).forEach(function (b) { b.onclick = function () { go('evaluasi-edit', { id: b.dataset.ubah }); }; });
@@ -355,93 +364,6 @@ var CONTOH_TEMPEL_SOAL = 'Bagian: TWK\n1. Pancasila disahkan pada tanggal …\nA
   '2. Pilih semua bilangan prima.\nA. 2 *\nB. 4\nC. 5 *\n\nBagian: TIU\n3. Tentukan benar atau salah.\n- 2 + 2 = 4 [B]\n- 3 × 3 = 6 [S]\n\n' +
   '4. 25% dari 1.200 adalah …\nJawaban: 300 | tiga ratus\n\nBagian: TKP\n5. Rekan kerja kesulitan menyelesaikan tugas. Sikap saya …\nA. Membiarkan saja [1]\nB. Membantu bila diminta [3]\nC. Menawarkan bantuan [5]\n\n' +
   '6. Jelaskan pengertian logaritma!\nBobot: 5';
-
-/**
- * Ubah teks tempelan menjadi daftar soal → { soal, bagian }.
- * - Pilihan "A. …"; tanda * (awal/akhir) atau baris "Kunci: B" = jawaban benar.
- *   Lebih dari satu * atau "Kunci: A, C" = pilihan ganda kompleks.
- * - "A. teks [5]" = poin per pilihan (mis. TKP).
- * - Pernyataan diakhiri [B]/[S] = soal Benar/Salah.
- * - "Jawaban: 300 | tiga ratus" tanpa pilihan = isian singkat; tanpa pilihan & jawaban = esai.
- * - "Bagian: TWK" = soal berikutnya masuk bagian TWK. "Bobot: 2" = bobot soal.
- */
-function parseTempelSoal(teks) {
-  var blok = String(teks || '').replace(/\r/g, '').split(/\n\s*\n|\n(?=\s*\d+[.)]\s)|\n(?=\s*bagian\s*[:=])/i)
-    .map(function (b) { return b.trim(); }).filter(Boolean);
-  var bagianKini = '';
-  var bagian = [];
-  var soal = [];
-  blok.forEach(function (b) {
-    var baris = b.split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
-    var q = { tipe: 'PG', pertanyaan: '', opsi: [], kunci: null, kunciJamak: null, poinOpsi: null, bobot: 1, pembahasan: '', bagian: '' };
-    var teksSoal = [];
-    var benar = [];
-    var poin = [];
-    var adaPoin = false;
-    var pernyataan = [];
-    var nilaiBs = [];
-    var isian = null;
-    var kunciTeks = '';
-    baris.forEach(function (l) {
-      var m;
-      if ((m = /^bagian\s*[:=]\s*(.+)$/i.exec(l))) {
-        bagianKini = m[1].trim().slice(0, 60);
-        if (bagian.indexOf(bagianKini) < 0) bagian.push(bagianKini);
-        return;
-      }
-      if ((m = /^pembahasan\s*[:=]\s*(.*)$/i.exec(l))) { q.pembahasan = m[1]; return; }
-      if ((m = /^kunci\s*[:=]\s*(.+)$/i.exec(l))) { kunciTeks = m[1]; return; }
-      if ((m = /^jawaban\s*[:=]\s*(.+)$/i.exec(l))) { isian = m[1].split('|').map(function (x) { return x.trim(); }).filter(Boolean); return; }
-      if ((m = /^(bobot|poin)\s*[:=]\s*(\d+(?:[.,]\d+)?)/i.exec(l))) { q.bobot = Number(m[2].replace(',', '.')); return; }
-      if ((m = /^(?:[-•]|[A-Ja-j][.)]|\d+[.)])\s+(.*?)\s*\[\s*(B|S|Benar|Salah)\s*\]\s*$/i.exec(l)) && (teksSoal.length || pernyataan.length)) {
-        pernyataan.push(m[1]);
-        nilaiBs.push(/^b/i.test(m[2]));
-        return;
-      }
-      if ((m = /^\*?\s*([A-Ha-h])[.)]\s+(.*)$/.exec(l)) && !pernyataan.length) {
-        var isi = m[2];
-        if (/^\*/.test(l) || /\*\s*$/.test(isi)) benar.push(q.opsi.length);
-        isi = isi.replace(/\s*\*\s*$/, '');
-        var mp = /\s*\[\s*(\d+(?:[.,]\d+)?)\s*\]\s*$/.exec(isi);
-        if (mp) {
-          adaPoin = true;
-          poin[q.opsi.length] = Number(mp[1].replace(',', '.'));
-          isi = isi.slice(0, mp.index);
-        }
-        q.opsi.push(isi);
-        return;
-      }
-      if (!q.opsi.length && !pernyataan.length) teksSoal.push(l);
-    });
-    q.pertanyaan = teksSoal.join('\n').replace(/^\d+[.)]\s*/, '');
-    if (!q.pertanyaan && !q.opsi.length && !pernyataan.length && !isian) return;
-    var hurufKunci = (String(kunciTeks).toUpperCase().match(/\b[A-H]\b/g) || []).map(function (h) { return h.charCodeAt(0) - 65; });
-    if (pernyataan.length) {
-      q.tipe = 'BS';
-      q.opsi = pernyataan;
-      q.kunciJamak = nilaiBs;
-    } else if (q.opsi.length) {
-      var set = benar.concat(hurufKunci).filter(function (k, n, arr) { return k < q.opsi.length && arr.indexOf(k) === n; }).sort(function (a, c) { return a - c; });
-      if (adaPoin) {
-        q.poinOpsi = q.opsi.map(function (o, j) { return poin[j] || 0; });
-        q.kunci = q.poinOpsi.indexOf(Math.max.apply(null, q.poinOpsi));
-      } else if (set.length > 1) {
-        q.tipe = 'PGK';
-        q.kunciJamak = set;
-      } else {
-        q.kunci = set.length ? set[0] : 0;
-      }
-    } else if (isian || kunciTeks) {
-      q.tipe = 'ISIAN';
-      q.kunciJamak = isian || String(kunciTeks).split('|').map(function (x) { return x.trim(); }).filter(Boolean);
-    } else {
-      q.tipe = 'ESAI';
-    }
-    q.bagian = bagianKini;
-    soal.push(q);
-  });
-  return { soal: soal, bagian: bagian };
-}
 
 /** Ubah tipe soal di editor tanpa membuang isian yang masih relevan. */
 function ubahTipeSoal(q, tipe) {
@@ -540,10 +462,12 @@ VIEWS['evaluasi-edit'] = {
         '<small id="info-lamp-ev"></small></div></div></div>' +
         '<div class="card" id="kartu-bagian"><div class="card-head"><h2>Bagian / subtes <span class="muted small">(opsional)</span></h2><button class="btn sm sec" id="add-bagian">' + ikon('plus') + 'Bagian</button></div>' +
         '<div class="card-body"><p class="muted small" style="margin-bottom:10px">Kelompokkan soal per subtes, mis. <b>TWK, TIU, TKP</b> (SKD) atau <b>PU, PPU, PBM, PK</b> (UTBK). <b>Ambang batas</b> = skor minimal tiap bagian (passing grade); siswa melihat skor per bagian di hasilnya.</p><div id="daftar-bagian"></div></div></div>' +
-        '<div class="card" id="kartu-soal"><div class="card-head"><h2>Soal (<span id="jml">0</span>)</h2><div class="actions"><button class="btn sm out" id="tempel">Tempel soal</button>' +
+        '<div class="card" id="kartu-soal"><div class="card-head"><h2>Soal (<span id="jml">0</span>)</h2><div class="actions">' +
+        '<label class="btn sm file-btn" id="label-impor" title="Word, PDF, Excel, atau foto soal — soal dibaca otomatis">📄 Unggah file soal<input type="file" id="file-impor" accept="' + TERIMA_IMPOR + '"></label>' +
+        '<button class="btn sm out" id="tempel">Tempel soal</button>' +
         '<button class="btn sm sec" id="add-pg">' + ikon('plus') + 'Pilihan ganda</button><button class="btn sm sec" id="add-pgk">' + ikon('plus') + 'PG kompleks</button>' +
         '<button class="btn sm sec" id="add-bs">' + ikon('plus') + 'Benar/Salah</button><button class="btn sm sec" id="add-isian">' + ikon('plus') + 'Isian</button>' +
-        '<button class="btn sm sec" id="add-esai">' + ikon('plus') + 'Esai</button></div></div><div class="card-body" id="daftar-soal"></div></div></div>' +
+        '<button class="btn sm sec" id="add-esai">' + ikon('plus') + 'Esai</button></div></div><div class="card-body"><div id="hasil-impor"></div><div id="daftar-soal"></div></div></div></div>' +
         '<div class="card" style="align-self:start"><div class="card-head"><h2>Pengaturan</h2></div><div class="card-body"><form class="form" id="form-atur">' +
         '<label class="field"><span>Dibuka mulai</span><input class="input" type="datetime-local" name="mulai" value="' + esc(ev.mulaiLokal || '') + '"><small>Kosongkan agar langsung terbuka.</small></label>' +
         '<label class="field"><span>Tenggat</span><input class="input" type="datetime-local" name="tenggat" value="' + esc(ev.tenggatLokal || '') + '"><small data-cbt>Ujian tidak dapat dimulai setelah tenggat; yang sedang mengerjakan dikumpulkan otomatis.</small></label>' +
@@ -629,13 +553,15 @@ VIEWS['evaluasi-edit'] = {
           var poin = q.tipe === 'PG' && Array.isArray(q.poinOpsi);
           var pilihBagian = nb.length ? '<select class="input sm-input" data-f="bagian" aria-label="Bagian soal">' + (nb.indexOf(q.bagian) < 0 ? '<option value="">— pilih bagian —</option>' : '') +
             nb.map(function (n) { return '<option' + (n === q.bagian ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>' : '';
-          var html = '<div class="q" data-i="' + i + '"><div class="q-head"><div class="q-num">' + (i + 1) + '</div><div class="grow form" style="gap:10px">' +
+          var cek = q.perluCek && q.perluCek.length;
+          var html = '<div class="q' + (cek ? ' perlu-cek' : '') + '" data-i="' + i + '"><div class="q-head"><div class="q-num">' + (i + 1) + '</div><div class="grow form" style="gap:10px">' +
             '<div class="q-alat"><span class="actions"><select class="input sm-input" data-tipe aria-label="Tipe soal">' +
             ['PG', 'PGK', 'BS', 'ISIAN', 'ESAI'].map(function (t) { return '<option value="' + t + '"' + (q.tipe === t ? ' selected' : '') + '>' + LABEL_TIPE_SOAL[t] + '</option>'; }).join('') + '</select>' + pilihBagian + '</span><span class="actions">' +
             (poin ? '<span class="small muted">Bobot = poin tertinggi</span>' :
               '<label class="small">Bobot <input class="input" style="width:70px;height:30px" type="number" min="0.5" max="100" step="any" data-f="bobot" value="' + esc(q.bobot || 1) + '"></label>') +
             '<button class="btn icon sm ghost" data-up title="Naik">↑</button><button class="btn icon sm ghost" data-down title="Turun">↓</button><button class="btn icon sm ghost" data-del title="Hapus" style="color:var(--danger)">✕</button></span></div>' +
-            '<textarea class="input" rows="2" data-f="pertanyaan" placeholder="Tulis pertanyaan…">' + esc(q.pertanyaan) + '</textarea>' +
+            (cek ? '<div class="cek-impor small"><span>⚠ ' + esc(q.perluCek.join('; ')) + '</span> <button type="button" class="linkbtn small" data-cek-ok>Sudah dicek</button></div>' : '') +
+            '<textarea class="input" rows="' + Math.min(8, Math.max(2, String(q.pertanyaan || '').split('\n').length)) + '" data-f="pertanyaan" placeholder="Tulis pertanyaan…">' + esc(q.pertanyaan) + '</textarea>' +
             (q.lampiran ? lampiranHtml(q.lampiran, { pratinjau: true, hapus: i }) :
               '<div><label class="linkbtn small file-btn" data-label-lamp>📎 Lampirkan file ke soal ini (gambar, audio, PDF, dll.)<input type="file" data-lamp-soal></label></div>');
           if (q.tipe === 'PG' || q.tipe === 'PGK' || q.tipe === 'BS') html += opsiEditorHtml(q, i);
@@ -644,7 +570,9 @@ VIEWS['evaluasi-edit'] = {
               '<small>Pisahkan beberapa jawaban yang diterima dengan tanda <b>|</b>. Huruf besar/kecil & spasi berlebih diabaikan; 3,5 = 3.5 dan 1.000 = 1000.</small></label>';
           }
           return html + '<input class="input" data-f="pembahasan" placeholder="Pembahasan (opsional)" value="' + esc(q.pembahasan || '') + '"></div></div></div>';
-        }).join('') : kosongHtml('Belum ada soal. Tambahkan soal satu per satu, atau tempel banyak soal sekaligus.');
+        }).join('') : zonaImporHtml();
+        $all('[data-impor]', el).forEach(function (inp) { inp.onchange = function () { var f = inp.files && inp.files[0]; inp.value = ''; imporFile(f); }; });
+        $all('[data-templat]', el).forEach(function (b) { b.onclick = function () { unduhTemplatSoal(); toast('Templat Word diunduh. Isi soal Anda dengan pola yang sama, lalu unggah kembali.', 'ok'); }; });
         $all('.q', el).forEach(function (box) {
           var i = +box.dataset.i;
           var q = soal[i];
@@ -654,24 +582,28 @@ VIEWS['evaluasi-edit'] = {
             inp.oninput = set;
             if (f === 'bagian') inp.onchange = function () { set(); gambarBagian(); };
           });
-          $('[data-tipe]', box).onchange = function () { ubahTipeSoal(q, this.value); gambarSoal(); };
+          $('[data-tipe]', box).onchange = function () { ubahTipeSoal(q, this.value); kurangiCek(q, null); gambarSoal(); };
+          var cekOk = $('[data-cek-ok]', box);
+          if (cekOk) cekOk.onclick = function () { q.perluCek = null; box.classList.remove('perlu-cek'); $('.cek-impor', box).remove(); };
           $all('[data-opsi]', box).forEach(function (inp) { inp.oninput = function () { q.opsi[+inp.dataset.opsi] = inp.value; }; });
-          $all('[data-kunci]', box).forEach(function (inp) { inp.onchange = function () { q.kunci = +inp.dataset.kunci; }; });
+          $all('[data-kunci]', box).forEach(function (inp) { inp.onchange = function () { q.kunci = +inp.dataset.kunci; kurangiCek(q, box); }; });
           $all('[data-kunci-jamak]', box).forEach(function (inp) {
             inp.onchange = function () {
               var j = +inp.dataset.kunciJamak;
               var set = (q.kunciJamak || []).filter(function (k) { return k !== j; });
               if (inp.checked) set.push(j);
               q.kunciJamak = set.sort(function (a, b) { return a - b; });
+              kurangiCek(q, box);
             };
           });
           $all('[data-bs]', box).forEach(function (inp) {
             inp.onchange = function () {
               if (!Array.isArray(q.kunciJamak)) q.kunciJamak = q.opsi.map(function () { return null; });
               q.kunciJamak[+inp.dataset.bs] = inp.value === '1';
+              if (q.kunciJamak.length >= q.opsi.length && q.kunciJamak.every(function (v) { return v === true || v === false; })) kurangiCek(q, box);
             };
           });
-          $all('[data-poin]', box).forEach(function (inp) { inp.oninput = function () { q.poinOpsi[+inp.dataset.poin] = inp.value === '' ? '' : Number(inp.value); }; });
+          $all('[data-poin]', box).forEach(function (inp) { inp.oninput = function () { q.poinOpsi[+inp.dataset.poin] = inp.value === '' ? '' : Number(inp.value); if (Number(inp.value) > 0) kurangiCek(q, box); }; });
           var pakaiPoin = $('[data-pakai-poin]', box);
           if (pakaiPoin) {
             pakaiPoin.onchange = function () {
@@ -681,7 +613,7 @@ VIEWS['evaluasi-edit'] = {
             };
           }
           var isian = $('[data-isian]', box);
-          if (isian) isian.oninput = function () { q.kunciJamak = isian.value.split('|').map(function (x) { return x.trim(); }).filter(Boolean); };
+          if (isian) isian.oninput = function () { q.kunciJamak = isian.value.split('|').map(function (x) { return x.trim(); }).filter(Boolean); if (q.kunciJamak.length) kurangiCek(q, box); };
           $all('[data-delopsi]', box).forEach(function (b) {
             b.onclick = function (e) {
               e.preventDefault();
@@ -795,7 +727,8 @@ VIEWS['evaluasi-edit'] = {
             '<li><b>Poin per pilihan</b> (TKP): tulis poin di akhir pilihan, mis. <b>A. … [5]</b>.</li>' +
             '<li><b>Benar/Salah</b>: tiap pernyataan diawali <b>-</b> dan diakhiri <b>[B]</b> atau <b>[S]</b>.</li>' +
             '<li><b>Isian singkat</b>: baris <b>Jawaban: 300 | tiga ratus</b>. Soal tanpa pilihan & jawaban dianggap <b>esai</b>.</li>' +
-            '<li><b>Bagian: TWK</b> mengelompokkan soal sesudahnya; <b>Bobot: 2</b> mengatur bobot; <b>Pembahasan: …</b> opsional.</li></ul></div>' +
+            '<li><b>Bagian: TWK</b> mengelompokkan soal sesudahnya; <b>Bobot: 2</b> mengatur bobot; <b>Pembahasan: …</b> opsional.</li>' +
+            '<li>Kunci juga boleh ditulis di akhir: baris <b>KUNCI JAWABAN</b> lalu <b>1. B 2. C 3. A</b>. Punya file Word/PDF? Pakai tombol <b>Unggah file soal</b>.</li></ul></div>' +
             '<details><summary class="small linkbtn">Lihat contoh</summary><code class="copy">' + esc(CONTOH_TEMPEL_SOAL) + '</code></details>' +
             '<textarea class="input" id="teks-tempel" rows="12" style="margin-top:10px" placeholder="Tempel soal di sini…"></textarea>',
           tombol: [
@@ -806,23 +739,204 @@ VIEWS['evaluasi-edit'] = {
                 var hasil = parseTempelSoal($('#teks-tempel', m.el).value);
                 if (!hasil.soal.length) { toast('Tidak ada soal yang terbaca.', 'err'); return false; }
                 var nb = namaBagian();
-                var bagianTambah = hasil.bagian.filter(function (n) { return nb.indexOf(n) < 0; });
-                bagianTambah.forEach(function (n) { bagian.push({ nama: n, durasiMenit: '', ambang: '' }); });
-                var cadangan = bagianSoalBaru();
-                hasil.soal.forEach(function (q) { if (!q.bagian) q.bagian = cadangan; });
-                soal = soal.concat(hasil.soal);
-                gambarBagian();
-                gambarSoal();
-                toast(hasil.soal.length + ' soal ditambahkan' + (bagianTambah.length ? ' dan ' + bagianTambah.length + ' bagian baru' : '') + '. Periksa kembali sebelum menyimpan.', 'ok');
+                var baru = hasil.bagian.filter(function (n) { return nb.indexOf(n) < 0; }).length;
+                terapkanImpor(hasil, 'tambah', 'teks tempelan', true);
+                toast(hasil.soal.length + ' soal ditambahkan' + (baru ? ' dan ' + baru + ' bagian baru' : '') + '. Periksa kembali sebelum menyimpan.', 'ok');
               },
             },
           ],
         });
       };
+      /* ---------- Impor soal dari file ---------- */
+      var zonaImporHtml = function () {
+        return '<div class="zona-impor"><div class="zona-ikon" aria-hidden="true">📄</div><b>Unggah file soal — soal dibaca otomatis</b>' +
+          '<p class="muted small">Word, PDF, Excel, atau foto soal. Nomor soal, pilihan jawaban, kunci (tanda *, warna sorot/tebal, baris "Kunci: B", atau daftar kunci di akhir), gambar, pembahasan, dan bagian/subtes langsung menjadi soal.</p>' +
+          '<div class="actions"><label class="btn file-btn">Pilih file soal<input type="file" data-impor accept="' + TERIMA_IMPOR + '"></label>' +
+          '<button type="button" class="btn out" data-templat>Unduh templat Word</button></div>' +
+          '<p class="muted small">Bisa juga seret file ke kartu ini, tempel teks soal, atau tambahkan soal satu per satu dengan tombol di atas.</p></div>';
+      };
+      var kurangiCek = function (q, box) {
+        if (!q.perluCek) return;
+        q.perluCek = q.perluCek.filter(function (r) { return !/^(kunci|isi jawaban|tentukan benar|isi poin)/i.test(r); });
+        if (q.perluCek.length) { if (box && $('.cek-impor span', box)) $('.cek-impor span', box).textContent = '⚠ ' + q.perluCek.join('; '); return; }
+        q.perluCek = null;
+        if (box) {
+          box.classList.remove('perlu-cek');
+          var c = $('.cek-impor', box);
+          if (c) c.remove();
+        }
+      };
+      var sedangImpor = false;
+      var pilihCaraImpor = function (hasil) {
+        if (!soal.length) return Promise.resolve('tambah');
+        return new Promise(function (resolve) {
+          var m = modal({
+            judul: 'Soal dari file',
+            wajib: true,
+            isi: '<p><b>' + hasil.soal.length + ' soal</b> terbaca dari file. Editor ini sudah berisi <b>' + soal.length + ' soal</b>.</p>',
+            tombol: [
+              { teks: 'Batal', kelas: 'out', aksi: function () { resolve(null); } },
+              { teks: 'Tambahkan di akhir', kelas: 'sec', aksi: function () { resolve('tambah'); } },
+              { teks: 'Ganti semua soal', aksi: function () { resolve('ganti'); } },
+            ],
+          });
+          $('[data-tutup]', m.el).onclick = function () { m.tutup(); resolve(null); };
+        });
+      };
+      var unggahGambarImpor = function (hasil, dok, kabar) {
+        var pakai = [];
+        hasil.soal.forEach(function (q) {
+          var id = q.gambar && q.gambar.length ? q.gambar[0] : null;
+          if (id !== null && dok.gambar && dok.gambar[id]) pakai.push({ q: q, id: id });
+        });
+        var unik = [];
+        pakai.forEach(function (x) { if (unik.indexOf(x.id) < 0) unik.push(x.id); });
+        var hasilUnggah = {};
+        var urut = Promise.resolve();
+        unik.forEach(function (id, k) {
+          var g = dok.gambar[id];
+          urut = urut.then(function () {
+            if (!g.didukung) {
+              hasilUnggah[id] = { galat: g.rumus ? 'gambar rumus (WMF/EMF dari Equation/MathType) tidak dapat ditampilkan — ketik ulang rumusnya atau ganti dengan gambar PNG/JPG' : 'format gambar .' + g.eks + ' tidak didukung — ganti dengan PNG/JPG' };
+              return null;
+            }
+            kabar('Mengunggah gambar soal ' + (k + 1) + ' dari ' + unik.length + '…');
+            return g.ambil().then(function (file) { return unggahLampiran(file, 'EVALUASI', ''); }).then(
+              function (meta) { hasilUnggah[id] = { meta: meta }; },
+              function (er) { hasilUnggah[id] = { galat: 'gambar gagal diunggah: ' + er.message }; }
+            );
+          });
+        });
+        return urut.then(function () {
+          pakai.forEach(function (x) {
+            var r = hasilUnggah[x.id];
+            if (r && r.meta) x.q.lampiran = r.meta;
+            else if (r) x.q.perluCek.push(r.galat);
+          });
+          hasil.jumlahGambar = unik.filter(function (id) { return hasilUnggah[id] && hasilUnggah[id].meta; }).length;
+        });
+      };
+      var LABEL_SUMBER_KUNCI = { tanda: 'tanda * atau [B]/[S]', kunci: 'baris "Kunci:"/"Jawaban:"', daftar: 'daftar kunci jawaban', format: 'warna sorot/tebal/garis bawah', poin: 'poin per pilihan' };
+      var tampilkanRingkasanImpor = function (hasil, namaFile, awal, cadangan, bagianTambah, terisi) {
+        var panel = $('#hasil-impor', el);
+        var hitung = {};
+        var sumber = {};
+        hasil.soal.forEach(function (q) {
+          hitung[q.tipe] = (hitung[q.tipe] || 0) + 1;
+          if (q.sumberKunci) sumber[q.sumberKunci] = (sumber[q.sumberKunci] || 0) + 1;
+        });
+        var jenisTeks = ['PG', 'PGK', 'BS', 'ISIAN', 'ESAI'].filter(function (t) { return hitung[t]; }).map(function (t) { return hitung[t] + ' ' + LABEL_TIPE_SOAL[t].toLowerCase(); }).join(' · ');
+        var cek = hasil.soal.map(function (q, k) { return { no: awal + k + 1, q: q }; }).filter(function (x) { return x.q.perluCek && x.q.perluCek.length; });
+        panel.innerHTML = '<div class="impor-hasil' + (cek.length ? ' ada-cek' : '') + '">' +
+          '<div class="impor-kepala"><div><b>✅ ' + hasil.soal.length + ' soal terbaca</b> dari <span class="nama-file">' + esc(namaFile) + '</span></div>' +
+          '<button type="button" class="btn icon sm ghost" data-tutup-impor title="Tutup ringkasan" aria-label="Tutup ringkasan">✕</button></div>' +
+          '<ul class="daftar-bantu small"><li>' + esc(jenisTeks) + '</li>' +
+          (bagianTambah.length ? '<li>Bagian baru: <b>' + bagianTambah.map(esc).join(', ') + '</b> — atur waktu & ambang batas di kartu Bagian.</li>' : '') +
+          (Object.keys(sumber).length ? '<li>Kunci jawaban dibaca dari ' + Object.keys(sumber).map(function (k) { return LABEL_SUMBER_KUNCI[k] + ' (' + sumber[k] + ')'; }).join(', ') + '.</li>' : '') +
+          (hasil.jumlahGambar ? '<li>' + hasil.jumlahGambar + ' gambar dilampirkan ke soal.</li>' : '') +
+          (terisi.length ? '<li>Diisi otomatis dari file: ' + terisi.join(', ') + '.</li>' : '') +
+          hasil.peringatan.map(function (p) { return '<li class="teks-peringatan">' + esc(p) + '</li>'; }).join('') + '</ul>' +
+          (cek.length ? '<div class="impor-cek"><b>⚠ Perlu dicek (' + cek.length + ' soal, bertanda kuning)</b><ul>' +
+            cek.slice(0, 25).map(function (x) { return '<li><button type="button" class="linkbtn" data-ke-soal="' + (x.no - 1) + '">Soal ' + x.no + '</button>: ' + esc(x.q.perluCek.join('; ')) + '</li>'; }).join('') +
+            (cek.length > 25 ? '<li>…dan ' + (cek.length - 25) + ' soal lainnya.</li>' : '') + '</ul></div>' :
+            '<p class="small teks-ok">Semua soal sudah lengkap dengan kunci jawaban. Periksa sekilas, atur kelas & pengaturan, lalu simpan.</p>') +
+          '<div class="actions"><button type="button" class="btn sm out" data-batal-impor>Batalkan impor</button></div></div>';
+        $('[data-tutup-impor]', panel).onclick = function () { panel.innerHTML = ''; };
+        $('[data-batal-impor]', panel).onclick = function () {
+          soal = cadangan.soal;
+          bagian = cadangan.bagian;
+          Object.keys(cadangan.form).forEach(function (n) { var inp = $('[name=' + n + ']', el); if (inp) inp.value = cadangan.form[n]; });
+          panel.innerHTML = '';
+          gambarBagian();
+          gambarSoal();
+          toast('Impor dibatalkan.', 'info');
+        };
+        $all('[data-ke-soal]', panel).forEach(function (b) {
+          b.onclick = function () {
+            var box = $('#daftar-soal .q[data-i="' + b.dataset.keSoal + '"]', el);
+            if (!box) return;
+            box.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            var t = $('.tanda-kunci, [data-isian], [data-f=pertanyaan]', box);
+            if (t) setTimeout(function () { t.focus(); }, 300);
+          };
+        });
+      };
+      var terapkanImpor = function (hasil, cara, namaFile, dariTempel) {
+        var cadangan = {
+          soal: soal.slice(),
+          bagian: bagian.map(function (b) { return Object.assign({}, b); }),
+          form: { judul: formEv.judul.value, mapel: formEv.mapel.value, deskripsi: formEv.deskripsi.value, durasiMenit: formAtur.durasiMenit.value },
+        };
+        if (cara === 'ganti') {
+          soal = [];
+          if (hasil.bagian.length) bagian = [];
+        }
+        var nb = namaBagian();
+        var bagianTambah = hasil.bagian.filter(function (n) { return nb.indexOf(n) < 0; });
+        bagianTambah.forEach(function (n) { bagian.push({ nama: n, durasiMenit: '', ambang: '' }); });
+        var cadBagian = bagianSoalBaru();
+        var semua = namaBagian();
+        hasil.soal.forEach(function (q) { if (!q.bagian || semua.indexOf(q.bagian) < 0) q.bagian = cadBagian; });
+        var awal = soal.length;
+        soal = soal.concat(hasil.soal);
+        var terisi = [];
+        var isiBila = function (inp, nilai, label) {
+          if (inp && !inp.disabled && !String(inp.value).trim() && nilai) { inp.value = nilai; terisi.push(label); }
+        };
+        isiBila(formEv.judul, (hasil.judul || (dariTempel ? '' : namaFile.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' '))).slice(0, 200), 'judul');
+        isiBila(formEv.mapel, hasil.mapel, 'mata pelajaran');
+        isiBila(formEv.deskripsi, hasil.petunjuk, 'petunjuk');
+        isiBila(formAtur.durasiMenit, hasil.durasiMenit, 'durasi');
+        gambarBagian();
+        gambarSoal();
+        tampilkanRingkasanImpor(hasil, namaFile, awal, cadangan, bagianTambah, terisi);
+        return awal;
+      };
+      var imporFile = function (f) {
+        if (!f || sedangImpor) return;
+        sedangImpor = true;
+        var panel = $('#hasil-impor', el);
+        var kabar = function (teks) {
+          panel.innerHTML = '<div class="impor-proses"><div class="spinner"></div><div><b>' + esc(f.name) + '</b><div class="muted small">' + esc(teks) + '</div></div></div>';
+        };
+        kabar('Membaca isi file…');
+        panel.scrollIntoView({ block: 'nearest' });
+        bacaFileSoal(f, kabar).then(function (dok) {
+          kabar('Menyusun soal…');
+          var hasil = uraiSoal(dok.baris, { sumber: dok.sumber, abaikanGambar: dok.abaikanGambar });
+          if (!hasil.soal.length) {
+            throw galatImpor('Tidak ada soal yang terbaca dari "' + f.name + '". Pastikan setiap soal bernomor (1., 2., …) dan pilihan jawaban diawali huruf (A., B., …). Unduh templat Word untuk melihat contoh format.');
+          }
+          return pilihCaraImpor(hasil).then(function (cara) {
+            if (!cara) { panel.innerHTML = ''; return null; }
+            return unggahGambarImpor(hasil, dok, kabar).then(function () {
+              terapkanImpor(hasil, cara, f.name);
+              toast(hasil.soal.length + ' soal dari file ditambahkan. Periksa ringkasan di atas daftar soal.', 'ok');
+            });
+          });
+        }).catch(function (er) {
+          panel.innerHTML = alertHtml('<b>File soal tidak dapat dibaca.</b> ' + esc(er.message), 'err');
+        }).then(function () { sedangImpor = false; });
+      };
+      $('#file-impor', el).onchange = function () { var f = this.files && this.files[0]; this.value = ''; imporFile(f); };
+      (function () {
+        var kartu = $('#kartu-soal', el);
+        var adaFile = function (e) { return e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0 && !(e.target.closest && e.target.closest('.q')); };
+        kartu.addEventListener('dragover', function (e) { if (adaFile(e)) { e.preventDefault(); kartu.classList.add('seret'); } });
+        kartu.addEventListener('dragleave', function (e) { if (!kartu.contains(e.relatedTarget)) kartu.classList.remove('seret'); });
+        kartu.addEventListener('drop', function (e) {
+          kartu.classList.remove('seret');
+          if (!adaFile(e) || !e.dataTransfer.files.length) return;
+          e.preventDefault();
+          imporFile(e.dataTransfer.files[0]);
+        });
+      })();
       var periksaSoal = function () {
         for (var i = 0; i < soal.length; i++) {
           var q = soal[i];
           if (q.tipe === 'PG' && Array.isArray(q.poinOpsi) && !q.poinOpsi.some(function (p) { return p !== '' && Number(p) > 0; })) return 'Soal ' + (i + 1) + ': isi poin tiap pilihan (minimal satu lebih dari 0).';
+          if (q.tipe === 'PG' && !Array.isArray(q.poinOpsi) && !(typeof q.kunci === 'number' && q.kunci >= 0 && q.kunci < q.opsi.length)) return 'Soal ' + (i + 1) + ': pilih jawaban yang benar.';
+          if (!String(q.pertanyaan || '').trim()) return 'Soal ' + (i + 1) + ': pertanyaan masih kosong.';
           if (q.tipe === 'PGK' && !(q.kunciJamak || []).length) return 'Soal ' + (i + 1) + ': centang minimal satu jawaban benar.';
           if (q.tipe === 'BS' && (q.kunciJamak || []).some(function (v, j) { return (v !== true && v !== false) && String(q.opsi[j] || '').trim(); })) return 'Soal ' + (i + 1) + ': tentukan Benar/Salah untuk setiap pernyataan.';
           if (q.tipe === 'BS' && (q.kunciJamak || []).length < q.opsi.length) return 'Soal ' + (i + 1) + ': tentukan Benar/Salah untuk setiap pernyataan.';
@@ -885,6 +999,11 @@ VIEWS['evaluasi-edit'] = {
       sesuaikanTipe();
       gambarSoal();
       gambarLampiran();
+      if (params.impor && S.fileImpor) {
+        var fileAwal = S.fileImpor;
+        S.fileImpor = null;
+        imporFile(fileAwal);
+      }
     });
   },
 };

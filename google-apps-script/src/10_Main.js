@@ -41,7 +41,7 @@ function doPost(e) {
 
 /** Dipakai di Index.html: <?!= include('Styles'); ?> */
 function include(nama) {
-  if (['Styles', 'Logo', 'App', 'ViewsSiswa', 'ViewsTrainer', 'ViewsAdmin'].indexOf(nama) < 0) throw new Error('File tidak dikenal.');
+  if (['Styles', 'Logo', 'App', 'ImporSoal', 'ViewsSiswa', 'ViewsTrainer', 'ViewsAdmin'].indexOf(nama) < 0) throw new Error('File tidak dikenal.');
   return HtmlService.createHtmlOutputFromFile(nama).getContent();
 }
 

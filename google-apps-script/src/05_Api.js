@@ -66,6 +66,7 @@ function daftarRute_() {
     'trainer.evaluasi.hasil': { peran: STAF, fn: trainerEvaluasiHasil_ },
     'trainer.evaluasi.ekspor': { peran: STAF, tulis: true, fn: trainerEvaluasiEkspor_ },
     'trainer.evaluasi.umumkan': { peran: STAF, tulis: true, fn: trainerEvaluasiUmumkan_ },
+    'trainer.soal.konversi': { peran: STAF, fn: trainerSoalKonversi_ },
     'trainer.cbt.pantau': { peran: STAF, fn: trainerCbtPantau_ },
     'trainer.cbt.aksi': { peran: STAF, tulis: true, fn: trainerCbtAksi_ },
     'trainer.cbt.akhiriSemua': { peran: STAF, tulis: true, fn: trainerCbtAkhiriSemua_ },

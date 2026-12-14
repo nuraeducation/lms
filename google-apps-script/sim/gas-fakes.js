@@ -226,7 +226,15 @@ var SIM = (function () {
       for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
       return signed(out);
     },
-    newBlob: function (bytes, mime, name) { return { bytes: bytes, mime: mime, name: name, getBytes: function () { return bytes; } }; },
+    base64Encode: function (b) {
+      var bin = '';
+      for (var i = 0; i < b.length; i++) bin += String.fromCharCode(b[i] & 255);
+      return btoa(bin);
+    },
+    newBlob: function (bytes, mime, name) {
+      if (typeof bytes === 'string') bytes = signed(new TextEncoder().encode(bytes));
+      return { bytes: bytes, mime: mime, name: name, getBytes: function () { return bytes; } };
+    },
     sleep: function () {},
   };
 
@@ -245,6 +253,11 @@ var SIM = (function () {
       var balas = function (isi) { var t = JSON.stringify(isi); return { getResponseCode: function () { return 200; }, getContentText: function () { return t; } }; };
       var token = (opsi.headers || {}).Authorization;
       var p = opsi.payload || {};
+      if (/^https:\/\/www\.googleapis\.com\/(upload\/)?drive\//.test(url)) {
+        // Konversi PDF/DOC/foto memakai Google Drive sungguhan; di simulasi offline tidak tersedia.
+        var galat = JSON.stringify({ error: { code: 503, message: 'Konversi PDF, Word lama (.doc), dan foto tidak tersedia di simulasi offline. Gunakan file Word (.docx) atau Excel (.xlsx)' } });
+        return { getResponseCode: function () { return 503; }, getContentText: function () { return galat; } };
+      }
       if (typeof p === 'string') { try { p = JSON.parse(p); } catch (e) { p = {}; } }
       if (/api\.fonnte\.com/.test(url)) {
         if (!token) return balas({ status: false, reason: 'token invalid' });
@@ -313,6 +326,7 @@ var SIM = (function () {
   var triggers = [];
   self.ScriptApp = {
     WeekDay: { MONDAY: 'MONDAY', TUESDAY: 'TUESDAY', WEDNESDAY: 'WEDNESDAY', THURSDAY: 'THURSDAY', FRIDAY: 'FRIDAY', SATURDAY: 'SATURDAY', SUNDAY: 'SUNDAY' },
+    getOAuthToken: function () { return 'token-simulasi'; },
     getProjectTriggers: function () { return triggers.slice(); },
     deleteTrigger: function (t) { triggers.splice(triggers.indexOf(t), 1); },
     newTrigger: function (fn) {

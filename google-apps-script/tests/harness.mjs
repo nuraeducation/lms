@@ -9,6 +9,7 @@ import path from "node:path";
 import vm from "node:vm";
 import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { docxDariTeks } from "./docx-tulis.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const SRC = path.resolve(here, "../src");
@@ -294,7 +295,11 @@ export function createGas(options = {}) {
     getUuid: () => crypto.randomUUID(),
     formatDate: (d, tz, pattern) => formatDate(d, tz, pattern),
     base64Decode: (s) => toSigned(Buffer.from(String(s), "base64")),
-    newBlob: (bytes, mime, name) => ({ bytes, mime, name, getBytes: () => bytes }),
+    base64Encode: (b) => Buffer.from(typeof b === "string" ? Buffer.from(b, "utf8") : Array.from(b, (x) => x & 255)).toString("base64"),
+    newBlob: (bytes, mime, name) => {
+      if (typeof bytes === "string") bytes = toSigned(Buffer.from(bytes, "utf8"));
+      return { bytes, mime, name, getBytes: () => bytes };
+    },
     sleep: () => {},
   };
 
@@ -308,8 +313,61 @@ export function createGas(options = {}) {
       return { kode: 200, isi: { status: true, detail: "success! message in queue", id: ["1"], process: "pending" } };
     },
   };
+  // Tiruan Google Drive API v3 (konversi file soal): unggahan multipart dikonversi menjadi .docx.
+  // Isi PDF/gambar tiruan dianggap teks biasa; file .docx diteruskan apa adanya.
+  const driveApi = { aktif: true, dokumen: new Map(), permintaan: [], dihapus: [] };
+  const balasDrive = (url, opsi) => {
+    const req = { url, method: String(opsi.method || "get").toLowerCase(), headers: { ...(opsi.headers || {}) } };
+    driveApi.permintaan.push(req);
+    const jawab = (kode, isi, bytes) => ({
+      getResponseCode: () => kode,
+      getContentText: () => (typeof isi === "string" ? isi : JSON.stringify(isi)),
+      getBlob: () => ({ getBytes: () => toSigned(bytes || Buffer.alloc(0)) }),
+    });
+    if (!/^Bearer \S+/.test(req.headers.Authorization || "")) return jawab(401, { error: { code: 401, message: "Request is missing required authentication credential." } });
+    if (!driveApi.aktif) {
+      return jawab(403, { error: { code: 403, message: "Google Drive API has not been used in project 123 before or it is disabled.", errors: [{ reason: "accessNotConfigured" }] } });
+    }
+    let m;
+    if (/\/upload\/drive\/v3\/files\?uploadType=multipart/.test(url) && req.method === "post") {
+      const batas = /boundary=(.+)$/.exec(opsi.contentType || "")[1];
+      const buf = Buffer.from(Array.from(opsi.payload, (b) => b & 255));
+      const bagian = [];
+      let pos = buf.indexOf("--" + batas);
+      while (pos >= 0) {
+        const mulai = pos + batas.length + 2;
+        const berikut = buf.indexOf("--" + batas, mulai);
+        if (berikut < 0) break;
+        bagian.push(buf.subarray(mulai, berikut - 2));
+        pos = berikut;
+      }
+      const pisah = (b) => { const i = b.indexOf("\r\n\r\n"); return { kepala: b.subarray(0, i).toString("utf8"), isi: b.subarray(i + 4) }; };
+      const meta = JSON.parse(pisah(bagian[0]).isi.toString("utf8"));
+      const media = pisah(bagian[1]);
+      req.meta = meta;
+      req.mime = /Content-Type: (\S+)/.exec(media.kepala)[1];
+      if (meta.mimeType !== "application/vnd.google-apps.document") return jawab(400, { error: { code: 400, message: "mimeType tidak dikenal" } });
+      const docx = media.isi.subarray(0, 2).toString("latin1") === "PK" ? Buffer.from(media.isi) : docxDariTeks(media.isi.toString("utf8"));
+      const id = "gdoc" + driveApi.dokumen.size + "_" + crypto.randomBytes(3).toString("hex");
+      driveApi.dokumen.set(id, docx);
+      return jawab(200, { id });
+    }
+    if ((m = /\/drive\/v3\/files\/([^/?]+)\/export\?mimeType=(.+)$/.exec(url))) {
+      const doc = driveApi.dokumen.get(decodeURIComponent(m[1]));
+      if (!doc) return jawab(404, { error: { code: 404, message: "File not found" } });
+      return jawab(200, "", doc);
+    }
+    if ((m = /\/drive\/v3\/files\/([^/?]+)$/.exec(url)) && req.method === "delete") {
+      const id = decodeURIComponent(m[1]);
+      driveApi.dihapus.push(id);
+      driveApi.dokumen.delete(id);
+      return jawab(204, "");
+    }
+    return jawab(404, { error: { code: 404, message: "Tidak dikenal: " + url } });
+  };
   const UrlFetchApp = {
     fetch: (url, opsi = {}) => {
+      if (/^https:\/\/www\.googleapis\.com\/(upload\/)?drive\//.test(url)) return balasDrive(url, opsi);
       const req = { url, method: opsi.method, headers: { ...(opsi.headers || {}) }, payload: opsi.payload, contentType: opsi.contentType };
       if (typeof req.payload === "string" && /json/.test(String(opsi.contentType))) req.json = JSON.parse(req.payload);
       wa.permintaan.push(req);
@@ -396,6 +454,7 @@ export function createGas(options = {}) {
   const triggers = [];
   const ScriptApp = {
     WeekDay: { MONDAY: "MONDAY", TUESDAY: "TUESDAY", WEDNESDAY: "WEDNESDAY", THURSDAY: "THURSDAY", FRIDAY: "FRIDAY", SATURDAY: "SATURDAY", SUNDAY: "SUNDAY" },
+    getOAuthToken: () => "token-tiruan-drive",
     getProjectTriggers: () => vmArray(triggers),
     deleteTrigger: (t) => triggers.splice(triggers.indexOf(t), 1),
     newTrigger: (fn) => {
@@ -484,6 +543,7 @@ export function createGas(options = {}) {
     files,
     triggers,
     wa,
+    driveApi,
     props,
     stats,
     cacheStore,
