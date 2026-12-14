@@ -241,13 +241,15 @@ Waktu: sekitar 15 menit. Gunakan akun Google lembaga (bukan akun pribadi siswa).
 
 ### 2. Salin kode
 
-Ambil 3 file dari folder [`dist/`](dist) (selalu versi terbaru setelah `npm run build`):
+Ambil 3 file dari folder [`google-apps-script/dist/`](dist) (selalu versi terbaru setelah `npm run build`). Buka tautannya, lalu klik tombol **Copy raw file** (ikon salin ⧉ di kanan atas isi file) untuk menyalin seluruh isinya sekaligus:
 
 | File di repositori | Lakukan di editor Apps Script |
 |---|---|
-| `dist/Kode.gs` | Buka file `Code.gs` bawaan, hapus isinya, tempel seluruh isi `Kode.gs`. |
-| `dist/Index.html` | Klik **＋ → HTML**, beri nama `Index` (tanpa .html), tempel isinya. |
-| `dist/appsscript.json` | **Setelan proyek ⚙️** → centang *Tampilkan file manifes "appsscript.json"* → buka file itu dan ganti isinya. |
+| [`google-apps-script/dist/Kode.gs`](dist/Kode.gs) | Buka file `Code.gs` bawaan, hapus isinya, tempel seluruh isi `Kode.gs`. |
+| [`google-apps-script/dist/Index.html`](dist/Index.html) | Klik **＋ → HTML**, beri nama `Index` (tanpa .html), tempel isinya. |
+| [`google-apps-script/dist/appsscript.json`](dist/appsscript.json) | **Setelan proyek ⚙️** → centang *Tampilkan file manifes "appsscript.json"* → buka file itu dan ganti isinya. |
+
+> File ini ada di dalam folder `google-apps-script`, bukan di folder `dist` paling luar. Alamat lengkapnya di GitHub: `https://github.com/nuraeducation/lms/blob/claude/compassionate-newton-pobt32/google-apps-script/dist/Kode.gs`.
 
 Klik **Simpan 💾**.
 
@@ -279,7 +281,7 @@ Spreadsheet kini berisi tab: Pengguna, Kelas, Ruang, Pengampu, PolaJadwal, Perte
 
 ### Memperbarui ke versi baru
 
-Tempel ulang `Kode.gs` dan `Index.html`, simpan, lalu **Terapkan → Kelola penerapan → ✏️ → Versi: Versi baru → Terapkan**. URL tetap sama. Data lama aman: tab dan kolom baru ditambahkan otomatis.
+Tempel ulang [`google-apps-script/dist/Kode.gs`](dist/Kode.gs) dan [`google-apps-script/dist/Index.html`](dist/Index.html) (klik **Copy raw file** untuk menyalin semuanya), simpan, lalu **Terapkan → Kelola penerapan → ✏️ → Versi: Versi baru → Terapkan**. URL tetap sama. Data lama aman: tab dan kolom baru ditambahkan otomatis.
 
 **Dari versi 1.0 ke 1.1** (lampiran & WhatsApp): setelah menempel kode, jalankan fungsi **`setup`** sekali dari editor dan **berikan izin baru** *"Terhubung ke layanan eksternal"*. Izin ini dibutuhkan untuk mengirim WhatsApp. Tanpa langkah ini, pengiriman WhatsApp akan gagal karena izin belum diberikan.
 
