@@ -36,13 +36,15 @@ describe("Nura LMS — API server (Apps Script tiruan)", () => {
     const publik = Object.keys(g.ctx)
       .filter((k) => typeof g.ctx[k] === "function" && !k.endsWith("_"))
       .sort();
-    assert.deepEqual(publik, ["api", "doGet", "doPost", "include", "menuBuatJadwal", "menuPemeliharaan", "menuRotasiUlang", "menuSandiAdmin", "menuTautan", "menuWhatsApp", "onEdit", "onOpen", "otomasiHarian", "otomasiMingguan", "otomasiWhatsApp", "setup"]);
+    assert.deepEqual(publik, ["api", "cekVersi", "doGet", "doPost", "include", "menuBuatJadwal", "menuPemeliharaan", "menuRotasiUlang", "menuSandiAdmin", "menuTautan", "menuWhatsApp", "onEdit", "onOpen", "otomasiHarian", "otomasiMingguan", "otomasiWhatsApp", "setup"]);
     // setup & menu ditolak bila dipanggil pengunjung web (tanpa identitas Google pemilik/editor)
     g.users.active = "";
     assert.throws(() => g.ctx.setup(), /pemilik\/editor/);
     assert.throws(() => g.ctx.menuRotasiUlang(), /pemilik\/editor/);
+    assert.throws(() => g.ctx.cekVersi(), /pemilik\/editor/);
     g.users.active = "orang.lain@contoh.id";
     assert.throws(() => g.ctx.menuBuatJadwal(), /tidak berhak/);
+    assert.throws(() => g.ctx.cekVersi(), /tidak berhak/);
     g.users.active = "pemilik@contoh.id";
     assert.throws(() => g.ctx.include("05_Api"), /tidak dikenal/);
   });

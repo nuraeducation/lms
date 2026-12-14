@@ -215,6 +215,7 @@ function onOpen() {
       .addItem('Kirim pengingat WhatsApp sekarang', 'menuWhatsApp')
       .addSeparator()
       .addItem('Tampilkan tautan aplikasi', 'menuTautan')
+      .addItem('Cek versi server', 'cekVersi')
       .addToUi();
   } catch (e) {
     // bukan skrip terikat Spreadsheet
@@ -289,6 +290,47 @@ function menuWhatsApp() {
     console.log('Pengingat WhatsApp: ' + teks);
   }
   return hasil;
+}
+
+/*
+ * Versi kode di file ini. Sengaja ditulis terpisah dari APP.VERSI: bila proyek Apps Script masih berisi
+ * kode LMS lama di file lain (mis. Code.gs), APP.VERSI ikut tertimpa versi lama, tetapi nilai ini tidak.
+ */
+var VERSI_KODE_INI_ = '1.9.2';
+
+/**
+ * Jalankan dari editor Apps Script (pilih fungsi "cekVersi" → Jalankan) atau menu Nura LMS → Cek versi server.
+ * Memeriksa apakah kode yang berjalan benar-benar versi terbaru, dan memberi petunjuk mencocokkan penerapan
+ * dengan alamat server yang dipakai GitHub Pages (NURA_API_URL).
+ */
+function cekVersi() {
+  pastikanPengelola_();
+  var berjalan = typeof APP !== 'undefined' && APP ? APP.VERSI : '?';
+  var baris = [];
+  if (berjalan !== VERSI_KODE_INI_) {
+    baris.push('⚠️ MASALAH DITEMUKAN: kode yang berjalan versi ' + berjalan + ', padahal kode terbaru di proyek ini versi ' + VERSI_KODE_INI_ + '.');
+    baris.push('Artinya masih ada kode LMS LAMA di file lain dalam proyek ini yang menimpa kode baru.');
+    baris.push('Perbaikan: di daftar File (kiri), sisakan hanya Kode.gs dan Index.html. Hapus file .gs/.html lain (mis. Code.gs, Kode lama.gs). Simpan, lalu terapkan versi baru.');
+  } else {
+    baris.push('✅ Kode di proyek ini versi ' + VERSI_KODE_INI_ + ' dan tidak tertimpa kode lama.');
+    baris.push('Bila GitHub Pages masih menyebut server versi lama, alamat NURA_API_URL menunjuk ke PENERAPAN atau PROYEK LAIN:');
+    baris.push('1. Terapkan → Kelola penerapan: cocokkan "ID penerapan" dengan bagian setelah /s/ pada NURA_API_URL (lihat tombol "Cara memperbarui server" di LMS).');
+    baris.push('2. Bila ada: klik ✏️ pada penerapan itu → Versi: Versi baru → Terapkan.');
+    baris.push('3. Bila tidak ada: alamat itu milik proyek Apps Script lain. Salin "URL aplikasi web" penerapan di proyek ini ke NURA_API_URL (GitHub → Settings → Secrets and variables → Actions → Variables), lalu jalankan ulang alur kerja "Terbitkan Nura LMS ke GitHub Pages".');
+  }
+  baris.push('');
+  baris.push('ID proyek Apps Script ini: ' + ScriptApp.getScriptId());
+  try {
+    var id = PropertiesService.getScriptProperties().getProperty('DB_ID');
+    if (id) baris.push('Database: ' + SpreadsheetApp.openById(id).getName());
+  } catch (e) { /* abaikan */ }
+  var teks = baris.join('\n');
+  try {
+    SpreadsheetApp.getUi().alert('Cek versi server Nura LMS', teks, SpreadsheetApp.getUi().ButtonSet.OK);
+  } catch (e) {
+    console.log(teks);
+  }
+  return { versiBerjalan: berjalan, versiKode: VERSI_KODE_INI_, cocok: berjalan === VERSI_KODE_INI_ };
 }
 
 function menuTautan() {

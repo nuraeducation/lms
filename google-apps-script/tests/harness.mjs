@@ -503,6 +503,7 @@ export function createGas(options = {}) {
   const ScriptApp = {
     WeekDay: { MONDAY: "MONDAY", TUESDAY: "TUESDAY", WEDNESDAY: "WEDNESDAY", THURSDAY: "THURSDAY", FRIDAY: "FRIDAY", SATURDAY: "SATURDAY", SUNDAY: "SUNDAY" },
     getOAuthToken: () => "token-tiruan-drive",
+    getScriptId: () => "1TiruanIdProyekAppsScript",
     getProjectTriggers: () => vmArray(triggers),
     deleteTrigger: (t) => triggers.splice(triggers.indexOf(t), 1),
     newTrigger: (fn) => {

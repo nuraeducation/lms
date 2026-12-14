@@ -26,4 +26,23 @@ test("versi tampilan = versi server = package.json (dipakai untuk mendeteksi ser
   const cfg = fs.readFileSync(new URL("../src/00_Config.js", import.meta.url), "utf8");
   assert.equal(/var VERSI_TAMPILAN = '([\d.]+)';/.exec(app)[1], pkg.version);
   assert.equal(/VERSI: '([\d.]+)'/.exec(cfg)[1], pkg.version);
+  const main = fs.readFileSync(new URL("../src/10_Main.js", import.meta.url), "utf8");
+  assert.equal(/var VERSI_KODE_INI_ = '([\d.]+)';/.exec(main)[1], pkg.version);
+});
+
+test("cekVersi: mendeteksi kode LMS lama di file lain yang menimpa kode baru", () => {
+  const g = createGas({ bundle: true, withUi: true });
+  seedDemo(g);
+  const baik = g.ctx.cekVersi();
+  assert.equal(baik.cocok, true);
+  assert.match(g.ui.alerts.at(-1).msg, /✅ Kode di proyek ini versi[\s\S]*Kelola penerapan[\s\S]*ID proyek Apps Script ini: 1TiruanIdProyekAppsScript/);
+  // Tiru file Code.gs versi 1.3.0 yang dimuat setelah Kode.gs: APP ikut tertimpa.
+  g.ctx.APP.VERSI = "1.3.0";
+  const lama = g.ctx.cekVersi();
+  assert.equal(lama.cocok, false);
+  assert.equal(lama.versiBerjalan, "1.3.0");
+  assert.match(g.ui.alerts.at(-1).msg, /MASALAH DITEMUKAN: kode yang berjalan versi 1\.3\.0[\s\S]*sisakan hanya Kode\.gs dan Index\.html/);
+  // Pengunjung anonim (google.script.run tanpa login Google) tidak dapat menjalankannya.
+  g.users.active = "";
+  assert.throws(() => g.ctx.cekVersi(), /pemilik\/editor/);
 });
