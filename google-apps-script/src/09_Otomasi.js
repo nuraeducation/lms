@@ -105,20 +105,30 @@ function tandaiPertemuanSelesai_() {
   );
 }
 
-/** Kuis yang waktunya sudah habis tetapi belum dikumpulkan akan dikumpulkan otomatis (tanpa jawaban). */
+/**
+ * Kuis yang waktunya sudah habis tetapi belum dikumpulkan akan dikumpulkan otomatis (kuis biasa: tanpa jawaban;
+ * ujian CBT: dengan jawaban yang sudah tersimpan otomatis).
+ */
 function selesaikanKuisKedaluwarsa_() {
   var evaluasi = indeksBy_(dbSemua_('Evaluasi'));
   var now = Date.now();
   var ubah = [];
+  var cbt = 0;
   dbFilter_('Jawaban', function (j) { return j.status === 'DIKERJAKAN'; }).forEach(function (j) {
     var ev = evaluasi[j.evaluasiId];
     if (!ev) return;
     var batas = batasWaktuKuis_(ev, j);
     if (!batas || now <= new Date(batas).getTime() + APP.TOLERANSI_KUIS_DETIK * 1000) return;
+    if (ev.cbt) {
+      // Ujian CBT: jawaban yang tersimpan otomatis tetap dinilai.
+      cbtMajukanWaktu_(ev, j, now);
+      cbt++;
+      return;
+    }
     var n = nilaiKuis_(soalEvaluasi_(ev.id), Object.assign({}, j, { jawaban: {}, skorEsai: {}, nilaiManual: null }));
     ubah.push({ id: j.id, jawaban: {}, dikumpulkan: sekarangIso_(), terlambat: true, nilaiOtomatis: n.nilaiOtomatis, nilaiAkhir: n.nilaiAkhir, status: n.status });
   });
-  return dbUbahBanyak_('Jawaban', ubah);
+  return dbUbahBanyak_('Jawaban', ubah) + cbt;
 }
 
 function bersihkanSesi_() {

@@ -334,51 +334,170 @@ function materiBentrok(pesan) {
 VIEWS.evaluasi = {
   render: function (el) {
     return rpc('trainer.evaluasi').then(function (list) {
-      el.innerHTML = pageHead('Evaluasi', 'Buat kuis (dinilai otomatis) atau tugas/latihan soal, lampirkan file apa saja, lalu olah hasilnya.', '<button class="btn" id="baru">' + ikon('plus') + 'Buat evaluasi</button>') +
+      el.innerHTML = pageHead('Evaluasi', 'Buat kuis (dinilai otomatis), ujian CBT, atau tugas/latihan soal, lampirkan file apa saja, lalu olah hasilnya.', '<button class="btn sec" id="baru-cbt">' + ikon('plus') + 'Ujian CBT</button><button class="btn" id="baru">' + ikon('plus') + 'Buat evaluasi</button>') +
         '<div class="card"><div class="table-wrap"><table class="t kartu-hp"><thead><tr><th>Judul</th><th>Kelas</th><th>Jenis</th><th>Tenggat</th><th>Terkumpul</th><th>Perlu dinilai</th><th>Rata-rata</th><th>Status</th><th></th></tr></thead><tbody>' +
         (list.length ? list.map(function (e) {
-          return '<tr><td><b>' + esc(e.judul) + '</b>' + (e.mapel ? '<div class="muted small">' + esc(e.mapel) + '</div>' : '') + '</td><td>' + esc(e.kelasNama) + '</td><td>' + (e.tipe === 'KUIS' ? 'Kuis · ' + e.jumlahSoal + ' soal' : labelTipeEv(e.tipe)) + ((e.lampiran || []).length ? ' <span class="muted small" title="Lampiran">📎' + e.lampiran.length + '</span>' : '') +
+          return '<tr><td><b>' + esc(e.judul) + '</b>' + (e.mapel ? '<div class="muted small">' + esc(e.mapel) + '</div>' : '') + '</td><td>' + esc(e.kelasNama) + '</td><td>' + (e.tipe === 'KUIS' ? labelEv(e) + ' · ' + e.jumlahSoal + ' soal' : labelTipeEv(e.tipe)) + ((e.lampiran || []).length ? ' <span class="muted small" title="Lampiran">📎' + e.lampiran.length + '</span>' : '') +
             '</td><td class="nowrap small">' + (e.tenggat ? fmtWaktu(e.tenggat) : '–') + '</td><td>' + e.dikumpulkan + ' / ' + e.jumlahSiswa + '</td><td>' + (e.perluDinilai ? '<span class="badge b-warn">' + e.perluDinilai + '</span>' : '0') +
             '</td><td>' + nilaiSel(e.rataRata) + '</td><td>' + (e.terbit ? '<span class="badge b-ok">Terbit</span>' : '<span class="badge">Draf</span>') + '</td>' +
-            '<td class="right nowrap"><button class="btn sm" data-hasil="' + esc(e.id) + '">Hasil</button> <button class="btn sm out" data-ubah="' + esc(e.id) + '">Ubah</button></td></tr>';
+            '<td class="right nowrap">' + (e.cbt ? '<button class="btn sm sec" data-pantau="' + esc(e.id) + '">Pantau</button> ' : '') + '<button class="btn sm" data-hasil="' + esc(e.id) + '">Hasil</button> <button class="btn sm out" data-ubah="' + esc(e.id) + '">Ubah</button></td></tr>';
         }).join('') : '<tr><td colspan="9">' + kosongHtml('Belum ada evaluasi.') + '</td></tr>') + '</tbody></table></div></div>';
       $('#baru', el).onclick = function () { go('evaluasi-edit'); };
+      $('#baru-cbt', el).onclick = function () { go('evaluasi-edit', { cbt: 1 }); };
+      $all('[data-pantau]', el).forEach(function (b) { b.onclick = function () { go('evaluasi-pantau', { id: b.dataset.pantau }); }; });
       $all('[data-hasil]', el).forEach(function (b) { b.onclick = function () { go('evaluasi-hasil', { id: b.dataset.hasil }); }; });
       $all('[data-ubah]', el).forEach(function (b) { b.onclick = function () { go('evaluasi-edit', { id: b.dataset.ubah }); }; });
     });
   },
 };
 
-/** Ubah teks tempelan menjadi daftar soal. Opsi benar ditandai * di akhir atau "Kunci: B". */
+var CONTOH_TEMPEL_SOAL = 'Bagian: TWK\n1. Pancasila disahkan pada tanggal …\nA. 17 Agustus 1945\nB. 18 Agustus 1945 *\nC. 1 Juni 1945\nPembahasan: Disahkan PPKI pada 18 Agustus 1945.\n\n' +
+  '2. Pilih semua bilangan prima.\nA. 2 *\nB. 4\nC. 5 *\n\nBagian: TIU\n3. Tentukan benar atau salah.\n- 2 + 2 = 4 [B]\n- 3 × 3 = 6 [S]\n\n' +
+  '4. 25% dari 1.200 adalah …\nJawaban: 300 | tiga ratus\n\nBagian: TKP\n5. Rekan kerja kesulitan menyelesaikan tugas. Sikap saya …\nA. Membiarkan saja [1]\nB. Membantu bila diminta [3]\nC. Menawarkan bantuan [5]\n\n' +
+  '6. Jelaskan pengertian logaritma!\nBobot: 5';
+
+/**
+ * Ubah teks tempelan menjadi daftar soal → { soal, bagian }.
+ * - Pilihan "A. …"; tanda * (awal/akhir) atau baris "Kunci: B" = jawaban benar.
+ *   Lebih dari satu * atau "Kunci: A, C" = pilihan ganda kompleks.
+ * - "A. teks [5]" = poin per pilihan (mis. TKP).
+ * - Pernyataan diakhiri [B]/[S] = soal Benar/Salah.
+ * - "Jawaban: 300 | tiga ratus" tanpa pilihan = isian singkat; tanpa pilihan & jawaban = esai.
+ * - "Bagian: TWK" = soal berikutnya masuk bagian TWK. "Bobot: 2" = bobot soal.
+ */
 function parseTempelSoal(teks) {
-  var blok = String(teks || '').replace(/\r/g, '').split(/\n\s*\n|\n(?=\s*\d+[.)]\s)/).map(function (b) { return b.trim(); }).filter(Boolean);
-  return blok.map(function (b) {
+  var blok = String(teks || '').replace(/\r/g, '').split(/\n\s*\n|\n(?=\s*\d+[.)]\s)|\n(?=\s*bagian\s*[:=])/i)
+    .map(function (b) { return b.trim(); }).filter(Boolean);
+  var bagianKini = '';
+  var bagian = [];
+  var soal = [];
+  blok.forEach(function (b) {
     var baris = b.split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
-    var q = { tipe: 'PG', pertanyaan: '', opsi: [], kunci: null, bobot: 1, pembahasan: '' };
+    var q = { tipe: 'PG', pertanyaan: '', opsi: [], kunci: null, kunciJamak: null, poinOpsi: null, bobot: 1, pembahasan: '', bagian: '' };
     var teksSoal = [];
+    var benar = [];
+    var poin = [];
+    var adaPoin = false;
+    var pernyataan = [];
+    var nilaiBs = [];
+    var isian = null;
+    var kunciTeks = '';
     baris.forEach(function (l) {
-      var mOpsi = /^\*?\s*([A-Fa-f])[.)]\s+(.*)$/.exec(l);
-      var mKunci = /^kunci\s*[:=]\s*([A-Fa-f])\b/i.exec(l);
-      var mBahas = /^pembahasan\s*[:=]\s*(.*)$/i.exec(l);
-      if (mOpsi && !mBahas) {
-        var isi = mOpsi[2];
-        var benar = /^\*/.test(l) || /\*\s*$/.test(isi);
-        isi = isi.replace(/\s*\*\s*$/, '');
-        if (benar) q.kunci = q.opsi.length;
-        q.opsi.push(isi);
-      } else if (mKunci) {
-        q.kunci = mKunci[1].toUpperCase().charCodeAt(0) - 65;
-      } else if (mBahas) {
-        q.pembahasan = mBahas[1];
-      } else if (!q.opsi.length) {
-        teksSoal.push(l);
+      var m;
+      if ((m = /^bagian\s*[:=]\s*(.+)$/i.exec(l))) {
+        bagianKini = m[1].trim().slice(0, 60);
+        if (bagian.indexOf(bagianKini) < 0) bagian.push(bagianKini);
+        return;
       }
+      if ((m = /^pembahasan\s*[:=]\s*(.*)$/i.exec(l))) { q.pembahasan = m[1]; return; }
+      if ((m = /^kunci\s*[:=]\s*(.+)$/i.exec(l))) { kunciTeks = m[1]; return; }
+      if ((m = /^jawaban\s*[:=]\s*(.+)$/i.exec(l))) { isian = m[1].split('|').map(function (x) { return x.trim(); }).filter(Boolean); return; }
+      if ((m = /^(bobot|poin)\s*[:=]\s*(\d+(?:[.,]\d+)?)/i.exec(l))) { q.bobot = Number(m[2].replace(',', '.')); return; }
+      if ((m = /^(?:[-•]|[A-Ja-j][.)]|\d+[.)])\s+(.*?)\s*\[\s*(B|S|Benar|Salah)\s*\]\s*$/i.exec(l)) && (teksSoal.length || pernyataan.length)) {
+        pernyataan.push(m[1]);
+        nilaiBs.push(/^b/i.test(m[2]));
+        return;
+      }
+      if ((m = /^\*?\s*([A-Ha-h])[.)]\s+(.*)$/.exec(l)) && !pernyataan.length) {
+        var isi = m[2];
+        if (/^\*/.test(l) || /\*\s*$/.test(isi)) benar.push(q.opsi.length);
+        isi = isi.replace(/\s*\*\s*$/, '');
+        var mp = /\s*\[\s*(\d+(?:[.,]\d+)?)\s*\]\s*$/.exec(isi);
+        if (mp) {
+          adaPoin = true;
+          poin[q.opsi.length] = Number(mp[1].replace(',', '.'));
+          isi = isi.slice(0, mp.index);
+        }
+        q.opsi.push(isi);
+        return;
+      }
+      if (!q.opsi.length && !pernyataan.length) teksSoal.push(l);
     });
     q.pertanyaan = teksSoal.join('\n').replace(/^\d+[.)]\s*/, '');
-    if (!q.opsi.length) q.tipe = 'ESAI';
-    if (q.tipe === 'PG' && q.kunci === null) q.kunci = 0;
-    return q;
+    if (!q.pertanyaan && !q.opsi.length && !pernyataan.length && !isian) return;
+    var hurufKunci = (String(kunciTeks).toUpperCase().match(/\b[A-H]\b/g) || []).map(function (h) { return h.charCodeAt(0) - 65; });
+    if (pernyataan.length) {
+      q.tipe = 'BS';
+      q.opsi = pernyataan;
+      q.kunciJamak = nilaiBs;
+    } else if (q.opsi.length) {
+      var set = benar.concat(hurufKunci).filter(function (k, n, arr) { return k < q.opsi.length && arr.indexOf(k) === n; }).sort(function (a, c) { return a - c; });
+      if (adaPoin) {
+        q.poinOpsi = q.opsi.map(function (o, j) { return poin[j] || 0; });
+        q.kunci = q.poinOpsi.indexOf(Math.max.apply(null, q.poinOpsi));
+      } else if (set.length > 1) {
+        q.tipe = 'PGK';
+        q.kunciJamak = set;
+      } else {
+        q.kunci = set.length ? set[0] : 0;
+      }
+    } else if (isian || kunciTeks) {
+      q.tipe = 'ISIAN';
+      q.kunciJamak = isian || String(kunciTeks).split('|').map(function (x) { return x.trim(); }).filter(Boolean);
+    } else {
+      q.tipe = 'ESAI';
+    }
+    q.bagian = bagianKini;
+    soal.push(q);
   });
+  return { soal: soal, bagian: bagian };
+}
+
+/** Ubah tipe soal di editor tanpa membuang isian yang masih relevan. */
+function ubahTipeSoal(q, tipe) {
+  var lama = q.tipe;
+  if (lama === tipe) return;
+  if ((tipe === 'PG' || tipe === 'PGK' || tipe === 'BS') && !(q.opsi || []).filter(Boolean).length) q.opsi = tipe === 'BS' ? ['', ''] : ['', '', '', ''];
+  if (tipe === 'PG') {
+    q.kunci = lama === 'PGK' && (q.kunciJamak || []).length ? q.kunciJamak[0] : typeof q.kunci === 'number' ? q.kunci : 0;
+    q.kunciJamak = null;
+  } else if (tipe === 'PGK') {
+    q.kunciJamak = lama === 'PG' && typeof q.kunci === 'number' ? [q.kunci] : [];
+  } else if (tipe === 'BS') {
+    q.kunciJamak = q.opsi.map(function () { return null; });
+  } else if (tipe === 'ISIAN') {
+    q.kunciJamak = [];
+  } else {
+    q.kunciJamak = null;
+  }
+  if (tipe !== 'PG') { q.kunci = null; q.poinOpsi = null; }
+  q.tipe = tipe;
+}
+
+function tokenAcak() {
+  var huruf = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  var t = '';
+  for (var i = 0; i < 6; i++) t += huruf.charAt(Math.floor(Math.random() * huruf.length));
+  return t;
+}
+
+/** Editor pilihan/pernyataan untuk soal PG, PG kompleks, dan Benar/Salah. */
+function opsiEditorHtml(q, i) {
+  var maks = q.tipe === 'BS' ? 10 : q.tipe === 'PGK' ? 8 : 6;
+  var poin = q.tipe === 'PG' && Array.isArray(q.poinOpsi);
+  var min = q.tipe === 'BS' ? 1 : 2;
+  var baris = q.opsi.map(function (o, j) {
+    var tanda = '';
+    if (poin) {
+      var pv = q.poinOpsi[j];
+      tanda = '<input class="input poin-input" type="number" min="0" max="100" step="any" data-poin="' + j + '" value="' + esc(pv === null || pv === undefined ? '' : pv) + '" placeholder="poin" title="Poin pilihan ' + huruf(j) + '" aria-label="Poin pilihan ' + huruf(j) + '">';
+    } else if (q.tipe === 'PG') {
+      tanda = '<input type="radio" class="tanda-kunci" name="kunci-' + i + '" data-kunci="' + j + '"' + (q.kunci === j ? ' checked' : '') + ' title="Tandai sebagai jawaban benar" aria-label="Jawaban benar ' + huruf(j) + '">';
+    } else if (q.tipe === 'PGK') {
+      tanda = '<input type="checkbox" class="tanda-kunci" data-kunci-jamak="' + j + '"' + ((q.kunciJamak || []).indexOf(j) >= 0 ? ' checked' : '') + ' title="Tandai sebagai jawaban benar" aria-label="Jawaban benar ' + huruf(j) + '">';
+    }
+    var nilai = (q.kunciJamak || [])[j];
+    var bs = q.tipe === 'BS' ? '<span class="seg seg-bs"><label><input type="radio" name="bs-' + i + '-' + j + '" data-bs="' + j + '" value="1"' + (nilai === true ? ' checked' : '') + '><span>Benar</span></label>' +
+      '<label><input type="radio" name="bs-' + i + '-' + j + '" data-bs="' + j + '" value="0"' + (nilai === false ? ' checked' : '') + '><span>Salah</span></label></span>' : '';
+    return '<div class="opsi-edit">' + tanda + '<b class="opsi-huruf">' + (q.tipe === 'BS' ? j + 1 : huruf(j)) + '</b>' +
+      '<input class="input" data-opsi="' + j + '" value="' + esc(o) + '" placeholder="' + (q.tipe === 'BS' ? 'Pernyataan ' + (j + 1) : 'Pilihan ' + huruf(j)) + '">' + bs +
+      (q.opsi.length > min ? '<button class="btn icon sm ghost" data-delopsi="' + j + '" title="Hapus" aria-label="Hapus">✕</button>' : '') + '</div>';
+  }).join('');
+  var bantu = q.tipe === 'PG' ? (poin ? 'isi poin tiap pilihan; pilihan berpoin tertinggi menjadi kunci' : 'pilih bulatan untuk menandai jawaban benar') :
+    q.tipe === 'PGK' ? 'centang semua jawaban benar; skor penuh bila pilihan siswa tepat sama' : 'tentukan Benar/Salah tiap pernyataan; skor penuh bila semuanya tepat';
+  return baris + '<div class="opsi-bantu">' + (q.opsi.length < maks ? '<button class="linkbtn small" data-addopsi>+ Tambah ' + (q.tipe === 'BS' ? 'pernyataan' : 'pilihan') + '</button> ' : '') +
+    '<span class="muted small">· ' + bantu + '</span>' +
+    (q.tipe === 'PG' ? '<label class="check small"><input type="checkbox" data-pakai-poin' + (poin ? ' checked' : '') + '><span>Poin per pilihan (mis. TKP)</span></label>' : '') + '</div>';
 }
 
 VIEWS['evaluasi-edit'] = {
@@ -388,87 +507,220 @@ VIEWS['evaluasi-edit'] = {
     return Promise.all([muat, rpc('kelas.daftar')]).then(function (r) {
       var d = r[0];
       var kelas = r[1];
-      var ev = d ? d.evaluasi : { tipe: 'KUIS', kkm: 70, tampilkanKunci: true, kelasId: kelas.length ? kelas[0].id : '' };
-      var soal = d ? d.soal.map(function (q) { return { id: q.id, tipe: q.tipe, pertanyaan: q.pertanyaan, opsi: (q.opsi || []).slice(), kunci: q.kunci, bobot: q.bobot, pembahasan: q.pembahasan, lampiran: q.lampiran || null }; }) : [];
+      var ev = d ? d.evaluasi : { tipe: 'KUIS', cbt: !!params.cbt, kkm: 70, tampilkanKunci: !params.cbt, kelasId: kelas.length ? kelas[0].id : '', maksPelanggaran: params.cbt ? 3 : 0, kunciPerangkat: !!params.cbt, acakOpsi: !!params.cbt };
+      var salin = function (x) { return Array.isArray(x) ? x.slice() : x === undefined ? null : x; };
+      var soal = d ? d.soal.map(function (q) {
+        return {
+          id: q.id, tipe: q.tipe || 'PG', pertanyaan: q.pertanyaan, opsi: (q.opsi || []).slice(), kunci: q.kunci, kunciJamak: salin(q.kunciJamak), poinOpsi: salin(q.poinOpsi),
+          bobot: q.bobot, pembahasan: q.pembahasan, lampiran: q.lampiran || null, bagian: q.bagian || '',
+        };
+      }) : [];
+      var bagian = (ev.bagian || []).map(function (b) { return { nama: b.nama, durasiMenit: b.durasiMenit || '', ambang: b.ambang === null || b.ambang === undefined ? '' : b.ambang }; });
       var lampiran = (ev.lampiran || []).slice();
       if (!kelas.length) {
         el.innerHTML = alertHtml('Anda belum memiliki kelas. Minta admin menambahkan Anda sebagai trainer kelas.', 'warn');
         return;
       }
+      var jenisAwal = ev.tipe === 'TUGAS' ? 'TUGAS' : ev.cbt ? 'CBT' : 'KUIS';
+      var radioJenis = function (v, teks) { return '<label><input type="radio" name="tipe" value="' + v + '"' + (jenisAwal === v ? ' checked' : '') + '><span>' + teks + '</span></label>'; };
+      var cek = function (nama, teks, nyala, attr) { return '<label class="check"' + (attr || '') + '><input type="checkbox" name="' + nama + '"' + (nyala ? ' checked' : '') + '><span>' + teks + '</span></label>'; };
       el.innerHTML = '<button class="linkbtn" id="kembali">← Kembali ke daftar evaluasi</button><div style="height:10px"></div>' +
-        pageHead(d ? 'Ubah evaluasi' : 'Buat evaluasi', d && d.jumlahJawaban ? '<span class="badge b-warn">' + d.jumlahJawaban + ' siswa sudah mengerjakan</span> Perubahan kunci jawaban akan menghitung ulang nilai otomatis.' : '') +
+        pageHead(d ? 'Ubah evaluasi' : 'Buat evaluasi', d && d.jumlahJawaban ? '<span class="badge b-warn">' + d.jumlahJawaban + ' siswa sudah mengerjakan</span> Perubahan kunci jawaban akan menghitung ulang nilai otomatis.' : '',
+          d && ev.cbt ? '<button class="btn sec" id="ke-pantau">📡 Pantau ujian</button>' : '') +
         '<div class="grid g-main"><div class="stack"><div class="card"><div class="card-body"><form class="form" id="form-ev">' +
         '<div class="row"><label class="field"><span>Kelas</span><select class="input" name="kelasId">' + opsiHtml(kelas, ev.kelasId) + '</select></label>' +
         '<label class="field"><span>Mata pelajaran</span><input class="input" name="mapel" value="' + esc(ev.mapel || '') + '"></label></div>' +
         '<label class="field"><span>Judul</span><input class="input" name="judul" required maxlength="200" value="' + esc(ev.judul || '') + '"></label>' +
-        '<div class="field"><span>Jenis</span><div class="seg"><label><input type="radio" name="tipe" value="KUIS"' + (ev.tipe === 'KUIS' ? ' checked' : '') + '><span>Kuis (dinilai otomatis)</span></label>' +
-        '<label><input type="radio" name="tipe" value="TUGAS"' + (ev.tipe === 'TUGAS' ? ' checked' : '') + '><span>Tugas / latihan soal (dinilai trainer)</span></label></div></div>' +
+        '<div class="field"><span>Jenis</span><div class="seg seg-jenis">' + radioJenis('KUIS', 'Kuis (dinilai otomatis)') + radioJenis('CBT', 'Ujian CBT (token & pengawasan)') +
+        radioJenis('TUGAS', 'Tugas / latihan soal (dinilai trainer)') + '</div><small id="info-jenis"></small></div>' +
         '<label class="field"><span>Petunjuk</span><textarea class="input" name="deskripsi" rows="4">' + esc(ev.deskripsi || '') + '</textarea></label></form>' +
         '<div class="field" style="margin-top:14px"><span>Lampiran <span class="muted small">— file soal, lembar kerja, gambar, audio listening, video, dll.</span></span>' +
         '<div class="lamp-list" id="lampiran-ev"></div>' +
         '<div><label class="btn sm sec file-btn" id="label-lamp-ev">' + ikon('plus') + 'Tambah file<input type="file" multiple id="file-lamp-ev"></label></div>' +
         '<small id="info-lamp-ev"></small></div></div></div>' +
-        '<div class="card" id="kartu-soal"><div class="card-head"><h2>Soal (<span id="jml">0</span>)</h2><div class="actions"><button class="btn sm out" id="tempel">Tempel soal</button><button class="btn sm sec" id="add-pg">' + ikon('plus') + 'Pilihan ganda</button><button class="btn sm sec" id="add-esai">' + ikon('plus') + 'Esai</button></div></div><div class="card-body" id="daftar-soal"></div></div></div>' +
+        '<div class="card" id="kartu-bagian"><div class="card-head"><h2>Bagian / subtes <span class="muted small">(opsional)</span></h2><button class="btn sm sec" id="add-bagian">' + ikon('plus') + 'Bagian</button></div>' +
+        '<div class="card-body"><p class="muted small" style="margin-bottom:10px">Kelompokkan soal per subtes, mis. <b>TWK, TIU, TKP</b> (SKD) atau <b>PU, PPU, PBM, PK</b> (UTBK). <b>Ambang batas</b> = skor minimal tiap bagian (passing grade); siswa melihat skor per bagian di hasilnya.</p><div id="daftar-bagian"></div></div></div>' +
+        '<div class="card" id="kartu-soal"><div class="card-head"><h2>Soal (<span id="jml">0</span>)</h2><div class="actions"><button class="btn sm out" id="tempel">Tempel soal</button>' +
+        '<button class="btn sm sec" id="add-pg">' + ikon('plus') + 'Pilihan ganda</button><button class="btn sm sec" id="add-pgk">' + ikon('plus') + 'PG kompleks</button>' +
+        '<button class="btn sm sec" id="add-bs">' + ikon('plus') + 'Benar/Salah</button><button class="btn sm sec" id="add-isian">' + ikon('plus') + 'Isian</button>' +
+        '<button class="btn sm sec" id="add-esai">' + ikon('plus') + 'Esai</button></div></div><div class="card-body" id="daftar-soal"></div></div></div>' +
         '<div class="card" style="align-self:start"><div class="card-head"><h2>Pengaturan</h2></div><div class="card-body"><form class="form" id="form-atur">' +
         '<label class="field"><span>Dibuka mulai</span><input class="input" type="datetime-local" name="mulai" value="' + esc(ev.mulaiLokal || '') + '"><small>Kosongkan agar langsung terbuka.</small></label>' +
-        '<label class="field"><span>Tenggat</span><input class="input" type="datetime-local" name="tenggat" value="' + esc(ev.tenggatLokal || '') + '"></label>' +
-        '<label class="field" data-kuis><span>Durasi pengerjaan (menit)</span><input class="input" type="number" name="durasiMenit" min="1" max="600" value="' + esc(ev.durasiMenit || '') + '"><small>Kosongkan bila tanpa batas waktu.</small></label>' +
+        '<label class="field"><span>Tenggat</span><input class="input" type="datetime-local" name="tenggat" value="' + esc(ev.tenggatLokal || '') + '"><small data-cbt>Ujian tidak dapat dimulai setelah tenggat; yang sedang mengerjakan dikumpulkan otomatis.</small></label>' +
+        '<label class="field" data-kuis><span>Durasi pengerjaan (menit)</span><input class="input" type="number" name="durasiMenit" min="1" max="600" value="' + esc(ev.durasiMenit || '') + '"><small id="info-durasi">Kosongkan bila tanpa batas waktu.</small></label>' +
         '<label class="field"><span>KKM (nilai ketuntasan)</span><input class="input" type="number" name="kkm" min="0" max="100" value="' + esc(ev.kkm === null || ev.kkm === undefined ? 70 : ev.kkm) + '"></label>' +
-        '<label class="check" data-kuis><input type="checkbox" name="acakSoal"' + (ev.acakSoal ? ' checked' : '') + '><span>Acak urutan soal</span></label>' +
-        '<label class="check" data-kuis><input type="checkbox" name="tampilkanKunci"' + (ev.tampilkanKunci ? ' checked' : '') + '><span>Tampilkan kunci & pembahasan setelah dikumpulkan</span></label>' +
-        '<label class="check"><input type="checkbox" name="terbit"' + (ev.terbit ? ' checked' : '') + '><span><b>Terbitkan</b> (terlihat oleh siswa)</span></label>' +
+        cek('acakSoal', 'Acak urutan soal', ev.acakSoal, ' data-kuis') +
+        cek('acakOpsi', 'Acak urutan pilihan jawaban', ev.acakOpsi, ' data-kuis') +
+        cek('tampilkanKunci', 'Tampilkan kunci & pembahasan setelah dikumpulkan', ev.tampilkanKunci, ' data-kuis') +
+        cek('sembunyikanNilai', 'Sembunyikan nilai sampai diumumkan', ev.sembunyikanNilai, ' data-kuis') +
+        '<fieldset class="atur-cbt" data-cbt><legend>Ujian CBT</legend>' +
+        '<label class="field"><span>Token ujian</span><span class="actions baris-token"><input class="input token-input" name="token" maxlength="12" autocomplete="off" spellcheck="false" value="' + esc(ev.token || '') + '" placeholder="Tanpa token">' +
+        '<button type="button" class="btn sm out" id="acak-token">Acak</button></span><small>Diberikan pengawas saat ujian dimulai. Dapat diganti kapan saja di halaman Pantau.</small></label>' +
+        '<label class="field"><span>Kunci ujian setelah keluar halaman (kali)</span><input class="input" type="number" name="maksPelanggaran" min="0" max="50" value="' + esc(ev.maksPelanggaran || 0) + '"><small>0 = hanya dicatat, ujian tidak dikunci.</small></label>' +
+        '<label class="field"><span>Waktu minimal sebelum selesai (menit)</span><input class="input" type="number" name="minMenit" min="0" max="600" value="' + esc(ev.minMenit || 0) + '"><small>0 = siswa boleh selesai kapan saja.</small></label>' +
+        cek('kunciPerangkat', 'Kunci ke satu perangkat (pindah perangkat harus diizinkan pengawas)', ev.kunciPerangkat) +
+        cek('waktuPerBagian', 'Tiap bagian punya waktu sendiri (dikerjakan berurutan, seperti UTBK)', ev.waktuPerBagian) + '</fieldset>' +
+        cek('terbit', '<b>Terbitkan</b> (terlihat oleh siswa)', ev.terbit) +
         '<button class="btn" type="submit" style="height:42px">Simpan evaluasi</button>' +
         (d ? '<button class="btn ghost" type="button" id="hapus" style="color:var(--danger)">Hapus evaluasi</button>' : '') + '</form></div></div></div>';
 
-      var gambar = function () {
+      var formEv = $('#form-ev', el);
+      var formAtur = $('#form-atur', el);
+      var jenis = function () { return bacaForm(formEv).tipe; };
+      var perBagian = function () { return jenis() === 'CBT' && $('[name=waktuPerBagian]', formAtur).checked; };
+      var namaBagian = function () { return bagian.map(function (b) { return b.nama; }); };
+
+      var gambarBagian = function () {
+        var waktu = perBagian();
+        $('#daftar-bagian', el).innerHTML = bagian.length ? '<div class="table-wrap"><table class="t tabel-bagian"><thead><tr><th>Nama bagian</th>' + (waktu ? '<th>Waktu (menit)</th>' : '') +
+          '<th>Ambang batas</th><th>Soal</th><th></th></tr></thead><tbody>' +
+          bagian.map(function (b, i) {
+            var n = soal.filter(function (q) { return q.bagian === b.nama; }).length;
+            return '<tr data-b="' + i + '"><td><input class="input" data-bf="nama" maxlength="60" value="' + esc(b.nama) + '" placeholder="mis. TWK" aria-label="Nama bagian"></td>' +
+              (waktu ? '<td><input class="input angka" type="number" min="1" max="600" data-bf="durasiMenit" value="' + esc(b.durasiMenit) + '" aria-label="Waktu bagian (menit)"></td>' : '') +
+              '<td><input class="input angka" type="number" min="0" step="any" data-bf="ambang" value="' + esc(b.ambang) + '" placeholder="–" aria-label="Ambang batas"></td>' +
+              '<td>' + n + '</td><td class="right nowrap"><button type="button" class="btn icon sm ghost" data-bup title="Naik">↑</button><button type="button" class="btn icon sm ghost" data-bdown title="Turun">↓</button>' +
+              '<button type="button" class="btn icon sm ghost" data-bdel title="Hapus bagian" style="color:var(--danger)">✕</button></td></tr>';
+          }).join('') + '</tbody></table></div>' : '<p class="muted small">Belum ada bagian — semua soal menjadi satu kelompok.</p>';
+        $all('tr[data-b]', el).forEach(function (tr) {
+          var i = +tr.dataset.b;
+          var b = bagian[i];
+          $all('[data-bf]', tr).forEach(function (inp) {
+            inp.oninput = function () {
+              if (inp.dataset.bf === 'nama') {
+                var lama = b.nama;
+                b.nama = inp.value;
+                soal.forEach(function (q) { if (q.bagian === lama) q.bagian = b.nama; });
+              } else {
+                b[inp.dataset.bf] = inp.value;
+                if (inp.dataset.bf === 'durasiMenit') aturDurasi();
+              }
+            };
+            if (inp.dataset.bf === 'nama') inp.onchange = function () { gambarSoal(); };
+          });
+          $('[data-bup]', tr).onclick = function () { if (i > 0) { bagian.splice(i - 1, 0, bagian.splice(i, 1)[0]); gambarBagian(); } };
+          $('[data-bdown]', tr).onclick = function () { if (i < bagian.length - 1) { bagian.splice(i + 1, 0, bagian.splice(i, 1)[0]); gambarBagian(); } };
+          $('[data-bdel]', tr).onclick = function () {
+            soal.forEach(function (q) { if (q.bagian === b.nama) q.bagian = ''; });
+            bagian.splice(i, 1);
+            gambarBagian();
+            gambarSoal();
+          };
+        });
+        aturDurasi();
+      };
+      var aturDurasi = function () {
+        var inp = $('[name=durasiMenit]', formAtur);
+        var info = $('#info-durasi', el);
+        if (perBagian()) {
+          inp.disabled = true;
+          inp.value = bagian.reduce(function (n, b) { return n + (Number(b.durasiMenit) || 0); }, 0) || '';
+          info.textContent = 'Otomatis: jumlah waktu semua bagian.';
+        } else {
+          inp.disabled = false;
+          info.textContent = 'Kosongkan bila tanpa batas waktu.';
+        }
+      };
+
+      var gambarSoal = function () {
         $('#jml', el).textContent = soal.length;
+        var nb = namaBagian();
         $('#daftar-soal', el).innerHTML = soal.length ? soal.map(function (q, i) {
+          var poin = q.tipe === 'PG' && Array.isArray(q.poinOpsi);
+          var pilihBagian = nb.length ? '<select class="input sm-input" data-f="bagian" aria-label="Bagian soal">' + (nb.indexOf(q.bagian) < 0 ? '<option value="">— pilih bagian —</option>' : '') +
+            nb.map(function (n) { return '<option' + (n === q.bagian ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>' : '';
           var html = '<div class="q" data-i="' + i + '"><div class="q-head"><div class="q-num">' + (i + 1) + '</div><div class="grow form" style="gap:10px">' +
-            '<div class="actions" style="justify-content:space-between"><span class="badge ' + (q.tipe === 'PG' ? 'b-info' : 'b-accent') + '">' + (q.tipe === 'PG' ? 'Pilihan ganda' : 'Esai') + '</span><span class="actions">' +
-            '<label class="small">Bobot <input class="input" style="width:70px;height:30px" type="number" min="1" max="100" data-f="bobot" value="' + esc(q.bobot || 1) + '"></label>' +
+            '<div class="q-alat"><span class="actions"><select class="input sm-input" data-tipe aria-label="Tipe soal">' +
+            ['PG', 'PGK', 'BS', 'ISIAN', 'ESAI'].map(function (t) { return '<option value="' + t + '"' + (q.tipe === t ? ' selected' : '') + '>' + LABEL_TIPE_SOAL[t] + '</option>'; }).join('') + '</select>' + pilihBagian + '</span><span class="actions">' +
+            (poin ? '<span class="small muted">Bobot = poin tertinggi</span>' :
+              '<label class="small">Bobot <input class="input" style="width:70px;height:30px" type="number" min="0.5" max="100" step="any" data-f="bobot" value="' + esc(q.bobot || 1) + '"></label>') +
             '<button class="btn icon sm ghost" data-up title="Naik">↑</button><button class="btn icon sm ghost" data-down title="Turun">↓</button><button class="btn icon sm ghost" data-del title="Hapus" style="color:var(--danger)">✕</button></span></div>' +
             '<textarea class="input" rows="2" data-f="pertanyaan" placeholder="Tulis pertanyaan…">' + esc(q.pertanyaan) + '</textarea>' +
             (q.lampiran ? lampiranHtml(q.lampiran, { pratinjau: true, hapus: i }) :
               '<div><label class="linkbtn small file-btn" data-label-lamp>📎 Lampirkan file ke soal ini (gambar, audio, PDF, dll.)<input type="file" data-lamp-soal></label></div>');
-          if (q.tipe === 'PG') {
-            html += q.opsi.map(function (o, j) {
-              return '<div class="actions" style="flex-wrap:nowrap"><input type="radio" name="kunci-' + i + '" data-kunci="' + j + '"' + (q.kunci === j ? ' checked' : '') + ' title="Tandai sebagai jawaban benar" style="accent-color:var(--ok);width:18px;height:18px">' +
-                '<b style="width:16px">' + String.fromCharCode(65 + j) + '</b><input class="input" data-opsi="' + j + '" value="' + esc(o) + '" placeholder="Pilihan ' + String.fromCharCode(65 + j) + '">' +
-                (q.opsi.length > 2 ? '<button class="btn icon sm ghost" data-delopsi="' + j + '">✕</button>' : '') + '</div>';
-            }).join('') + (q.opsi.length < 6 ? '<div><button class="linkbtn small" data-addopsi>+ Tambah pilihan</button> <span class="muted small">· pilih bulatan untuk menandai jawaban benar</span></div>' : '');
+          if (q.tipe === 'PG' || q.tipe === 'PGK' || q.tipe === 'BS') html += opsiEditorHtml(q, i);
+          if (q.tipe === 'ISIAN') {
+            html += '<label class="field"><span>Jawaban benar</span><input class="input" data-isian value="' + esc((q.kunciJamak || []).join(' | ')) + '" placeholder="mis. 300 | tiga ratus">' +
+              '<small>Pisahkan beberapa jawaban yang diterima dengan tanda <b>|</b>. Huruf besar/kecil & spasi berlebih diabaikan; 3,5 = 3.5 dan 1.000 = 1000.</small></label>';
           }
           return html + '<input class="input" data-f="pembahasan" placeholder="Pembahasan (opsional)" value="' + esc(q.pembahasan || '') + '"></div></div></div>';
-        }).join('') : kosongHtml('Belum ada soal. Tambahkan pilihan ganda, esai, atau tempel banyak soal sekaligus.');
+        }).join('') : kosongHtml('Belum ada soal. Tambahkan soal satu per satu, atau tempel banyak soal sekaligus.');
         $all('.q', el).forEach(function (box) {
           var i = +box.dataset.i;
           var q = soal[i];
-          $all('[data-f]', box).forEach(function (inp) { inp.oninput = function () { q[inp.dataset.f] = inp.dataset.f === 'bobot' ? Number(inp.value) : inp.value; }; });
+          $all('[data-f]', box).forEach(function (inp) {
+            var f = inp.dataset.f;
+            var set = function () { q[f] = f === 'bobot' ? Number(inp.value) : inp.value; };
+            inp.oninput = set;
+            if (f === 'bagian') inp.onchange = function () { set(); gambarBagian(); };
+          });
+          $('[data-tipe]', box).onchange = function () { ubahTipeSoal(q, this.value); gambarSoal(); };
           $all('[data-opsi]', box).forEach(function (inp) { inp.oninput = function () { q.opsi[+inp.dataset.opsi] = inp.value; }; });
           $all('[data-kunci]', box).forEach(function (inp) { inp.onchange = function () { q.kunci = +inp.dataset.kunci; }; });
+          $all('[data-kunci-jamak]', box).forEach(function (inp) {
+            inp.onchange = function () {
+              var j = +inp.dataset.kunciJamak;
+              var set = (q.kunciJamak || []).filter(function (k) { return k !== j; });
+              if (inp.checked) set.push(j);
+              q.kunciJamak = set.sort(function (a, b) { return a - b; });
+            };
+          });
+          $all('[data-bs]', box).forEach(function (inp) {
+            inp.onchange = function () {
+              if (!Array.isArray(q.kunciJamak)) q.kunciJamak = q.opsi.map(function () { return null; });
+              q.kunciJamak[+inp.dataset.bs] = inp.value === '1';
+            };
+          });
+          $all('[data-poin]', box).forEach(function (inp) { inp.oninput = function () { q.poinOpsi[+inp.dataset.poin] = inp.value === '' ? '' : Number(inp.value); }; });
+          var pakaiPoin = $('[data-pakai-poin]', box);
+          if (pakaiPoin) {
+            pakaiPoin.onchange = function () {
+              q.poinOpsi = pakaiPoin.checked ? q.opsi.map(function () { return ''; }) : null;
+              if (!pakaiPoin.checked && typeof q.kunci !== 'number') q.kunci = 0;
+              gambarSoal();
+            };
+          }
+          var isian = $('[data-isian]', box);
+          if (isian) isian.oninput = function () { q.kunciJamak = isian.value.split('|').map(function (x) { return x.trim(); }).filter(Boolean); };
           $all('[data-delopsi]', box).forEach(function (b) {
             b.onclick = function (e) {
               e.preventDefault();
               var j = +b.dataset.delopsi;
               q.opsi.splice(j, 1);
-              if (q.kunci === j) q.kunci = 0;
-              else if (q.kunci > j) q.kunci--;
-              gambar();
+              if (Array.isArray(q.poinOpsi)) q.poinOpsi.splice(j, 1);
+              if (q.tipe === 'PG') {
+                if (q.kunci === j) q.kunci = 0;
+                else if (q.kunci > j) q.kunci--;
+              } else if (q.tipe === 'PGK') {
+                q.kunciJamak = (q.kunciJamak || []).filter(function (k) { return k !== j; }).map(function (k) { return k > j ? k - 1 : k; });
+              } else if (q.tipe === 'BS' && Array.isArray(q.kunciJamak)) {
+                q.kunciJamak.splice(j, 1);
+              }
+              gambarSoal();
             };
           });
           var add = $('[data-addopsi]', box);
-          if (add) add.onclick = function (e) { e.preventDefault(); q.opsi.push(''); gambar(); };
-          $('[data-del]', box).onclick = function () { soal.splice(i, 1); gambar(); };
+          if (add) {
+            add.onclick = function (e) {
+              e.preventDefault();
+              q.opsi.push('');
+              if (Array.isArray(q.poinOpsi)) q.poinOpsi.push('');
+              if (q.tipe === 'BS') { if (!Array.isArray(q.kunciJamak)) q.kunciJamak = []; q.kunciJamak.push(null); }
+              gambarSoal();
+            };
+          }
+          $('[data-del]', box).onclick = function () { soal.splice(i, 1); gambarSoal(); gambarBagian(); };
           var inpLamp = $('[data-lamp-soal]', box);
-          if (inpLamp) pasangUnggahBanyak(inpLamp, 'EVALUASI', '', function (meta) { q.lampiran = meta; gambar(); }, { label: $('[data-label-lamp]', box) });
+          if (inpLamp) pasangUnggahBanyak(inpLamp, 'EVALUASI', '', function (meta) { q.lampiran = meta; gambarSoal(); }, { label: $('[data-label-lamp]', box) });
           var lepas = $('[data-hapus-lamp]', box);
-          if (lepas) lepas.onclick = function () { q.lampiran = null; gambar(); };
-          $('[data-up]', box).onclick = function () { if (i > 0) { soal.splice(i - 1, 0, soal.splice(i, 1)[0]); gambar(); } };
-          $('[data-down]', box).onclick = function () { if (i < soal.length - 1) { soal.splice(i + 1, 0, soal.splice(i, 1)[0]); gambar(); } };
+          if (lepas) lepas.onclick = function () { q.lampiran = null; gambarSoal(); };
+          $('[data-up]', box).onclick = function () { if (i > 0) { soal.splice(i - 1, 0, soal.splice(i, 1)[0]); gambarSoal(); } };
+          $('[data-down]', box).onclick = function () { if (i < soal.length - 1) { soal.splice(i + 1, 0, soal.splice(i, 1)[0]); gambarSoal(); } };
         });
       };
       var gambarLampiran = function () {
         $('#lampiran-ev', el).innerHTML = lampiran.map(function (l, i) { return lampiranHtml(l, { hapus: i }); }).join('');
-        $('#info-lamp-ev', el).textContent = teksBantuFile() + ' Untuk kuis, lampiran baru terlihat siswa setelah kuis dimulai.';
+        $('#info-lamp-ev', el).textContent = teksBantuFile() + ' Untuk kuis/ujian, lampiran baru terlihat siswa setelah mulai mengerjakan.';
         $all('[data-hapus-lamp]', $('#lampiran-ev', el)).forEach(function (b) {
           b.onclick = function () { lampiran.splice(+b.dataset.hapusLamp, 1); gambarLampiran(); };
         });
@@ -477,44 +729,146 @@ VIEWS['evaluasi-edit'] = {
         label: $('#label-lamp-ev', el),
         maks: function () { return 10 - lampiran.length; },
       });
+      var INFO_JENIS = {
+        KUIS: 'Dikerjakan siswa dari menu Evaluasi dan dinilai otomatis (esai dinilai trainer).',
+        CBT: 'Mode ujian: token dari pengawas, satu soal per layar, panel nomor & ragu-ragu, simpan otomatis, deteksi keluar halaman, dan halaman Pantau untuk pengawas.',
+        TUGAS: 'Siswa mengumpulkan teks, tautan, atau file; trainer memberi nilai.',
+      };
       var sesuaikanTipe = function () {
-        var kuis = bacaForm($('#form-ev', el)).tipe === 'KUIS';
+        var j = jenis();
+        var kuis = j !== 'TUGAS';
         $('#kartu-soal', el).classList.toggle('hidden', !kuis);
+        $('#kartu-bagian', el).classList.toggle('hidden', !kuis);
         $all('[data-kuis]', el).forEach(function (x) { x.classList.toggle('hidden', !kuis); });
+        $all('[data-cbt]', el).forEach(function (x) { x.classList.toggle('hidden', j !== 'CBT'); });
+        $('#info-jenis', el).textContent = INFO_JENIS[j] || '';
+        gambarBagian();
       };
       $all('input[name=tipe]', el).forEach(function (r) { r.onchange = sesuaikanTipe; });
-      $('#add-pg', el).onclick = function () { soal.push({ tipe: 'PG', pertanyaan: '', opsi: ['', '', '', ''], kunci: 0, bobot: 1, pembahasan: '' }); gambar(); };
-      $('#add-esai', el).onclick = function () { soal.push({ tipe: 'ESAI', pertanyaan: '', opsi: [], kunci: null, bobot: 5, pembahasan: '' }); gambar(); };
+      $('[name=waktuPerBagian]', formAtur).onchange = function () {
+        if (this.checked && !bagian.length) toast('Tambahkan bagian beserta waktunya di kartu "Bagian / subtes".', 'info');
+        gambarBagian();
+      };
+      $('#acak-token', el).onclick = function () { $('[name=token]', formAtur).value = tokenAcak(); };
+      var bagianBaru = function () {
+        var n = bagian.length + 1;
+        var nb = namaBagian();
+        while (nb.indexOf('Bagian ' + n) >= 0) n++;
+        return 'Bagian ' + n;
+      };
+      $('#add-bagian', el).onclick = function () {
+        bagian.push({ nama: bagianBaru(), durasiMenit: '', ambang: '' });
+        // Bila ini bagian pertama, soal yang sudah ada otomatis masuk ke bagian ini.
+        if (bagian.length === 1) soal.forEach(function (q) { if (!q.bagian) q.bagian = bagian[0].nama; });
+        gambarBagian();
+        gambarSoal();
+        var inp = $all('[data-bf=nama]', el).pop();
+        if (inp) { inp.focus(); inp.select(); }
+      };
+      var bagianSoalBaru = function () {
+        var nb = namaBagian();
+        if (!nb.length) return '';
+        var akhir = soal.length ? soal[soal.length - 1].bagian : '';
+        return nb.indexOf(akhir) >= 0 ? akhir : nb[nb.length - 1];
+      };
+      var tambahSoal = function (tipe) {
+        var q = { tipe: 'PG', pertanyaan: '', opsi: ['', '', '', ''], kunci: 0, kunciJamak: null, poinOpsi: null, bobot: tipe === 'ESAI' ? 5 : 1, pembahasan: '', bagian: bagianSoalBaru() };
+        if (tipe === 'ESAI') { q.opsi = []; q.kunci = null; }
+        ubahTipeSoal(q, tipe);
+        if (tipe === 'PGK') q.kunciJamak = [];
+        soal.push(q);
+        gambarSoal();
+        gambarBagian();
+        var box = $all('#daftar-soal .q', el).pop();
+        if (box) { box.scrollIntoView({ block: 'center' }); $('[data-f=pertanyaan]', box).focus(); }
+      };
+      [['#add-pg', 'PG'], ['#add-pgk', 'PGK'], ['#add-bs', 'BS'], ['#add-isian', 'ISIAN'], ['#add-esai', 'ESAI']].forEach(function (x) {
+        $(x[0], el).onclick = function () { tambahSoal(x[1]); };
+      });
       $('#tempel', el).onclick = function () {
         modal({
           judul: 'Tempel banyak soal sekaligus',
           lebar: true,
-          isi: '<p class="muted small" style="margin-bottom:8px">Pisahkan setiap soal dengan baris kosong. Tandai jawaban benar dengan <b>*</b> di akhir pilihan atau baris <b>Kunci: B</b>. Soal tanpa pilihan dianggap esai.</p>' +
-            '<code class="copy">1. Hasil dari 2³ × 2² adalah …\nA. 16\nB. 32 *\nC. 64\nPembahasan: 2³⁺² = 2⁵ = 32\n\n2. Jelaskan pengertian logaritma!</code>' +
+          isi: '<div class="small" style="margin-bottom:8px"><p>Pisahkan setiap soal dengan baris kosong.</p><ul class="daftar-bantu">' +
+            '<li><b>Pilihan ganda</b>: tandai jawaban benar dengan <b>*</b> di akhir pilihan atau baris <b>Kunci: B</b>.</li>' +
+            '<li><b>PG kompleks</b>: tandai lebih dari satu pilihan dengan <b>*</b> atau <b>Kunci: A, C</b>.</li>' +
+            '<li><b>Poin per pilihan</b> (TKP): tulis poin di akhir pilihan, mis. <b>A. … [5]</b>.</li>' +
+            '<li><b>Benar/Salah</b>: tiap pernyataan diawali <b>-</b> dan diakhiri <b>[B]</b> atau <b>[S]</b>.</li>' +
+            '<li><b>Isian singkat</b>: baris <b>Jawaban: 300 | tiga ratus</b>. Soal tanpa pilihan & jawaban dianggap <b>esai</b>.</li>' +
+            '<li><b>Bagian: TWK</b> mengelompokkan soal sesudahnya; <b>Bobot: 2</b> mengatur bobot; <b>Pembahasan: …</b> opsional.</li></ul></div>' +
+            '<details><summary class="small linkbtn">Lihat contoh</summary><code class="copy">' + esc(CONTOH_TEMPEL_SOAL) + '</code></details>' +
             '<textarea class="input" id="teks-tempel" rows="12" style="margin-top:10px" placeholder="Tempel soal di sini…"></textarea>',
           tombol: [
             { teks: 'Batal', kelas: 'out' },
             {
               teks: 'Tambahkan',
               aksi: function (m) {
-                var baru = parseTempelSoal($('#teks-tempel', m.el).value);
-                if (!baru.length) { toast('Tidak ada soal yang terbaca.', 'err'); return false; }
-                soal = soal.concat(baru);
-                gambar();
-                toast(baru.length + ' soal ditambahkan. Periksa kembali sebelum menyimpan.', 'ok');
+                var hasil = parseTempelSoal($('#teks-tempel', m.el).value);
+                if (!hasil.soal.length) { toast('Tidak ada soal yang terbaca.', 'err'); return false; }
+                var nb = namaBagian();
+                var bagianTambah = hasil.bagian.filter(function (n) { return nb.indexOf(n) < 0; });
+                bagianTambah.forEach(function (n) { bagian.push({ nama: n, durasiMenit: '', ambang: '' }); });
+                var cadangan = bagianSoalBaru();
+                hasil.soal.forEach(function (q) { if (!q.bagian) q.bagian = cadangan; });
+                soal = soal.concat(hasil.soal);
+                gambarBagian();
+                gambarSoal();
+                toast(hasil.soal.length + ' soal ditambahkan' + (bagianTambah.length ? ' dan ' + bagianTambah.length + ' bagian baru' : '') + '. Periksa kembali sebelum menyimpan.', 'ok');
               },
             },
           ],
         });
       };
-      $('#form-atur', el).onsubmit = function (e) {
+      var periksaSoal = function () {
+        for (var i = 0; i < soal.length; i++) {
+          var q = soal[i];
+          if (q.tipe === 'PG' && Array.isArray(q.poinOpsi) && !q.poinOpsi.some(function (p) { return p !== '' && Number(p) > 0; })) return 'Soal ' + (i + 1) + ': isi poin tiap pilihan (minimal satu lebih dari 0).';
+          if (q.tipe === 'PGK' && !(q.kunciJamak || []).length) return 'Soal ' + (i + 1) + ': centang minimal satu jawaban benar.';
+          if (q.tipe === 'BS' && (q.kunciJamak || []).some(function (v, j) { return (v !== true && v !== false) && String(q.opsi[j] || '').trim(); })) return 'Soal ' + (i + 1) + ': tentukan Benar/Salah untuk setiap pernyataan.';
+          if (q.tipe === 'BS' && (q.kunciJamak || []).length < q.opsi.length) return 'Soal ' + (i + 1) + ': tentukan Benar/Salah untuk setiap pernyataan.';
+          if (q.tipe === 'ISIAN' && !(q.kunciJamak || []).length) return 'Soal ' + (i + 1) + ': isi jawaban benar untuk isian singkat.';
+          if (bagian.length && namaBagian().indexOf(q.bagian) < 0) return 'Soal ' + (i + 1) + ': pilih bagian soal ini.';
+        }
+        return '';
+      };
+      formAtur.onsubmit = function (e) {
         e.preventDefault();
-        var data = Object.assign(bacaForm($('#form-ev', el)), bacaForm($('#form-atur', el)));
+        if (!formEv.reportValidity()) return;
+        var data = Object.assign(bacaForm(formEv), bacaForm(formAtur));
+        var j = data.tipe;
+        data.cbt = j === 'CBT';
+        data.tipe = j === 'TUGAS' ? 'TUGAS' : 'KUIS';
+        if (!data.cbt) data.waktuPerBagian = false;
         data.id = params.id || '';
-        data.soal = soal;
         data.lampiran = lampiran;
-        if (!$('#form-ev', el).reportValidity()) return;
-        sibuk($('button[type=submit]', $('#form-atur', el)), function () {
+        if (data.tipe === 'KUIS') {
+          var salah = periksaSoal();
+          if (salah) return toast(salah, 'err');
+          data.bagian = bagian.map(function (b) { return { nama: String(b.nama).trim(), durasiMenit: b.durasiMenit, ambang: b.ambang }; });
+          // Urutkan soal per bagian (stabil) agar urutan di editor sama dengan urutan yang dilihat siswa.
+          var posisi = {};
+          bagian.forEach(function (b, i) { posisi[b.nama] = i; });
+          var urut = soal.map(function (q, i) { return { q: q, i: i }; });
+          if (bagian.length) {
+            urut.sort(function (a, b) {
+              var pa = posisi[a.q.bagian] === undefined ? 999 : posisi[a.q.bagian];
+              var pb = posisi[b.q.bagian] === undefined ? 999 : posisi[b.q.bagian];
+              return pa - pb || a.i - b.i;
+            });
+          }
+          data.soal = urut.map(function (x) {
+            var q = x.q;
+            return {
+              id: q.id || '', tipe: q.tipe, pertanyaan: q.pertanyaan, opsi: q.tipe === 'PG' || q.tipe === 'PGK' || q.tipe === 'BS' ? q.opsi : [],
+              kunci: q.tipe === 'PG' ? q.kunci : null, kunciJamak: q.tipe === 'PG' || q.tipe === 'ESAI' ? null : q.kunciJamak,
+              poinOpsi: q.tipe === 'PG' && Array.isArray(q.poinOpsi) ? q.poinOpsi : null, bobot: q.bobot, pembahasan: q.pembahasan, lampiran: q.lampiran, bagian: String(q.bagian || '').trim(),
+            };
+          });
+        } else {
+          data.soal = [];
+          data.bagian = [];
+        }
+        sibuk($('button[type=submit]', formAtur), function () {
           return rpc('trainer.evaluasi.simpan', data).then(function (r) {
             toast('Evaluasi disimpan.', 'ok');
             go('evaluasi-edit', { id: r.id }, true);
@@ -526,13 +880,25 @@ VIEWS['evaluasi-edit'] = {
           if (ya) rpc('trainer.evaluasi.hapus', { id: ev.id }).then(function () { toast('Evaluasi dihapus.', 'ok'); go('evaluasi'); }).catch(function (er) { toast(er.message, 'err'); });
         });
       };
+      if ($('#ke-pantau', el)) $('#ke-pantau', el).onclick = function () { go('evaluasi-pantau', { id: ev.id }); };
       $('#kembali', el).onclick = function () { go('evaluasi'); };
       sesuaikanTipe();
-      gambar();
+      gambarSoal();
       gambarLampiran();
     });
   },
 };
+
+/** Ringkasan sebaran jawaban satu butir soal pada analisis butir. */
+function sebaranButirHtml(a) {
+  if (a.tipe === 'ISIAN') {
+    return (a.isianTeratas || []).length ? a.isianTeratas.map(function (x) {
+      return '<span class="' + (x.benar ? 'teks-ok' : '') + '">' + esc(x.teks.length > 24 ? x.teks.slice(0, 24) + '…' : x.teks) + ' (' + x.jumlah + ')' + (x.benar ? ' ✓' : '') + '</span>';
+    }).join(' · ') : '<span class="muted">–</span>';
+  }
+  if (a.tipe === 'BS') return '<span class="muted">' + (a.dijawab || 0) + ' menjawab</span>';
+  return (a.sebaran || []).map(function (n, j) { return huruf(j) + ': ' + n; }).join(' · ');
+}
 
 VIEWS['evaluasi-hasil'] = {
   induk: 'evaluasi',
@@ -540,30 +906,83 @@ VIEWS['evaluasi-hasil'] = {
     return rpc('trainer.evaluasi.hasil', { id: params.id }).then(function (d) {
       var ev = d.evaluasi;
       var st = d.statistik;
+      var bagian = (d.bagian || []).filter(function (b) { return b.nama; });
+      var kuis = ev.tipe === 'KUIS';
+      var adaSkor = kuis && d.baris.some(function (b) { return b.skor; });
+      var adaAmbang = bagian.some(function (b) { return b.ambang !== null && b.ambang !== undefined; });
+      var lulusAmbang = d.baris.filter(function (b) { return b.skor && b.skor.lulusAmbang === true; }).length;
+      var tombol = (ev.cbt ? '<button class="btn sec" id="ke-pantau">📡 Pantau</button>' : '') + '<button class="btn out" id="ubah">Ubah evaluasi</button><button class="btn sec" id="ekspor">' + ikon('sheet') + 'Ekspor ke Google Sheets</button>';
+      var kolomSkor = adaSkor ? '<th>Skor</th>' + bagian.map(function (b) { return '<th>' + esc(b.nama) + (b.ambang !== null && b.ambang !== undefined ? '<div class="muted small">ambang ' + nilaiTeks(b.ambang) + '</div>' : '') + '</th>'; }).join('') : '';
+      var selSkor = function (b) {
+        if (!adaSkor) return '';
+        if (!b.skor) return '<td>–</td>' + bagian.map(function () { return '<td>–</td>'; }).join('');
+        var per = {};
+        (b.skor.bagian || []).forEach(function (x) { per[x.nama] = x; });
+        return '<td><b>' + nilaiTeks(b.skor.poin) + '</b><span class="muted small"> / ' + nilaiTeks(b.skor.total) + '</span>' +
+          (b.skor.lulusAmbang === true ? '<div><span class="badge b-ok">Lolos ambang</span></div>' : b.skor.lulusAmbang === false ? '<div><span class="badge b-danger">Tidak lolos</span></div>' : '') + '</td>' +
+          bagian.map(function (bg) {
+            var x = per[bg.nama];
+            return '<td' + (x && x.lulus === false ? ' class="teks-bahaya"' : '') + '>' + (x ? nilaiTeks(x.poin) : '–') + '</td>';
+          }).join('');
+      };
+      var oleh = function (b) { return b.diakhiriOleh === 'WAKTU' ? ' <span class="badge b-warn">Waktu habis</span>' : b.diakhiriOleh === 'PENGAWAS' ? ' <span class="badge b-warn">Diakhiri pengawas</span>' : ''; };
       el.innerHTML = '<button class="linkbtn" id="kembali">← Kembali ke daftar evaluasi</button><div style="height:10px"></div>' +
-        pageHead('Hasil: ' + ev.judul, esc(ev.kelasNama) + ' · ' + labelTipeEv(ev.tipe) + ' · KKM ' + nilaiTeks(ev.kkm),
-          '<button class="btn out" id="ubah">Ubah evaluasi</button><button class="btn sec" id="ekspor">' + ikon('sheet') + 'Ekspor ke Google Sheets</button>') +
+        pageHead('Hasil: ' + ev.judul, esc(ev.kelasNama) + ' · ' + labelEv(ev) + ' · KKM ' + nilaiTeks(ev.kkm), tombol) +
+        (kuis && ev.sembunyikanNilai ? '<div class="alert warn actions" style="margin-bottom:16px;justify-content:space-between"><span>🙈 Nilai <b>disembunyikan</b> dari siswa. Siswa hanya melihat bahwa jawabannya terkumpul.</span><button class="btn sm" id="umumkan">Umumkan nilai</button></div>' :
+          kuis ? '<div class="muted small actions" style="margin:-6px 0 12px;justify-content:flex-end"><button class="linkbtn small" id="sembunyikan">Sembunyikan nilai dari siswa</button></div>' : '') +
         '<div class="grid g4" style="margin-bottom:16px">' +
         '<div class="card stat"><div class="label">Terkumpul</div><div class="value">' + d.jumlahKumpul + ' / ' + d.jumlahSiswa + '</div></div>' +
         '<div class="card stat"><div class="label">Rata-rata</div><div class="value">' + nilaiTeks(st.rataRata) + '</div><div class="muted small">Tertinggi ' + nilaiTeks(st.tertinggi) + ' · terendah ' + nilaiTeks(st.terendah) + '</div></div>' +
-        '<div class="card stat"><div class="label">Tuntas (≥ KKM)</div><div class="value">' + st.tuntas + '</div><div class="muted small">' + st.persenTuntas + '% dari yang dinilai</div></div>' +
+        (adaAmbang ? '<div class="card stat"><div class="label">Lolos ambang batas</div><div class="value">' + lulusAmbang + '</div><div class="muted small">dari ' + d.baris.filter(function (b) { return b.skor; }).length + ' peserta</div></div>' :
+          '<div class="card stat"><div class="label">Tuntas (≥ KKM)</div><div class="value">' + st.tuntas + '</div><div class="muted small">' + st.persenTuntas + '% dari yang dinilai</div></div>') +
         '<div class="card stat"><div class="label">Perlu dinilai</div><div class="value">' + d.baris.filter(function (b) { return b.status === 'DIKUMPULKAN'; }).length + '</div></div></div>' +
-        '<div class="card"><div class="card-head"><h2>Siswa</h2></div><div class="table-wrap"><table class="t kartu-hp"><thead><tr><th>Nama</th><th>Status</th><th>Dikumpulkan</th><th>Nilai</th><th>Ketuntasan</th><th></th></tr></thead><tbody>' +
+        '<div class="card"><div class="card-head"><h2>Siswa</h2></div><div class="table-wrap"><table class="t kartu-hp"><thead><tr><th>Nama</th><th>Status</th><th>Dikumpulkan</th>' + kolomSkor + '<th>Nilai</th><th>Ketuntasan</th>' + (ev.cbt ? '<th>Pelanggaran</th>' : '') + '<th></th></tr></thead><tbody>' +
         d.baris.map(function (b) {
-          return '<tr><td><b>' + esc(b.nama) + '</b><div class="muted small">' + esc(b.username) + '</div></td><td>' + badgeStatus(b.status) + (b.terlambat ? ' <span class="badge b-warn">Terlambat</span>' : '') +
-            '</td><td class="nowrap small">' + (b.dikumpulkan ? fmtWaktu(b.dikumpulkan) : '–') + '</td><td>' + nilaiSel(b.nilaiAkhir) + (b.nilaiAkhir === null && b.nilaiOtomatis !== null && b.status === 'DIKUMPULKAN' ? '<div class="muted small">PG: ' + nilaiTeks(b.nilaiOtomatis) + '</div>' : '') +
-            '</td><td>' + (b.tuntas === null ? '–' : b.tuntas ? '<span class="badge b-ok">Tuntas</span>' : '<span class="badge b-danger">Belum</span>') + '</td><td class="right nowrap">' +
+          return '<tr><td><b>' + esc(b.nama) + '</b><div class="muted small">' + esc(b.username) + '</div></td><td>' + badgeStatus(b.status) + (b.terlambat ? ' <span class="badge b-warn">Terlambat</span>' : '') + oleh(b) +
+            '</td><td class="nowrap small">' + (b.dikumpulkan ? fmtWaktu(b.dikumpulkan) : '–') + '</td>' + selSkor(b) + '<td>' + nilaiSel(b.nilaiAkhir) + (b.nilaiAkhir === null && b.nilaiOtomatis !== null && b.status === 'DIKUMPULKAN' ? '<div class="muted small">Otomatis: ' + nilaiTeks(b.nilaiOtomatis) + '</div>' : '') +
+            '</td><td>' + (b.tuntas === null ? '–' : b.tuntas ? '<span class="badge b-ok">Tuntas</span>' : '<span class="badge b-danger">Belum</span>') + '</td>' +
+            (ev.cbt ? '<td>' + (b.pelanggaran ? '<span class="badge b-warn">' + b.pelanggaran + '×</span>' : '0') + '</td>' : '') + '<td class="right nowrap">' +
             (b.jawabanId && b.status !== 'DIKERJAKAN' ? '<button class="btn sm' + (b.status === 'DIKUMPULKAN' ? '' : ' out') + '" data-nilai="' + esc(b.jawabanId) + '">' + (b.status === 'DIKUMPULKAN' ? 'Nilai' : 'Detail') + '</button> ' : '') +
             (b.jawabanId ? '<button class="btn sm ghost" data-reset="' + esc(b.jawabanId) + '" data-nama="' + esc(b.nama) + '" title="Izinkan mengerjakan ulang">Reset</button>' : '') + '</td></tr>';
         }).join('') + '</tbody></table></div></div>' +
-        (d.analisisButir.length ? '<div class="card"><div class="card-head"><h2>Analisis butir soal</h2><span class="muted small">Persentase siswa yang menjawab benar</span></div><div class="table-wrap"><table class="t"><thead><tr><th>#</th><th>Pertanyaan</th><th style="width:30%">Benar</th><th>Sebaran jawaban</th></tr></thead><tbody>' +
+        (d.analisisButir.length ? '<div class="card"><div class="card-head"><h2>Analisis butir soal</h2><span class="muted small">Persentase siswa yang menjawab benar</span></div><div class="table-wrap"><table class="t"><thead><tr><th>#</th><th>Pertanyaan</th><th style="width:28%">Benar</th><th>Sebaran jawaban</th></tr></thead><tbody>' +
           d.analisisButir.map(function (a, i) {
             var warna = a.persenBenar >= 70 ? 'var(--ok)' : a.persenBenar >= 40 ? 'var(--accent)' : 'var(--danger)';
-            return '<tr><td>' + (i + 1) + '</td><td>' + esc(a.pertanyaan.length > 90 ? a.pertanyaan.slice(0, 90) + '…' : a.pertanyaan) + '</td><td><div class="actions" style="flex-wrap:nowrap"><div class="bar" style="flex:1"><i style="width:' + a.persenBenar + '%;background:' + warna + '"></i></div><b>' + a.persenBenar + '%</b></div></td>' +
-              '<td class="small nowrap">' + a.sebaran.map(function (n, j) { return String.fromCharCode(65 + j) + ': ' + n; }).join(' · ') + '</td></tr>';
+            var label = (a.tipe && a.tipe !== 'PG' ? '<span class="badge">' + LABEL_TIPE_SOAL[a.tipe] + '</span> ' : '') + (a.bagian ? '<span class="badge">' + esc(a.bagian) + '</span> ' : '');
+            return '<tr><td>' + (a.nomor || i + 1) + '</td><td>' + label + esc(a.pertanyaan.length > 90 ? a.pertanyaan.slice(0, 90) + '…' : a.pertanyaan) + '</td><td><div class="actions" style="flex-wrap:nowrap"><div class="bar" style="flex:1"><i style="width:' + a.persenBenar + '%;background:' + warna + '"></i></div><b>' + a.persenBenar + '%</b></div></td>' +
+              '<td class="small">' + sebaranButirHtml(a) + '</td></tr>';
           }).join('') + '</tbody></table></div></div>' : '');
       $('#kembali', el).onclick = function () { go('evaluasi'); };
       $('#ubah', el).onclick = function () { go('evaluasi-edit', { id: ev.id }); };
+      if ($('#ke-pantau', el)) $('#ke-pantau', el).onclick = function () { go('evaluasi-pantau', { id: ev.id }); };
+      if ($('#umumkan', el)) {
+        $('#umumkan', el).onclick = function () {
+          modal({
+            judul: 'Umumkan nilai',
+            isi: '<p>Nilai <b>' + esc(ev.judul) + '</b> akan terlihat oleh siswa' + (ev.tampilkanKunci ? ' beserta kunci & pembahasan' : '') + '.</p>' +
+              '<label class="check" style="margin-top:12px"><input type="checkbox" id="kabari" checked><span>Kirim notifikasi ke siswa yang sudah mengumpulkan</span></label>',
+            tombol: [
+              { teks: 'Batal', kelas: 'out' },
+              {
+                teks: 'Umumkan',
+                aksi: function (m) {
+                  return rpc('trainer.evaluasi.umumkan', { id: ev.id, umumkan: true, kabari: $('#kabari', m.el).checked }).then(function (r) {
+                    toast('Nilai diumumkan' + (r.notifId ? ' dan siswa dikabari.' : '.'), 'ok');
+                    renderView();
+                  });
+                },
+              },
+            ],
+          });
+        };
+      }
+      if ($('#sembunyikan', el)) {
+        $('#sembunyikan', el).onclick = function () {
+          konfirmasi('Sembunyikan nilai <b>' + esc(ev.judul) + '</b> dari siswa sampai Anda mengumumkannya?', { ya: 'Sembunyikan' }).then(function (ya) {
+            if (ya) rpc('trainer.evaluasi.umumkan', { id: ev.id, umumkan: false }).then(function () { toast('Nilai disembunyikan dari siswa.', 'ok'); renderView(); }).catch(function (e) { toast(e.message, 'err'); });
+          });
+        };
+      }
       $('#ekspor', el).onclick = function () {
         sibuk($('#ekspor', el), function () {
           return rpc('trainer.evaluasi.ekspor', { id: ev.id }).then(function (r) {
@@ -583,24 +1002,232 @@ VIEWS['evaluasi-hasil'] = {
   },
 };
 
+/* ---------------------------------------------------------------- Pantau ujian CBT (pengawas) */
+function relatifDetik(detik) {
+  if (detik < 0) detik = 0;
+  if (detik < 60) return detik + ' dtk lalu';
+  if (detik < 3600) return Math.floor(detik / 60) + ' mnt lalu';
+  return Math.floor(detik / 3600) + ' jam lalu';
+}
+
+VIEWS['evaluasi-pantau'] = {
+  induk: 'evaluasi',
+  render: function (el, params) {
+    var P = { d: null, filter: 'SEMUA', cari: '', auto: true, selisih: 0, dimuat: 0, sibuk: false, timer: 0 };
+    var sekarang = function () { return Date.now() + P.selisih; };
+    var muat = function (diam) {
+      if (P.sibuk) return Promise.resolve();
+      P.sibuk = true;
+      return rpc('trainer.cbt.pantau', { id: params.id }).then(function (d) {
+        P.sibuk = false;
+        P.d = d;
+        P.selisih = new Date(d.sekarang).getTime() - Date.now();
+        P.dimuat = Date.now();
+        if ($('#pantau-tabel', el)) gambar();
+      }, function (e) {
+        P.sibuk = false;
+        if (!diam) throw e;
+        var info = $('#pantau-info', el);
+        if (info) info.textContent = '⚠ Gagal memperbarui: ' + e.message;
+      });
+    };
+    var aksi = function (nama, b, ekstra) {
+      return rpc('trainer.cbt.aksi', Object.assign({ aksi: nama, jawabanId: b.jawabanId }, ekstra || {})).then(function (r) {
+        var pesan = {
+          BUKA_KUNCI: 'Kunci ujian ' + b.nama + ' dibuka.',
+          IZINKAN_PERANGKAT: b.nama + ' dapat melanjutkan di perangkat lain.',
+          TAMBAH_WAKTU: 'Waktu ' + b.nama + ' ditambah ' + (r.menit || '') + ' menit.',
+          AKHIRI: 'Ujian ' + b.nama + ' diakhiri dan dikumpulkan.',
+        };
+        toast(pesan[nama], 'ok');
+        return muat(true);
+      });
+    };
+    var ringkasHtml = function (d) {
+      var r = d.ringkasan;
+      var kartu = function (label, nilai, kls) { return '<div class="card stat' + (kls ? ' ' + kls : '') + '"><div class="label">' + label + '</div><div class="value">' + nilai + '</div></div>'; };
+      return kartu('Peserta', r.peserta) + kartu('Belum mulai', r.belum) + kartu('Mengerjakan', r.mengerjakan) +
+        kartu('Terkunci', r.terkunci, r.terkunci ? 'stat-bahaya' : '') + kartu('Selesai', r.selesai);
+    };
+    var statusHtml = function (b) {
+      if (b.status === 'BELUM') return '<span class="badge">Belum mulai</span>';
+      if (b.status === 'DIKERJAKAN') {
+        return '<span class="badge b-accent">Mengerjakan</span>' + (b.terkunci ? ' <span class="badge b-danger">🔒 Terkunci</span>' : '') +
+          (b.bagianNama ? '<div class="muted small">Bagian: ' + esc(b.bagianNama) + '</div>' : '');
+      }
+      var oleh = b.diakhiriOleh === 'WAKTU' ? ' <span class="badge b-warn">Waktu habis</span>' : b.diakhiriOleh === 'PENGAWAS' ? ' <span class="badge b-warn">Diakhiri pengawas</span>' : '';
+      return '<span class="badge b-ok">Selesai</span>' + oleh + (b.dikumpulkan ? '<div class="muted small">' + pukul(b.dikumpulkan) + '</div>' : '');
+    };
+    var urutan = { DIKERJAKAN: 1, BELUM: 2, DIKUMPULKAN: 3, DINILAI: 3 };
+    var gambar = function () {
+      var d = P.d;
+      var ev = d.evaluasi;
+      $('#pantau-token', el).innerHTML = ev.token ? '<span class="token-besar" title="Token ujian">' + esc(ev.token) + '</span>' : '<span class="muted">Tanpa token</span>';
+      $('#pantau-ringkas', el).innerHTML = ringkasHtml(d);
+      var r = d.ringkasan;
+      var hitung = { SEMUA: d.baris.length, MENGERJAKAN: r.mengerjakan, TERKUNCI: r.terkunci, BELUM: r.belum, SELESAI: r.selesai };
+      $all('[data-hitung]', el).forEach(function (s) { s.textContent = hitung[s.dataset.hitung]; });
+      var cari = P.cari.toLowerCase();
+      var baris = d.baris.filter(function (b) {
+        if (cari && (b.nama + ' ' + b.username).toLowerCase().indexOf(cari) < 0) return false;
+        if (P.filter === 'MENGERJAKAN') return b.status === 'DIKERJAKAN';
+        if (P.filter === 'TERKUNCI') return b.status === 'DIKERJAKAN' && b.terkunci;
+        if (P.filter === 'BELUM') return b.status === 'BELUM';
+        if (P.filter === 'SELESAI') return b.status === 'DIKUMPULKAN' || b.status === 'DINILAI';
+        return true;
+      }).sort(function (a, b) {
+        var ka = a.status === 'DIKERJAKAN' && a.terkunci ? 0 : urutan[a.status] || 9;
+        var kb = b.status === 'DIKERJAKAN' && b.terkunci ? 0 : urutan[b.status] || 9;
+        return ka - kb || String(a.nama).localeCompare(String(b.nama));
+      });
+      var now = sekarang();
+      $('#pantau-tabel', el).innerHTML = '<table class="t kartu-hp"><thead><tr><th>Peserta</th><th>Status</th><th>Progres</th><th>Sisa waktu</th><th>Pelanggaran</th><th>Aktif</th><th></th></tr></thead><tbody>' +
+        (baris.length ? baris.map(function (b) {
+          var i = d.baris.indexOf(b);
+          var jalan = b.status === 'DIKERJAKAN';
+          var persen = b.jumlahSoal ? Math.round((b.terjawab || 0) / b.jumlahSoal * 100) : 0;
+          var progres = b.status === 'BELUM' ? '–' : '<div class="actions" style="flex-wrap:nowrap"><div class="bar" style="flex:1;min-width:60px"><i style="width:' + persen + '%"></i></div><span class="small nowrap">' + (b.terjawab || 0) + '/' + b.jumlahSoal + '</span></div>' +
+            (b.ragu ? '<div class="muted small">' + b.ragu + ' ragu-ragu</div>' : '') +
+            (!jalan && b.skor !== undefined && b.skor !== null ? '<div class="small">Skor <b>' + nilaiTeks(b.skor) + '</b>' + (b.nilaiAkhir !== null && b.nilaiAkhir !== undefined ? ' · nilai <b>' + nilaiTeks(b.nilaiAkhir) + '</b>' : '') + '</div>' : '');
+          var sisa = jalan && b.batasWaktu ? '<span class="clock kecil" data-sisa="' + new Date(b.batasWaktu).getTime() + '">' + fmtSisa((new Date(b.batasWaktu).getTime() - now) / 1000) + '</span>' +
+            (b.tambahanMenit ? '<div class="muted small">+' + b.tambahanMenit + ' mnt</div>' : '') : '–';
+          var log = (b.logPelanggaran || []).slice().reverse();
+          var langgar = b.pelanggaran ? '<details class="log-langgar"><summary><span class="badge ' + (b.terkunci ? 'b-danger' : 'b-warn') + '">' + b.pelanggaran + '×</span></summary><ul class="small">' +
+            log.map(function (x) { return '<li>' + pukul(x.waktu) + ' · keluar halaman' + (x.detik ? ' ±' + x.detik + ' dtk' : '') + '</li>'; }).join('') + '</ul></details>' : '<span class="muted">0</span>';
+          var aktifDetik = b.aktif ? Math.round((now - new Date(b.aktif).getTime()) / 1000) : null;
+          var aktif = !b.aktif || b.status === 'BELUM' ? '–' : jalan ? '<span class="small' + (aktifDetik > 120 ? ' teks-peringatan' : '') + '" title="' + esc(fmtWaktu(b.aktif)) + '">' + relatifDetik(aktifDetik) + '</span>' +
+            (aktifDetik > 120 ? '<div class="muted small">mungkin offline</div>' : '') : '<span class="small muted">' + pukul(b.aktif) + '</span>';
+          var tombol = jalan ? (b.terkunci ? '<button class="btn sm" data-aksi="BUKA_KUNCI" data-i="' + i + '">Buka kunci</button> ' : '') +
+            (ev.kunciPerangkat && b.perangkat ? '<button class="btn sm out" data-aksi="IZINKAN_PERANGKAT" data-i="' + i + '" title="Izinkan melanjutkan di perangkat lain">Pindah perangkat</button> ' : '') +
+            (b.batasWaktu ? '<button class="btn sm out" data-aksi="TAMBAH_WAKTU" data-i="' + i + '">+ Waktu</button> ' : '') +
+            '<button class="btn sm ghost" data-aksi="AKHIRI" data-i="' + i + '" style="color:var(--danger)">Akhiri</button>' :
+            b.jawabanId && b.status !== 'BELUM' ? '<button class="btn sm out" data-detail="' + esc(b.jawabanId) + '">Detail</button>' : '';
+          return '<tr class="pantau-baris' + (jalan && b.terkunci ? ' kunci' : '') + '"><td><b>' + esc(b.nama) + '</b><div class="muted small">' + esc(b.username) + (b.bukanAnggota ? ' · bukan anggota kelas' : '') + '</div></td>' +
+            '<td>' + statusHtml(b) + '</td><td>' + progres + '</td><td>' + sisa + '</td><td>' + langgar + '</td><td>' + aktif + '</td><td class="right nowrap">' + tombol + '</td></tr>';
+        }).join('') : '<tr><td colspan="7">' + kosongHtml('Tidak ada peserta pada filter ini.') + '</td></tr>') + '</tbody></table>';
+      $('#pantau-info', el).textContent = 'Diperbarui ' + pukul(new Date(P.dimuat + P.selisih).toISOString()) + (P.auto ? ' · otomatis tiap 15 detik' : '');
+      $all('[data-aksi]', el).forEach(function (btn) {
+        btn.onclick = function () {
+          var b = P.d.baris[+btn.dataset.i];
+          var jenis = btn.dataset.aksi;
+          if (jenis === 'BUKA_KUNCI') return sibuk(btn, function () { return aksi(jenis, b); });
+          if (jenis === 'IZINKAN_PERANGKAT') {
+            return konfirmasi('Izinkan <b>' + esc(b.nama) + '</b> melanjutkan ujian di perangkat lain? Perangkat yang dipakai sekarang tidak dapat lagi mengirim jawaban setelah siswa masuk dari perangkat baru.', { ya: 'Izinkan' })
+              .then(function (ya) { if (ya) return aksi(jenis, b).catch(function (e) { toast(e.message, 'err'); }); });
+          }
+          if (jenis === 'AKHIRI') {
+            return konfirmasi('Akhiri ujian <b>' + esc(b.nama) + '</b> sekarang? Jawaban yang sudah tersimpan langsung dikumpulkan dan siswa tidak dapat melanjutkan.', { bahaya: true, ya: 'Akhiri' })
+              .then(function (ya) { if (ya) return aksi(jenis, b).catch(function (e) { toast(e.message, 'err'); }); });
+          }
+          modal({
+            judul: 'Tambah waktu — ' + b.nama,
+            isi: '<label class="field"><span>Tambahan waktu (menit)</span><input class="input" type="number" id="menit" min="1" max="180" value="5"></label>' +
+              '<p class="muted small" style="margin-top:8px">Berlaku untuk siswa ini saja' + (ev.waktuPerBagian ? ', pada bagian yang sedang dikerjakan' : '') + '. Waktu tetap tidak melewati tenggat ujian.</p>',
+            tombol: [
+              { teks: 'Batal', kelas: 'out' },
+              { teks: 'Tambah', aksi: function (m) { return aksi('TAMBAH_WAKTU', b, { menit: $('#menit', m.el).value }); } },
+            ],
+          });
+        };
+      });
+      $all('[data-detail]', el).forEach(function (btn) { btn.onclick = function () { bukaPenilaian(btn.dataset.detail, function () { muat(true); }); }; });
+    };
+    var detik = 0;
+    var tick = function () {
+      if (!$('#pantau-tabel', el)) { clearInterval(P.timer); return; }
+      var now = sekarang();
+      $all('[data-sisa]', el).forEach(function (s) {
+        var sisa = (Number(s.dataset.sisa) - now) / 1000;
+        s.textContent = fmtSisa(sisa);
+        s.classList.toggle('low', sisa < 300);
+      });
+      detik++;
+      if (P.auto && !document.hidden && detik % 15 === 0) muat(true);
+    };
+    var gantiToken = function () {
+      var ev = P.d.evaluasi;
+      var m = modal({
+        judul: 'Token ujian',
+        isi: '<label class="field"><span>Token baru</span><span class="actions baris-token"><input class="input token-input" id="token-baru" maxlength="12" autocomplete="off" spellcheck="false" value="' + esc(tokenAcak()) + '">' +
+          '<button type="button" class="btn sm out" id="acak">Acak</button></span><small>4–12 huruf/angka. Peserta yang sudah mulai tidak terpengaruh.</small></label>',
+        tombol: [
+          { teks: 'Batal', kelas: 'out' },
+        ].concat(ev.token ? [{ teks: 'Tanpa token', kelas: 'ghost', aksi: function () { return rpc('trainer.cbt.token', { id: ev.id, hapus: true }).then(function () { toast('Ujian kini dapat dimulai tanpa token.', 'ok'); return muat(true); }); } }] : [])
+          .concat([{ teks: 'Simpan token', aksi: function (mm) { return rpc('trainer.cbt.token', { id: ev.id, token: $('#token-baru', mm.el).value }).then(function (r) { toast('Token baru: ' + r.token, 'ok'); return muat(true); }); } }]),
+      });
+      $('#acak', m.el).onclick = function () { $('#token-baru', m.el).value = tokenAcak(); };
+    };
+    return muat().then(function () {
+      var ev = P.d.evaluasi;
+      var info = [esc(ev.kelasNama), ev.mapel ? esc(ev.mapel) : '', ev.jumlahSoal + ' soal', ev.durasiMenit ? ev.durasiMenit + ' menit' + (ev.waktuPerBagian ? ' (' + ev.bagian.length + ' bagian berwaktu)' : '') : '',
+        ev.tenggat ? 'tenggat ' + fmtWaktu(ev.tenggat) : '', ev.terbit ? '' : '<span class="badge b-warn">Belum terbit</span>'].filter(Boolean).join(' · ');
+      el.innerHTML = '<button class="linkbtn" id="kembali">← Kembali ke daftar evaluasi</button><div style="height:10px"></div>' +
+        pageHead('Pantau ujian: ' + ev.judul, info, '<button class="btn out" id="ke-hasil">Hasil</button><button class="btn ghost" id="akhiri-semua" style="color:var(--danger)">Akhiri semua</button>') +
+        '<div class="grid g-main pantau-atas"><div class="card"><div class="card-body pantau-token"><div><div class="muted small">Token ujian</div><div id="pantau-token"></div></div>' +
+        '<div class="actions"><button class="btn sm out" id="salin-token">Salin</button><button class="btn sm out" id="layar-token">Tampilkan besar</button><button class="btn sm sec" id="ganti-token">Ganti token</button></div></div></div>' +
+        '<div class="card"><div class="card-body small">' + (ev.maksPelanggaran ? 'Ujian terkunci setelah <b>' + ev.maksPelanggaran + '×</b> keluar halaman.' : 'Keluar halaman hanya dicatat (tidak dikunci).') +
+        (ev.kunciPerangkat ? '<br>Terkunci ke satu perangkat.' : '') + '<div class="muted" style="margin-top:6px">Waktu, kunci, dan status diambil dari server; sisa waktu berjalan langsung di layar ini.</div></div></div></div>' +
+        '<div class="grid g5" id="pantau-ringkas" style="margin:16px 0"></div>' +
+        '<div class="card"><div class="card-head pantau-alat"><div class="seg" id="pantau-filter">' +
+        [['SEMUA', 'Semua'], ['MENGERJAKAN', 'Mengerjakan'], ['TERKUNCI', 'Terkunci'], ['BELUM', 'Belum mulai'], ['SELESAI', 'Selesai']].map(function (f) {
+          return '<label><input type="radio" name="filter" value="' + f[0] + '"' + (f[0] === P.filter ? ' checked' : '') + '><span>' + f[1] + ' (<span data-hitung="' + f[0] + '"></span>)</span></label>';
+        }).join('') + '</div><input class="input" id="pantau-cari" placeholder="Cari nama…" style="max-width:220px">' +
+        '<label class="check small"><input type="checkbox" id="pantau-auto" checked><span>Perbarui otomatis</span></label><button class="btn sm out" id="pantau-muat">↻ Perbarui</button></div>' +
+        '<div class="card-body muted small" id="pantau-info" style="padding-top:0"></div><div class="table-wrap" id="pantau-tabel"></div></div>';
+      $('#kembali', el).onclick = function () { go('evaluasi'); };
+      $('#ke-hasil', el).onclick = function () { go('evaluasi-hasil', { id: params.id }); };
+      $all('input[name=filter]', el).forEach(function (r) { r.onchange = function () { P.filter = r.value; gambar(); }; });
+      $('#pantau-cari', el).oninput = function () { P.cari = this.value.trim(); gambar(); };
+      $('#pantau-auto', el).onchange = function () { P.auto = this.checked; gambar(); };
+      $('#pantau-muat', el).onclick = function () { sibuk($('#pantau-muat', el), function () { return muat(); }); };
+      $('#ganti-token', el).onclick = gantiToken;
+      $('#salin-token', el).onclick = function () {
+        var t = P.d.evaluasi.token;
+        if (!t) return toast('Ujian ini tanpa token.', 'info');
+        salinTeks(t);
+      };
+      $('#layar-token', el).onclick = function () {
+        var t = P.d.evaluasi.token;
+        modal({ judul: P.d.evaluasi.judul, lebar: true, isi: '<p class="muted" style="text-align:center">Token ujian</p><div class="token-raksasa">' + (t ? esc(t) : 'Tanpa token') + '</div>' });
+      };
+      $('#akhiri-semua', el).onclick = function () {
+        var n = P.d.ringkasan.mengerjakan;
+        if (!n) return toast('Tidak ada peserta yang sedang mengerjakan.', 'info');
+        konfirmasi('Akhiri ujian <b>' + n + ' peserta</b> yang masih mengerjakan? Jawaban tersimpan mereka langsung dikumpulkan.', { bahaya: true, ya: 'Akhiri semua' }).then(function (ya) {
+          if (!ya) return;
+          rpc('trainer.cbt.akhiriSemua', { id: params.id }).then(function (r) { toast(r.jumlah + ' peserta diakhiri.', 'ok'); muat(true); }).catch(function (e) { toast(e.message, 'err'); });
+        });
+      };
+      gambar();
+      P.timer = setInterval(tick, 1000);
+      S.bersihkan = function () { clearInterval(P.timer); };
+    });
+  },
+};
+
 /** Modal penilaian satu jawaban (kuis: skor esai + koreksi; tugas: nilai). */
 function bukaPenilaian(jawabanId, selesai) {
   rpc('trainer.jawaban.detail', { id: jawabanId }).then(function (d) {
     var j = d.jawaban;
     var ev = d.evaluasi;
-    var isi = '<p class="muted small" style="margin-bottom:12px">' + esc(ev.judul) + ' · dikumpulkan ' + fmtWaktu(j.dikumpulkan) + (j.terlambat ? ' <span class="badge b-warn">Terlambat</span>' : '') + '</p>';
+    var oleh = j.diakhiriOleh === 'WAKTU' ? ' <span class="badge b-warn">Waktu habis</span>' : j.diakhiriOleh === 'PENGAWAS' ? ' <span class="badge b-warn">Diakhiri pengawas</span>' : '';
+    var isi = '<p class="muted small" style="margin-bottom:12px">' + esc(ev.judul) + ' · dikumpulkan ' + fmtWaktu(j.dikumpulkan) + (j.terlambat ? ' <span class="badge b-warn">Terlambat</span>' : '') + oleh +
+      (j.pelanggaran ? ' <span class="badge b-warn">' + j.pelanggaran + '× keluar halaman</span>' : '') + '</p>';
     if (ev.tipe === 'KUIS') {
+      if (d.skor && ((d.skor.bagian || []).some(function (b) { return b.nama; }) || ev.cbt)) isi += skorBagianHtml(d.skor, { staf: true });
+      var bagianKini = null;
       isi += d.soal.map(function (q, i) {
         var a = (j.jawaban || {})[q.id];
-        var h = '<div class="q"><div class="q-head"><div class="q-num">' + (i + 1) + '</div><div class="grow"><div class="pre">' + esc(q.pertanyaan) + '</div>';
+        var judulBagian = q.bagian && q.bagian !== bagianKini ? '<h3 class="judul-bagian">' + esc(q.bagian) + '</h3>' : '';
+        bagianKini = q.bagian || bagianKini;
+        var h = judulBagian + '<div class="q"><div class="q-head"><div class="q-num">' + (i + 1) + '</div><div class="grow"><div class="small muted">' + LABEL_TIPE_SOAL[q.tipe || 'PG'] + ' · ' + nilaiTeks(q.bobot) + ' poin</div><div class="pre">' + esc(q.pertanyaan) + '</div>';
+        if (q.lampiran) h += '<div style="margin:6px 0">' + lampiranHtml(q.lampiran, { pratinjau: true }) + '</div>';
         if (q.tipe === 'ESAI') {
           var berkas = (j.lampiranEsai || {})[q.id];
           h += '<div class="alert info" style="margin:8px 0"><div class="pre">' + esc(a || (berkas ? '(dijawab dengan file)' : '(tidak dijawab)')) + '</div></div>' +
             (berkas ? '<div style="margin-bottom:8px">' + lampiranHtml(berkas, { pratinjau: true }) + '</div>' : '') + '<label class="small">Skor <input class="input" style="width:80px;height:30px" type="number" min="0" max="' + q.bobot + '" step="0.5" data-esai="' + esc(q.id) + '" value="' + esc((j.skorEsai || {})[q.id] !== undefined ? j.skorEsai[q.id] : '') + '"> / ' + q.bobot + '</label>';
         } else {
-          var benar = a !== undefined && Number(a) === q.kunci;
-          h += '<p class="small" style="margin-top:6px">Jawaban: <b>' + (a === undefined ? '(kosong)' : String.fromCharCode(65 + Number(a)) + '. ' + esc(q.opsi[a])) + '</b> ' +
-            (benar ? '<span class="badge b-ok">Benar</span>' : '<span class="badge b-danger">Salah</span> <span class="muted">Kunci: ' + String.fromCharCode(65 + q.kunci) + '</span>') + '</p>';
+          h += '<div style="margin-top:6px">' + jawabanDanKunciHtml(q, a) + '</div>';
         }
         return h + '</div></div></div>';
       }).join('');

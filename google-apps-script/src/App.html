@@ -209,6 +209,22 @@ function unggahLampiran(f, untuk, evaluasiId) {
 
 /** Label jenis evaluasi. TUGAS juga dipakai untuk latihan soal yang dikerjakan & dikumpulkan siswa. */
 function labelTipeEv(tipe) { return tipe === 'KUIS' ? 'Kuis' : 'Tugas/Latihan'; }
+/** Label jenis evaluasi: Ujian CBT, Kuis, atau Tugas/Latihan. */
+function labelEv(e) { return e && e.cbt && e.tipe === 'KUIS' ? 'Ujian CBT' : labelTipeEv(e ? e.tipe : ''); }
+var LABEL_TIPE_SOAL = { PG: 'Pilihan ganda', PGK: 'Pilihan ganda kompleks', BS: 'Benar/Salah', ISIAN: 'Isian singkat', ESAI: 'Esai' };
+function huruf(i) { return String.fromCharCode(65 + i); }
+
+/** Id acak perangkat ini (dipakai ujian CBT yang dikunci ke satu perangkat). */
+function idPerangkat() {
+  var k = 'nura_perangkat';
+  var v = '';
+  try { v = localStorage.getItem(k) || ''; } catch (e) { v = ''; }
+  if (!v) {
+    v = 'P' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    try { localStorage.setItem(k, v); } catch (e) { /* mode privat */ }
+  }
+  return v;
+}
 
 function teksBantuFile() {
   return 'Semua jenis file (PDF, Word, Excel, PowerPoint, gambar, audio, video, ZIP, dll.). Maks. ' + S.info.maksUnggahMb + ' MB per file.';
@@ -247,6 +263,28 @@ function lampiranHtml(l, opts) {
     '<a class="btn sm sec" href="' + esc(urlDrive(l.fileId)) + '" target="_blank" rel="noopener">Buka</a>' +
     '<a class="btn sm out" href="' + esc(urlUnduh(l.fileId)) + '" target="_blank" rel="noopener">Unduh</a>' +
     (opts.hapus !== undefined ? '<button type="button" class="btn icon sm ghost" data-hapus-lamp="' + esc(opts.hapus) + '" title="Lepas lampiran" style="color:var(--danger)">✕</button>' : '') + '</div>';
+}
+
+/**
+ * Lampiran di layar ujian: ditampilkan langsung di halaman (gambar dapat diperbesar, audio/video/dokumen
+ * disematkan) tanpa tombol Buka/Unduh agar siswa tidak perlu meninggalkan halaman ujian.
+ */
+function lampiranUjianHtml(l) {
+  if (!l || !l.fileId) return '';
+  var jenis = jenisFile(l);
+  var id = encodeURIComponent(l.fileId);
+  if (jenis === 'gambar') {
+    return '<button type="button" class="lamp-img zoom" data-zoom="' + esc(l.fileId) + '" title="Ketuk untuk memperbesar"><img loading="lazy" alt="' + esc(l.namaFile) + '" src="https://drive.google.com/thumbnail?id=' + id + '&sz=w1600" onerror="this.parentNode.classList.add(\'gagal\')"></button>';
+  }
+  return '<div class="embed' + (jenis === 'audio' ? ' audio' : jenis === 'video' ? '' : ' dok') + '"><iframe src="https://drive.google.com/file/d/' + id + '/preview" allow="autoplay"></iframe></div>' +
+    '<div class="muted small">' + IKON_FILE[jenis] + ' ' + esc(l.namaFile || 'Lampiran') + '</div>';
+}
+function pasangZoom(root) {
+  $all('[data-zoom]', root).forEach(function (b) {
+    b.onclick = function () {
+      modal({ judul: 'Gambar', lebar: true, isi: '<img class="zoom-besar" alt="" src="https://drive.google.com/thumbnail?id=' + encodeURIComponent(b.dataset.zoom) + '&sz=w2400">' });
+    };
+  });
 }
 
 /**
@@ -481,7 +519,8 @@ function parseHash(h) {
  * Pindah halaman lewat menu/tautan/tombol kembali menanyakan konfirmasi lebih dulu.
  */
 function tanyaTinggalkan(lanjut) {
-  konfirmasi('Perubahan yang belum disimpan akan hilang. Tinggalkan halaman ini?', { judul: 'Perubahan belum disimpan', ya: 'Tinggalkan', bahaya: true }).then(function (ya) {
+  var p = S.jagaPesan || {};
+  konfirmasi(p.pesan || 'Perubahan yang belum disimpan akan hilang. Tinggalkan halaman ini?', { judul: p.judul || 'Perubahan belum disimpan', ya: p.ya || 'Tinggalkan', bahaya: true }).then(function (ya) {
     if (!ya) return;
     S.jaga = null;
     lanjut();
@@ -568,6 +607,13 @@ function tutupMenu() {
 
 function renderView() {
   S.jaga = null;
+  S.jagaPesan = null;
+  // Halaman dapat memasang S.bersihkan (mis. layar ujian: hentikan timer, keluar dari mode layar ujian).
+  if (S.bersihkan) {
+    var b = S.bersihkan;
+    S.bersihkan = null;
+    try { b(); } catch (e) { /* abaikan */ }
+  }
   if (!S.user) return renderLogin();
   if (!$('#view')) renderShell();
   cekNotif(false);
@@ -754,7 +800,7 @@ VIEWS.profil = {
 var NOTIF = { baru: 0, terakhir: '', contoh: null, sudah: false, sibuk: false, waktuCek: 0, timer: 0, uid: '', tidakAda: false };
 var NOTIF_JEDA_MS = 90000;
 var NOTIF_JEDA_MIN_MS = 20000;
-var NOTIF_IKON = { PESAN: '📢', JADWAL: '🗓️', PTS: '🎓', MATERI: '📚', SISTEM: '🔔' };
+var NOTIF_IKON = { PESAN: '📢', JADWAL: '🗓️', PTS: '🎓', MATERI: '📚', NILAI: '🏆', SISTEM: '🔔' };
 var NOTIF_TAUTAN = { jadwal: 'Lihat jadwal', materi: 'Buka materi', evaluasi: 'Buka evaluasi', nilai: 'Lihat nilai', pts: 'Buka Request PTS' };
 
 function lencanaHtml() { return '<span class="lencana" data-notif-lencana hidden></span>'; }
@@ -847,6 +893,12 @@ function pasangBannerNotif() {
     : '<b>' + NOTIF.baru + ' notifikasi baru</b>') + '</span><span class="btn sm">Buka</span>';
 }
 
+/** Buka tujuan notifikasi; evaluasi tertentu langsung ke halaman detailnya. */
+function bukaTautanNotif(t, id) {
+  if (t === 'evaluasi' && id && VIEWS[S.user.peran + ':evaluasi-detail']) return go('evaluasi-detail', { id: id });
+  go(t, id ? { id: id } : {});
+}
+
 function tautanNotifAda(t) {
   return !!(t && NOTIF_TAUTAN[t] && (VIEWS[S.user.peran + ':' + t] || VIEWS[t]));
 }
@@ -856,7 +908,7 @@ function itemNotifHtml(n) {
     '<div class="notif-judul"><b>' + esc(n.judul) + '</b>' + (n.baru ? '<span class="badge b-brand">Baru</span>' : '') + '</div>' +
     '<div class="notif-pesan">' + linkify(n.pesan) + '</div>' +
     '<div class="muted small">' + esc(n.pengirim) + ' · ' + esc(n.untuk) + ' · ' + fmtWaktu(n.tampil) + '</div>' +
-    (tautanNotifAda(n.tautan) ? '<button type="button" class="linkbtn" data-tautan="' + esc(n.tautan) + '" data-tautan-id="' + esc(n.tautanId || '') + '">' + (n.tautan === 'materi' && n.tautanId ? 'Buka materi' : NOTIF_TAUTAN[n.tautan]) + ' →</button>' : '') + '</div></li>';
+    (tautanNotifAda(n.tautan) ? '<button type="button" class="linkbtn" data-tautan="' + esc(n.tautan) + '" data-tautan-id="' + esc(n.tautanId || '') + '">' + (n.tautan === 'materi' && n.tautanId ? 'Buka materi' : n.tautan === 'evaluasi' && n.tautanId ? 'Lihat hasil' : NOTIF_TAUTAN[n.tautan]) + ' →</button>' : '') + '</div></li>';
 }
 
 /** Keterangan notifikasi HP: hanya di aplikasi Android versi yang mendukungnya (window.NuraHP diisi aplikasi). */
@@ -895,7 +947,7 @@ VIEWS.notifikasi = {
       el.innerHTML = kepala + infoNotifHp() + '<div class="card">' +
         (d.item.length ? '<ul class="list notif-list">' + d.item.map(itemNotifHtml).join('') + '</ul>' : kosongHtml('Belum ada notifikasi.')) + '</div>';
       pasangKepala();
-      $all('[data-tautan]', el).forEach(function (b) { b.onclick = function () { go(b.dataset.tautan, b.dataset.tautanId ? { id: b.dataset.tautanId } : {}); }; });
+      $all('[data-tautan]', el).forEach(function (b) { b.onclick = function () { bukaTautanNotif(b.dataset.tautan, b.dataset.tautanId); }; });
       if (d.terakhir && d.terakhir > NOTIF.terakhir) NOTIF.terakhir = d.terakhir;
       NOTIF.sudah = true;
       NOTIF.waktuCek = Date.now();

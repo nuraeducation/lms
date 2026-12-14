@@ -107,6 +107,25 @@ var SIM = (function () {
     return this;
   };
   Range.prototype.setFontWeight = Range.prototype.setBackground = Range.prototype.setNumberFormat = function () { return this; };
+  Range.prototype.createTextFinder = function (teks) {
+    var self = this;
+    return {
+      matchEntireCell: function () { return this; },
+      findNext: function () {
+        for (var r = 0; r < self.rows; r++) {
+          for (var c = 0; c < self.cols; c++) {
+            var row = self.sheet.data[self.row - 1 + r] || [];
+            var v = row[self.col - 1 + c];
+            if (String(nilai(v === undefined ? '' : v)) === String(teks)) {
+              var baris = self.row + r;
+              return { getRow: function () { return baris; } };
+            }
+          }
+        }
+        return null;
+      },
+    };
+  };
 
   function Sheet(name) { this.name = name; this.data = []; }
   Sheet.prototype.getName = function () { return this.name; };
@@ -178,6 +197,11 @@ var SIM = (function () {
     },
     remove: function (k) { delete store[k]; },
     removeAll: function (ks) { ks.forEach(function (k) { delete store[k]; }); },
+    getAll: function (ks) {
+      var o = {};
+      ks.forEach(function (k) { var v = cache.get(k); if (v !== null) o[k] = v; });
+      return o;
+    },
   };
   self.CacheService = { getScriptCache: function () { return cache; } };
   self.LockService = { getScriptLock: function () { return { tryLock: function () { return true; }, waitLock: function () {}, releaseLock: function () {} }; } };

@@ -383,8 +383,75 @@ function logicDetectConflicts_(meetings) {
 // ---------------------------------------------------------------------------
 
 /**
- * Menilai jawaban kuis. Soal PG dinilai otomatis; soal ESAI memakai skor dari trainer.
- * Nilai akhir berskala 0–100 berdasarkan bobot soal.
+ * Normalisasi jawaban isian singkat agar perbedaan kecil tidak dianggap salah:
+ * huruf besar/kecil, spasi berlebih, titik di akhir; angka "3,5" = "3.50" = "3.5"; "1.000" = "1000".
+ */
+function logicNormIsian_(s) {
+  var t = String(s === undefined || s === null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim().replace(/[.]+$/, '').trim();
+  var rapat = t.replace(/\s/g, '');
+  var angka = null;
+  if (/^[-+]?\d{1,3}(\.\d{3})+(,\d+)?$/.test(rapat)) angka = rapat.replace(/\./g, '').replace(',', '.'); // format Indonesia 1.250,5
+  else if (/^[-+]?\d+([.,]\d+)?$/.test(rapat)) angka = rapat.replace(',', '.');
+  if (angka !== null && !isNaN(Number(angka))) return String(Number(angka));
+  return t;
+}
+
+function logicIsianBenar_(jawaban, diterima) {
+  var a = logicNormIsian_(jawaban);
+  if (!a) return false;
+  return (diterima || []).some(function (k) { return logicNormIsian_(k) === a; });
+}
+
+/** Apakah soal dianggap sudah dijawab (dipakai untuk hitungan "terjawab" & analisis butir). */
+function logicSudahDijawab_(q, a) {
+  if (a === undefined || a === null || a === '') return false;
+  if (q.tipe === 'PGK') return Array.isArray(a) && a.length > 0;
+  if (q.tipe === 'BS') return Array.isArray(a) && a.some(function (x) { return x === true || x === false; });
+  if (q.tipe === 'ISIAN' || q.tipe === 'ESAI') return String(a).trim() !== '';
+  return !isNaN(Number(a));
+}
+
+/** Poin maksimum satu soal. PG dengan poin per pilihan: poin pilihan tertinggi. */
+function logicBobotSoal_(q) {
+  if (q.tipe === 'PG' && Array.isArray(q.poinOpsi) && q.poinOpsi.length) {
+    return Math.max.apply(null, q.poinOpsi.map(function (x) { return Math.max(0, Number(x) || 0); }));
+  }
+  return Math.max(0, Number(q.bobot) || 0);
+}
+
+/**
+ * Nilai satu soal yang dinilai otomatis (semua tipe kecuali ESAI).
+ * PG: benar = bobot, atau poin pilihan bila poinOpsi diisi. PGK/BS/ISIAN: poin penuh bila seluruhnya tepat.
+ */
+function logicSkorSoal_(q, a) {
+  var bobot = logicBobotSoal_(q);
+  var dijawab = logicSudahDijawab_(q, a);
+  var benar = false;
+  var poin = 0;
+  if (!dijawab) return { poin: 0, benar: false, dijawab: false };
+  if (q.tipe === 'PGK') {
+    var kunci = (q.kunciJamak || []).map(Number).sort();
+    var pilih = a.map(Number).sort();
+    benar = kunci.length === pilih.length && kunci.every(function (k, i) { return k === pilih[i]; });
+  } else if (q.tipe === 'BS') {
+    var kb = q.kunciJamak || [];
+    benar = kb.length > 0 && kb.every(function (k, i) { return a[i] === k; });
+  } else if (q.tipe === 'ISIAN') {
+    benar = logicIsianBenar_(a, q.kunciJamak);
+  } else {
+    var idx = Number(a);
+    if (Array.isArray(q.poinOpsi) && q.poinOpsi.length) {
+      poin = Math.min(bobot, Math.max(0, Number(q.poinOpsi[idx]) || 0));
+      return { poin: poin, benar: idx === Number(q.kunci), dijawab: true };
+    }
+    benar = idx === Number(q.kunci);
+  }
+  return { poin: benar ? bobot : 0, benar: benar, dijawab: true };
+}
+
+/**
+ * Menilai jawaban kuis. Soal non-esai dinilai otomatis; soal ESAI memakai skor dari trainer.
+ * Nilai akhir berskala 0–100 berdasarkan bobot soal; perBagian = poin & poin maksimum tiap bagian (subtes).
  */
 function logicGradeQuiz_(questions, answers, essayScores) {
   answers = answers || {};
@@ -394,31 +461,41 @@ function logicGradeQuiz_(questions, answers, essayScores) {
   var essayPoints = 0;
   var essayPending = 0;
   var details = [];
+  var perBagian = {};
   questions.forEach(function (q) {
-    var bobot = Math.max(0, Number(q.bobot) || 0);
+    var bobot = logicBobotSoal_(q);
+    var nama = q.bagian || '';
+    var b = perBagian[nama] || (perBagian[nama] = { poin: 0, total: 0, benar: 0, jumlah: 0 });
     total += bobot;
+    b.total += bobot;
+    b.jumlah++;
     if (q.tipe === 'ESAI') {
       var s = essayScores[q.id];
       var graded = s !== undefined && s !== null && s !== '';
       var pts = graded ? Math.min(bobot, Math.max(0, Number(s) || 0)) : 0;
       if (!graded) essayPending++;
       essayPoints += pts;
-      details.push({ id: q.id, tipe: 'ESAI', poin: pts, dinilai: graded });
+      b.poin += pts;
+      details.push({ id: q.id, tipe: 'ESAI', poin: pts, dinilai: graded, bagian: nama });
     } else {
-      var a = answers[q.id];
-      var correct = a !== undefined && a !== null && a !== '' && Number(a) === Number(q.kunci);
-      if (correct) pgPoints += bobot;
-      details.push({ id: q.id, tipe: 'PG', poin: correct ? bobot : 0, benar: correct });
+      var r = logicSkorSoal_(q, answers[q.id]);
+      pgPoints += r.poin;
+      b.poin += r.poin;
+      if (r.benar) b.benar++;
+      details.push({ id: q.id, tipe: q.tipe || 'PG', poin: r.poin, benar: r.benar, bagian: nama });
     }
   });
   var score = total > 0 ? Math.round(((pgPoints + essayPoints) / total) * 10000) / 100 : 0;
+  Object.keys(perBagian).forEach(function (k) { perBagian[k].poin = Math.round(perBagian[k].poin * 100) / 100; });
   return {
     poinPG: pgPoints,
     poinEsai: essayPoints,
+    poin: Math.round((pgPoints + essayPoints) * 100) / 100,
     total: total,
     nilai: score,
     perluDinilai: essayPending > 0,
     rincian: details,
+    perBagian: perBagian,
   };
 }
 
@@ -438,28 +515,45 @@ function logicStats_(scores, kkm) {
   };
 }
 
-/** Analisis butir soal PG: persentase siswa yang menjawab benar & sebaran pilihan. */
+/**
+ * Analisis butir soal yang dinilai otomatis: persentase siswa yang menjawab benar, sebaran pilihan
+ * (PG/PGK), dan jawaban isian terbanyak (ISIAN) — membantu menemukan jawaban benar lain yang belum dimasukkan.
+ */
 function logicItemAnalysis_(questions, submissions) {
   return questions
     .filter(function (q) { return q.tipe !== 'ESAI'; })
     .map(function (q) {
       var answered = 0;
       var correct = 0;
-      var dist = (q.opsi || []).map(function () { return 0; });
+      var tipe = q.tipe || 'PG';
+      var dist = tipe === 'PG' || tipe === 'PGK' ? (q.opsi || []).map(function () { return 0; }) : [];
+      var isian = {};
       submissions.forEach(function (s) {
         var a = (s.jawaban || {})[q.id];
-        if (a === undefined || a === null || a === '') return;
+        var r = logicSkorSoal_(q, a);
+        if (!r.dijawab) return;
         answered++;
-        if (Number(a) === Number(q.kunci)) correct++;
-        if (dist[Number(a)] !== undefined) dist[Number(a)]++;
+        if (r.benar) correct++;
+        if (tipe === 'PG' && dist[Number(a)] !== undefined) dist[Number(a)]++;
+        else if (tipe === 'PGK') a.forEach(function (i) { if (dist[Number(i)] !== undefined) dist[Number(i)]++; });
+        else if (tipe === 'ISIAN') {
+          var k = logicNormIsian_(a);
+          isian[k] = isian[k] || { teks: String(a).trim(), jumlah: 0, benar: r.benar };
+          isian[k].jumlah++;
+        }
       });
       return {
         id: q.id,
+        nomor: questions.indexOf(q) + 1,
+        tipe: tipe,
+        bagian: q.bagian || '',
         pertanyaan: q.pertanyaan,
         dijawab: answered,
         benar: correct,
         persenBenar: submissions.length ? Math.round((correct / submissions.length) * 100) : 0,
         sebaran: dist,
+        isianTeratas: Object.keys(isian).map(function (k) { return isian[k]; })
+          .sort(function (x, y) { return y.jumlah - x.jumlah; }).slice(0, 5),
       };
     });
 }

@@ -105,6 +105,51 @@ function seedNura(g) {
   skor[hasil.soal.filter(function (q) { return q.tipe === 'ESAI'; })[0].id] = 2;
   ok(g.call('trainer.jawaban.nilai', asmar, { id: baris.jawabanId, skorEsai: skor, umpanBalik: 'Penjelasan esai tepat. Perhatikan lagi soal nomor 2.' }));
 
+  // 5b) Ujian CBT. Try out SKD (TWK/TIU/TKP + ambang batas) untuk Persiapan Kedinasan dibuat admin;
+  //     Galih sudah menyelesaikannya, Dinda belum (token SKD2026). Mini UTBK berwaktu per bagian untuk
+  //     XII UTBK Intensif oleh Mr. Asmar (nilai disembunyikan sampai diumumkan; Rizky belum mengerjakan).
+  var skd = ok(g.call('trainer.evaluasi.simpan', admin, {
+    kelasId: k.KD, mapel: 'SKD CPNS/Kedinasan', judul: 'Try Out SKD #1', tipe: 'KUIS', cbt: true, token: 'SKD2026', durasiMenit: 30, kkm: 60,
+    maksPelanggaran: 3, kunciPerangkat: true, acakOpsi: true, tampilkanKunci: true, terbit: true,
+    deskripsi: 'Try out SKD: TWK, TIU, dan TKP. Benar TWK/TIU = 5 poin; TKP bernilai 1–5 per pilihan.\nNilai minimal tiap bagian mengikuti ambang batas.',
+    bagian: [{ nama: 'TWK', ambang: 10 }, { nama: 'TIU', ambang: 10 }, { nama: 'TKP', ambang: 7 }],
+    soal: [
+      { bagian: 'TWK', tipe: 'PG', pertanyaan: 'Pancasila sebagai dasar negara disahkan oleh PPKI pada tanggal …', opsi: ['1 Juni 1945', '22 Juni 1945', '17 Agustus 1945', '18 Agustus 1945'], kunci: 3, bobot: 5, pembahasan: 'PPKI mengesahkan UUD 1945 beserta Pancasila pada 18 Agustus 1945.' },
+      { bagian: 'TWK', tipe: 'PG', pertanyaan: 'Semboyan "Bhinneka Tunggal Ika" berasal dari kitab …', opsi: ['Negarakertagama', 'Sutasoma', 'Pararaton', 'Arjunawiwaha'], kunci: 1, bobot: 5, pembahasan: 'Kitab Sutasoma karya Mpu Tantular.' },
+      { bagian: 'TWK', tipe: 'PGK', pertanyaan: 'Pilih semua lembaga yang termasuk lembaga tinggi negara menurut UUD 1945.', opsi: ['MPR', 'DPR', 'KPK', 'Mahkamah Konstitusi'], kunciJamak: [0, 1, 3], bobot: 5 },
+      { bagian: 'TIU', tipe: 'PG', pertanyaan: '2, 6, 12, 20, 30, … Bilangan berikutnya adalah …', opsi: ['40', '42', '44', '36'], kunci: 1, bobot: 5, pembahasan: 'Selisihnya 4, 6, 8, 10, 12 → 30 + 12 = 42.' },
+      { bagian: 'TIU', tipe: 'ISIAN', pertanyaan: '25% dari 1.200 adalah …', kunciJamak: ['300', 'tiga ratus'], bobot: 5 },
+      { bagian: 'TIU', tipe: 'BS', pertanyaan: 'Semua dokter pandai. Sebagian dokter suka berolahraga. Tentukan benar/salah setiap kesimpulan.', opsi: ['Sebagian orang yang suka berolahraga pandai.', 'Semua orang pandai adalah dokter.'], kunciJamak: [true, false], bobot: 5 },
+      { bagian: 'TKP', tipe: 'PG', pertanyaan: 'Rekan kerja Anda kesulitan menyelesaikan tugas menjelang tenggat. Sikap Anda …', opsi: ['Membiarkannya karena bukan tugas saya', 'Membantu bila ia meminta', 'Menawarkan bantuan setelah tugas saya selesai', 'Mengajaknya menyusun ulang prioritas lalu membantu', 'Melaporkannya ke atasan'], poinOpsi: [1, 3, 4, 5, 2] },
+      { bagian: 'TKP', tipe: 'PG', pertanyaan: 'Anda ditempatkan di daerah terpencil. Sikap Anda …', opsi: ['Menolak penempatan', 'Menerima dengan terpaksa', 'Menerima dan beradaptasi dengan masyarakat', 'Meminta pindah secepatnya', 'Menerima sambil mencari peluang berkontribusi'], poinOpsi: [1, 2, 4, 3, 5] },
+    ],
+  }), 'try out SKD').id;
+  var perangkatGalih = 'sim-galih-hp';
+  var ujian = ok(g.call('siswa.evaluasi.mulai', siswa.galih, { id: skd, token: 'skd2026', perangkat: perangkatGalih }), 'mulai SKD');
+  var jawabSkd = {};
+  var pilih = {
+    'Pancasila': 3, 'Bhinneka': 0, 'lembaga': [0, 1, 3], '2, 6, 12': 1, '25%': '300', 'Semua dokter': [true, true], 'Rekan kerja': 3, 'terpencil': 4,
+  };
+  ujian.soal.forEach(function (q) {
+    Object.keys(pilih).forEach(function (kata) { if (q.pertanyaan.indexOf(kata) >= 0) jawabSkd[q.id] = pilih[kata]; });
+  });
+  ok(g.call('siswa.cbt.simpan', siswa.galih, { id: skd, jawabanId: ujian.jawaban.id, perangkat: perangkatGalih, jawaban: jawabSkd, ragu: [], posisi: 7, t: Date.now(), pelanggaran: [{ id: 'sim1', jenis: 'KELUAR', detik: 4 }] }), 'simpan SKD');
+  ok(g.call('siswa.evaluasi.kirim', siswa.galih, { id: skd, jawabanId: ujian.jawaban.id, perangkat: perangkatGalih, jawaban: jawabSkd, ragu: [], t: Date.now() }), 'kirim SKD');
+
+  ok(g.call('trainer.evaluasi.simpan', asmar, {
+    kelasId: k.UTBK, mapel: 'UTBK SNBT', judul: 'Mini Try Out UTBK', tipe: 'KUIS', cbt: true, token: 'UTBK01', kkm: 60, waktuPerBagian: true,
+    maksPelanggaran: 2, acakSoal: true, acakOpsi: true, sembunyikanNilai: true, tampilkanKunci: true, terbit: true,
+    deskripsi: 'Dua subtes dikerjakan berurutan, masing-masing dengan waktunya sendiri. Nilai diumumkan setelah semua peserta selesai.',
+    bagian: [{ nama: 'Penalaran Umum', durasiMenit: 10 }, { nama: 'Pengetahuan Kuantitatif', durasiMenit: 10 }],
+    soal: [
+      { bagian: 'Penalaran Umum', tipe: 'PG', pertanyaan: 'Jika semua siswa kelas UTBK rajin dan Rizky siswa kelas UTBK, maka …', opsi: ['Rizky rajin', 'Rizky tidak rajin', 'Rizky mungkin rajin', 'Tidak dapat disimpulkan'], kunci: 0 },
+      { bagian: 'Penalaran Umum', tipe: 'BS', pertanyaan: 'Data: penjualan Januari 120 unit, Februari 150 unit, Maret 135 unit. Tentukan benar/salah.', opsi: ['Penjualan tertinggi terjadi pada Februari.', 'Penjualan Maret naik dibanding Februari.', 'Rata-rata penjualan tiga bulan adalah 135 unit.'], kunciJamak: [true, false, true] },
+      { bagian: 'Pengetahuan Kuantitatif', tipe: 'ISIAN', pertanyaan: 'Nilai x yang memenuhi 3x − 7 = 11 adalah …', kunciJamak: ['6'] },
+      { bagian: 'Pengetahuan Kuantitatif', tipe: 'PGK', pertanyaan: 'Pilih semua bilangan prima di antara pilihan berikut.', opsi: ['21', '23', '27', '29'], kunciJamak: [1, 3] },
+      { bagian: 'Pengetahuan Kuantitatif', tipe: 'PG', pertanyaan: 'Jika f(x) = 2x + 3, maka f(4) = …', opsi: ['8', '10', '11', '14'], kunci: 2, pembahasan: 'f(4) = 2·4 + 3 = 11.' },
+    ],
+  }), 'mini UTBK');
+
   // Riwayat: pertemuan kemarin lengkap dengan presensi & jurnal.
   var lalu = ok(g.call('admin.pertemuan.simpan', admin, { kelasId: k.X, tanggal: logicAddDays_(hari, -1), mulai: '15:30', selesai: '17:00', mapel: 'Matematika', trainerId: trainer.asmar, ruangId: 'AUTO', paksa: true }));
   var pres = ok(g.call('trainer.presensi', asmar, { pertemuanId: lalu.id }));

@@ -266,26 +266,106 @@ function trainerEvaluasiDetail_(ctx) {
 
 var MAKS_LAMPIRAN_EVALUASI = 10;
 
-function validasiSoal_(q, i) {
+var TIPE_SOAL = ['PG', 'PGK', 'BS', 'ISIAN', 'ESAI'];
+
+/**
+ * Validasi satu soal. Pilihan kosong dibuang dan kunci/poin ikut disesuaikan.
+ * PG: kunci (indeks) atau poinOpsi (poin per pilihan, kunci = pilihan berpoin tertinggi).
+ * PGK: kunciJamak = indeks pilihan benar. BS: opsi = pernyataan, kunciJamak = benar/salah tiap pernyataan.
+ * ISIAN: kunciJamak = daftar jawaban yang diterima.
+ */
+function validasiSoal_(q, i, namaBagian) {
   var label = 'Soal ' + (i + 1);
-  var tipe = vPilihan_(q.tipe, ['PG', 'ESAI'], label + ': tipe');
+  var tipe = vPilihan_(q.tipe, TIPE_SOAL, label + ': tipe');
   var out = {
     id: q.id || '',
     tipe: tipe,
     pertanyaan: vTeks_(q.pertanyaan, label + ': pertanyaan', { wajib: true, maks: 5000 }),
-    bobot: vAngka_(q.bobot, label + ': bobot', { min: 1, maks: 100, bawaan: 1 }),
+    bobot: vAngka_(q.bobot, label + ': bobot', { min: 0.5, maks: 100, bawaan: 1 }),
     pembahasan: vTeks_(q.pembahasan, label + ': pembahasan', { maks: 5000 }),
     opsi: [],
     kunci: null,
+    kunciJamak: null,
+    poinOpsi: null,
+    bagian: '',
     lampiran: q.lampiran && q.lampiran.fileId ? { fileId: String(q.lampiran.fileId), namaFile: q.lampiran.namaFile } : null,
   };
+  if (namaBagian.length) {
+    out.bagian = vTeks_(q.bagian, label + ': bagian', { maks: 60 });
+    if (!out.bagian && namaBagian.length === 1) out.bagian = namaBagian[0];
+    if (namaBagian.indexOf(out.bagian) < 0) gagal_(label + ': pilih bagian (subtes) soal ini.');
+  }
+  if (tipe === 'ESAI') return out;
+  if (tipe === 'ISIAN') {
+    var terima = Array.isArray(q.kunciJamak) ? q.kunciJamak : String(q.kunciJamak || '').split('|');
+    out.kunciJamak = terima.map(function (x) { return vTeks_(x, label + ': jawaban benar', { maks: 200 }); }).filter(Boolean);
+    if (!out.kunciJamak.length) gagal_(label + ': isi minimal satu jawaban benar untuk isian singkat.');
+    if (out.kunciJamak.length > 10) gagal_(label + ': maksimal 10 variasi jawaban benar.');
+    return out;
+  }
+  var maks = tipe === 'BS' ? 10 : tipe === 'PGK' ? 8 : 6;
+  var asal = Array.isArray(q.opsi) ? q.opsi : [];
+  var pakai = [];
+  asal.forEach(function (o, k) {
+    var t = vTeks_(o, label + ': ' + (tipe === 'BS' ? 'pernyataan' : 'pilihan'), { maks: 1000 });
+    if (t) pakai.push({ teks: t, asal: k });
+  });
+  var minimal = tipe === 'BS' ? 1 : 2;
+  if (pakai.length < minimal) gagal_(label + (tipe === 'BS' ? ': tulis minimal 1 pernyataan.' : ': minimal 2 pilihan jawaban.'));
+  if (pakai.length > maks) gagal_(label + ': maksimal ' + maks + (tipe === 'BS' ? ' pernyataan.' : ' pilihan jawaban.'));
+  out.opsi = pakai.map(function (x) { return x.teks; });
+  var baru = function (k) {
+    for (var n = 0; n < pakai.length; n++) if (pakai[n].asal === Number(k)) return n;
+    return -1;
+  };
   if (tipe === 'PG') {
-    out.opsi = (q.opsi || []).map(function (o) { return vTeks_(o, label + ': pilihan', { maks: 1000 }); }).filter(Boolean);
-    if (out.opsi.length < 2) gagal_(label + ': minimal 2 pilihan jawaban.');
-    if (out.opsi.length > 6) gagal_(label + ': maksimal 6 pilihan jawaban.');
-    out.kunci = vAngka_(q.kunci, label + ': kunci jawaban', { wajib: true, bulat: true, min: 0, maks: out.opsi.length - 1 });
+    var poin = Array.isArray(q.poinOpsi) && q.poinOpsi.some(function (x) { return x !== '' && x !== null && x !== undefined; }) ? q.poinOpsi : null;
+    if (poin) {
+      out.poinOpsi = pakai.map(function (x, n) {
+        return vAngka_(poin[x.asal], label + ': poin pilihan ' + String.fromCharCode(65 + n), { min: 0, maks: 100, bawaan: 0 });
+      });
+      var tertinggi = Math.max.apply(null, out.poinOpsi);
+      if (!(tertinggi > 0)) gagal_(label + ': minimal satu pilihan harus berpoin lebih dari 0.');
+      out.kunci = out.poinOpsi.indexOf(tertinggi);
+      out.bobot = tertinggi;
+    } else {
+      var k = baru(q.kunci);
+      if (q.kunci === null || q.kunci === undefined || q.kunci === '' || k < 0) gagal_(label + ': tandai jawaban yang benar.');
+      out.kunci = k;
+    }
+  } else if (tipe === 'PGK') {
+    out.kunciJamak = (Array.isArray(q.kunciJamak) ? q.kunciJamak : []).map(baru).filter(function (k, n, arr) { return k >= 0 && arr.indexOf(k) === n; })
+      .sort(function (a, b) { return a - b; });
+    if (!out.kunciJamak.length) gagal_(label + ': tandai minimal satu pilihan yang benar.');
+  } else {
+    var bs = Array.isArray(q.kunciJamak) ? q.kunciJamak : [];
+    out.kunciJamak = pakai.map(function (x, n) {
+      var v = bs[x.asal];
+      if (v !== true && v !== false) gagal_(label + ': tentukan Benar/Salah untuk pernyataan ' + (n + 1) + '.');
+      return v;
+    });
   }
   return out;
+}
+
+/** Bagian (subtes) evaluasi: nama unik, durasi (wajib bila tiap bagian berwaktu sendiri), ambang batas. */
+function validasiBagian_(list, waktuPerBagian) {
+  if (!Array.isArray(list)) list = [];
+  if (list.length > 20) gagal_('Maksimal 20 bagian per evaluasi.');
+  var nama = {};
+  var hasil = list.map(function (b, i) {
+    var label = 'Bagian ' + (i + 1);
+    var n = vTeks_(b && b.nama, label + ': nama', { wajib: true, maks: 60 });
+    if (nama[n.toLowerCase()]) gagal_('Nama bagian "' + n + '" dipakai lebih dari sekali.');
+    nama[n.toLowerCase()] = true;
+    return {
+      nama: n,
+      durasiMenit: waktuPerBagian ? vAngka_(b.durasiMenit, label + ' (' + n + '): durasi', { wajib: true, bulat: true, min: 1, maks: 600 }) : null,
+      ambang: b.ambang === '' || b.ambang === null || b.ambang === undefined ? null : vAngka_(b.ambang, label + ' (' + n + '): ambang batas', { min: 0, maks: 10000 }),
+    };
+  });
+  if (waktuPerBagian && !hasil.length) gagal_('Tambahkan minimal satu bagian bila tiap bagian memiliki waktu sendiri.');
+  return hasil;
 }
 
 function trainerEvaluasiSimpan_(ctx) {
@@ -311,7 +391,26 @@ function trainerEvaluasiSimpan_(ctx) {
     terbit: vBool_(p.terbit),
   };
   if (data.mulai && data.tenggat && data.tenggat <= data.mulai) gagal_('Tenggat harus setelah waktu mulai.');
-  var soal = tipe === 'KUIS' ? (p.soal || []).map(validasiSoal_) : [];
+  // Ujian CBT & bagian (subtes)
+  var cbt = tipe === 'KUIS' && vBool_(p.cbt);
+  data.cbt = cbt;
+  data.acakOpsi = tipe === 'KUIS' && vBool_(p.acakOpsi);
+  data.sembunyikanNilai = tipe === 'KUIS' && vBool_(p.sembunyikanNilai);
+  data.token = cbt ? cbtTokenSah_(p.token) : '';
+  data.maksPelanggaran = cbt ? vAngka_(p.maksPelanggaran, 'Batas pelanggaran', { bulat: true, min: 0, maks: 50, bawaan: 0 }) : null;
+  data.minMenit = cbt ? vAngka_(p.minMenit, 'Waktu minimal sebelum selesai', { bulat: true, min: 0, maks: 600, bawaan: 0 }) : null;
+  data.kunciPerangkat = cbt && vBool_(p.kunciPerangkat);
+  data.waktuPerBagian = cbt && vBool_(p.waktuPerBagian);
+  data.bagian = tipe === 'KUIS' ? validasiBagian_(p.bagian, data.waktuPerBagian) : [];
+  if (data.waktuPerBagian) data.durasiMenit = data.bagian.reduce(function (n, b) { return n + b.durasiMenit; }, 0);
+  if (data.minMenit && data.durasiMenit && data.minMenit > data.durasiMenit) gagal_('Waktu minimal sebelum selesai tidak boleh melebihi durasi ujian.');
+  var namaBagian = data.bagian.map(function (b) { return b.nama; });
+  var soal = tipe === 'KUIS' ? (p.soal || []).map(function (q, i) { return validasiSoal_(q, i, namaBagian); }) : [];
+  if (data.waktuPerBagian) {
+    namaBagian.forEach(function (n) {
+      if (!soal.some(function (q) { return q.bagian === n; })) gagal_('Bagian "' + n + '" belum memiliki soal.');
+    });
+  }
   if (tipe === 'KUIS' && data.terbit && soal.length === 0) gagal_('Tambahkan minimal satu soal sebelum menerbitkan kuis.');
   if (soal.length > 200) gagal_('Maksimal 200 soal per kuis.');
 
@@ -344,7 +443,10 @@ function trainerEvaluasiSimpan_(ctx) {
     var ubah = [];
     var dipakai = {};
     soal.forEach(function (q, i) {
-      var row = { evaluasiId: id, urutan: i + 1, tipe: q.tipe, pertanyaan: q.pertanyaan, opsi: q.opsi, kunci: q.kunci, bobot: q.bobot, pembahasan: q.pembahasan, lampiran: q.lampiran };
+      var row = {
+        evaluasiId: id, urutan: i + 1, tipe: q.tipe, pertanyaan: q.pertanyaan, opsi: q.opsi, kunci: q.kunci, bobot: q.bobot, pembahasan: q.pembahasan,
+        lampiran: q.lampiran, bagian: q.bagian, kunciJamak: q.kunciJamak, poinOpsi: q.poinOpsi,
+      };
       if (q.id && ada[q.id]) {
         dipakai[q.id] = true;
         ubah.push(Object.assign({ id: q.id }, row));
@@ -404,12 +506,20 @@ function hapusEvaluasiBeserta_(ids) {
 
 function trainerEvaluasiHasil_(ctx) {
   var ev = evaluasiStaf_(ctx.user, ctx.payload.id);
-  var soal = soalEvaluasi_(ev.id);
+  var soal = soalTerurut_(ev, soalEvaluasi_(ev.id));
   var jawaban = indeksBy_(dbFilter_('Jawaban', function (j) { return j.evaluasiId === ev.id; }), 'siswaId');
   var siswa = siswaDiKelas_(ev.kelasId);
+  var adaBagian = ev.tipe === 'KUIS' && bagianEvaluasi_(ev, soal).some(function (b) { return b.nama; });
+  var skorDari = function (j) {
+    if (!adaBagian || !j || j.status === 'DIKERJAKAN') return null;
+    return skorBagian_(ev, soal, j);
+  };
   var baris = siswa.map(function (s) {
     var j = jawaban[s.id];
     return {
+      skor: skorDari(j),
+      pelanggaran: j ? j.pelanggaran || 0 : 0,
+      diakhiriOleh: j ? j.diakhiriOleh || '' : '',
       siswaId: s.id,
       nama: s.nama,
       username: s.username,
@@ -428,6 +538,9 @@ function trainerEvaluasiHasil_(ctx) {
     if (siswa.some(function (s) { return s.id === sid; })) return;
     var j = jawaban[sid];
     baris.push({
+      skor: skorDari(j),
+      pelanggaran: j.pelanggaran || 0,
+      diakhiriOleh: j.diakhiriOleh || '',
       siswaId: sid,
       nama: (peta[sid] ? peta[sid].nama : 'Pengguna terhapus') + ' (bukan anggota)',
       username: peta[sid] ? peta[sid].username : '',
@@ -454,6 +567,7 @@ function trainerEvaluasiHasil_(ctx) {
     jumlahSiswa: siswa.length,
     jumlahKumpul: terkumpul.length,
     analisisButir: ev.tipe === 'KUIS' ? logicItemAnalysis_(soal, terkumpul) : [],
+    bagian: ev.tipe === 'KUIS' && adaBagian ? bagianEvaluasi_(ev, soal) : [],
   };
 }
 
@@ -466,7 +580,8 @@ function trainerJawabanDetail_(ctx) {
     jawaban: Object.assign(j, { fileUrl: j.fileId ? 'https://drive.google.com/file/d/' + j.fileId + '/view' : '' }),
     siswa: siswa ? { id: siswa.id, nama: siswa.nama, username: siswa.username } : { id: j.siswaId, nama: 'Pengguna terhapus' },
     evaluasi: ev,
-    soal: ev.tipe === 'KUIS' ? soalEvaluasi_(ev.id) : [],
+    soal: ev.tipe === 'KUIS' ? soalTerurut_(ev, soalEvaluasi_(ev.id)) : [],
+    skor: ev.tipe === 'KUIS' && j.status !== 'DIKERJAKAN' ? skorBagian_(ev, soalEvaluasi_(ev.id), j) : null,
   };
 }
 
@@ -511,6 +626,7 @@ function trainerJawabanReset_(ctx) {
   buangFile_(j.fileId);
   idLampiran_(j.lampiranEsai).forEach(buangFile_);
   dbHapus_('Jawaban', j.id);
+  cbtHapusCache_(j.id);
   catatLog_(ctx.user, 'JAWABAN_RESET', ev.judul + ' — ' + j.siswaId);
   return true;
 }
@@ -518,19 +634,39 @@ function trainerJawabanReset_(ctx) {
 function trainerEvaluasiEkspor_(ctx) {
   var h = trainerEvaluasiHasil_(ctx);
   var ev = h.evaluasi;
-  var soal = h.soal;
+  var soal = soalTerurut_(ev, h.soal);
   var jawaban = indeksBy_(dbFilter_('Jawaban', function (j) { return j.evaluasiId === ev.id; }), 'siswaId');
   var header = ['No', 'Nama', 'Username', 'Status', 'Dikumpulkan', 'Terlambat', 'Nilai', 'Tuntas (KKM ' + (ev.kkm || 0) + ')'];
-  soal.forEach(function (q, i) { header.push('S' + (i + 1) + (q.tipe === 'ESAI' ? ' (esai)' : '')); });
+  var bagian = h.bagian || [];
+  if (bagian.length) {
+    header.push('Skor total');
+    bagian.forEach(function (b) { header.push('Skor ' + (b.nama || 'Umum') + (b.ambang !== null ? ' (ambang ' + b.ambang + ')' : '')); });
+    if (bagian.some(function (b) { return b.ambang !== null; })) header.push('Lulus ambang batas');
+  }
+  if (ev.cbt) header.push('Pelanggaran', 'Diakhiri oleh');
+  var label = { PG: '', PGK: ' (PG kompleks)', BS: ' (B/S)', ISIAN: ' (isian)', ESAI: ' (esai)' };
+  soal.forEach(function (q, i) { header.push('S' + (i + 1) + (q.bagian ? ' ' + q.bagian : '') + (label[q.tipe] || '')); });
   header.push('Umpan balik');
   var rows = h.baris.map(function (b, i) {
     var j = jawaban[b.siswaId];
     var r = [i + 1, b.nama, b.username, b.status, b.dikumpulkan ? isoKeWaktuLokal_(b.dikumpulkan).replace('T', ' ') : '', b.terlambat ? 'Ya' : '', b.nilaiAkhir === null ? '' : b.nilaiAkhir, b.tuntas === null ? '' : b.tuntas ? 'Ya' : 'Tidak'];
+    if (bagian.length) {
+      var sk = b.skor;
+      r.push(sk ? sk.poin : '');
+      bagian.forEach(function (x) {
+        var y = sk ? sk.bagian.filter(function (z) { return z.nama === x.nama; })[0] : null;
+        r.push(y ? y.poin : '');
+      });
+      if (bagian.some(function (x) { return x.ambang !== null; })) r.push(sk ? (sk.lulusAmbang ? 'Ya' : 'Tidak') : '');
+    }
+    if (ev.cbt) r.push(j ? j.pelanggaran || 0 : '', j ? { WAKTU: 'Waktu habis', PENGAWAS: 'Pengawas' }[j.diakhiriOleh] || (j.status !== 'DIKERJAKAN' ? 'Siswa' : '') : '');
     soal.forEach(function (q) {
       if (!j || j.status === 'DIKERJAKAN') return r.push('');
       if (q.tipe === 'ESAI') return r.push((j.skorEsai || {})[q.id] !== undefined ? j.skorEsai[q.id] : '');
       var a = (j.jawaban || {})[q.id];
-      r.push(a === undefined ? '' : Number(a) === Number(q.kunci) ? 1 : 0);
+      var hs = logicSkorSoal_(q, a);
+      if (!hs.dijawab) return r.push('');
+      r.push(q.poinOpsi && q.poinOpsi.length ? hs.poin : hs.benar ? 1 : 0);
     });
     r.push(j ? j.umpanBalik || '' : '');
     return r;

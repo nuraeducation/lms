@@ -8,17 +8,78 @@
 // ---------------------------------------------------------------------------
 
 function soalEvaluasi_(evaluasiId) {
-  return dbFilter_('Soal', function (q) { return q.evaluasiId === evaluasiId; }).sort(function (a, b) {
+  // Permintaan baca yang sering (simpan otomatis ujian CBT): soal satu evaluasi di-cache per versi tab Soal.
+  var cache = null;
+  var key = '';
+  if (!DB.modeTulis && !DB.cache.Soal) {
+    try {
+      cache = CacheService.getScriptCache();
+      key = 'soal:' + evaluasiId + ':' + (cache.get('v:Soal') || '0');
+      var hit = cache.get(key);
+      if (hit) return JSON.parse(hit);
+    } catch (e) {
+      cache = null;
+    }
+  }
+  var list = dbFilter_('Soal', function (q) { return q.evaluasiId === evaluasiId; }).sort(function (a, b) {
     return (a.urutan || 0) - (b.urutan || 0);
+  });
+  if (cache) {
+    try {
+      var json = JSON.stringify(list, function (k, v) { return k === '_row' ? undefined : v; });
+      if (json.length < 95000) cache.put(key, json, 600);
+    } catch (e) { /* terlalu besar untuk cache */ }
+  }
+  return list;
+}
+
+/**
+ * Daftar bagian (subtes) evaluasi beserta jumlah soal & poin maksimum, urut sesuai pengaturan trainer.
+ * Soal tanpa bagian dikumpulkan dalam bagian bernama '' (ditampilkan sebagai "Umum").
+ */
+function bagianEvaluasi_(ev, soal) {
+  var hasil = [];
+  var peta = {};
+  var tambah = function (nama, def) {
+    if (peta[nama]) return peta[nama];
+    var b = { nama: nama, durasiMenit: def && def.durasiMenit ? def.durasiMenit : null, ambang: def && def.ambang !== undefined && def.ambang !== null && def.ambang !== '' ? Number(def.ambang) : null, jumlah: 0, total: 0 };
+    peta[nama] = b;
+    hasil.push(b);
+    return b;
+  };
+  (ev.bagian || []).forEach(function (d) { if (d && d.nama) tambah(String(d.nama), d); });
+  (soal || []).forEach(function (q) {
+    var b = tambah(q.bagian || '', null);
+    b.jumlah++;
+    b.total += logicBobotSoal_(q);
+  });
+  return hasil.filter(function (b) { return b.jumlah > 0 || ev.waktuPerBagian; });
+}
+
+/** Soal diurutkan per bagian (sesuai urutan bagian), lalu nomor urut di dalam bagian. */
+function soalTerurut_(ev, soal) {
+  var idx = {};
+  bagianEvaluasi_(ev, soal).forEach(function (b, i) { idx[b.nama] = i; });
+  return soal.slice().sort(function (a, b) {
+    return (idx[a.bagian || ''] || 0) - (idx[b.bagian || ''] || 0) || (a.urutan || 0) - (b.urutan || 0);
   });
 }
 
-/** Batas waktu pengerjaan kuis untuk satu percobaan (ISO), atau '' bila tanpa batas. */
+/**
+ * Batas waktu pengerjaan kuis untuk satu percobaan (ISO), atau '' bila tanpa batas.
+ * Ujian CBT berwaktu per bagian: batas bagian yang sedang aktif. tambahanMenit = tambahan dari pengawas.
+ */
 function batasWaktuKuis_(ev, jawaban) {
   var batas = [];
-  if (ev.durasiMenit && jawaban && jawaban.mulai) batas.push(new Date(jawaban.mulai).getTime() + ev.durasiMenit * 60000);
+  var tambah = jawaban && jawaban.tambahanMenit ? jawaban.tambahanMenit * 60000 : 0;
+  if (ev.cbt && ev.waktuPerBagian && (ev.bagian || []).length && jawaban && jawaban.mulai) {
+    var b = ev.bagian[Math.min(jawaban.bagianAktif || 0, ev.bagian.length - 1)];
+    batas.push(new Date(jawaban.mulaiBagian || jawaban.mulai).getTime() + (Number(b.durasiMenit) || 0) * 60000);
+  } else if (ev.durasiMenit && jawaban && jawaban.mulai) {
+    batas.push(new Date(jawaban.mulai).getTime() + ev.durasiMenit * 60000);
+  }
   if (ev.tenggat) batas.push(new Date(ev.tenggat).getTime());
-  return batas.length ? new Date(Math.min.apply(null, batas)).toISOString() : '';
+  return batas.length ? new Date(Math.min.apply(null, batas) + tambah).toISOString() : '';
 }
 
 /** Status evaluasi dari sudut pandang siswa. */
@@ -45,6 +106,22 @@ function nilaiKuis_(soal, jawaban) {
   };
 }
 
+/** Skor per bagian untuk ditampilkan: poin, poin maksimum, ambang batas, dan lulus/tidak. */
+function skorBagian_(ev, soal, jawaban) {
+  var hasil = logicGradeQuiz_(soal, jawaban.jawaban || {}, jawaban.skorEsai || {});
+  var daftar = bagianEvaluasi_(ev, soal).map(function (b) {
+    var x = hasil.perBagian[b.nama] || { poin: 0, total: b.total, benar: 0, jumlah: b.jumlah };
+    return { nama: b.nama, poin: x.poin, total: x.total, benar: x.benar, jumlah: x.jumlah, ambang: b.ambang, lulus: b.ambang === null ? null : x.poin >= b.ambang };
+  });
+  var adaAmbang = daftar.some(function (b) { return b.ambang !== null; });
+  return {
+    poin: hasil.poin,
+    total: hasil.total,
+    bagian: daftar.length > 1 || (daftar[0] && daftar[0].nama) ? daftar : [],
+    lulusAmbang: adaAmbang ? daftar.every(function (b) { return b.lulus !== false; }) : null,
+  };
+}
+
 function evaluasiUntukSiswa_(user, id) {
   var ev = dbCari_('Evaluasi', id);
   if (!ev || !ev.terbit || (user.kelasIds || []).indexOf(ev.kelasId) < 0) gagal_('Evaluasi tidak ditemukan.');
@@ -56,27 +133,97 @@ function jawabanSiswa_(evaluasiId, siswaId) {
   return rows[0] || null;
 }
 
-function soalUntukSiswa_(soal, ev, jawaban, tampilkanKunci) {
-  var list = ev.acakSoal && jawaban ? logicShuffle_(soal, jawaban.id) : soal;
+/**
+ * Soal untuk siswa (tanpa kunci kecuali tampilkanKunci). Urutan soal diacak per bagian bila acakSoal;
+ * urutan pilihan PG/PGK diacak bila acakOpsi (urutOpsi = indeks asli dalam urutan tampil; jawaban tetap
+ * memakai indeks asli). opts.bagian = hanya soal bagian itu; opts.nomorPerBagian = nomor mulai 1 tiap bagian.
+ */
+function soalUntukSiswa_(soal, ev, jawaban, tampilkanKunci, opts) {
+  opts = opts || {};
+  var bagian = bagianEvaluasi_(ev, soal);
+  var list = [];
+  bagian.forEach(function (b) {
+    if (opts.bagian !== undefined && opts.bagian !== b.nama) return;
+    var isi = soalTerurut_(ev, soal).filter(function (q) { return (q.bagian || '') === b.nama; });
+    if (ev.acakSoal && jawaban) isi = logicShuffle_(isi, b.nama ? jawaban.id + ':' + b.nama : jawaban.id);
+    list = list.concat(isi);
+  });
+  var nomor = {};
   return list.map(function (q, i) {
-    var o = { id: q.id, nomor: i + 1, tipe: q.tipe, pertanyaan: q.pertanyaan, opsi: q.opsi || [], bobot: q.bobot, lampiran: q.lampiran || null };
+    var nb = q.bagian || '';
+    nomor[nb] = (nomor[nb] || 0) + 1;
+    var o = {
+      id: q.id,
+      nomor: opts.nomorPerBagian ? nomor[nb] : i + 1,
+      tipe: q.tipe || 'PG',
+      pertanyaan: q.pertanyaan,
+      opsi: q.opsi || [],
+      bobot: logicBobotSoal_(q),
+      lampiran: q.lampiran || null,
+      bagian: nb,
+    };
+    if (ev.acakOpsi && jawaban && (o.tipe === 'PG' || o.tipe === 'PGK') && o.opsi.length > 1) {
+      o.urutOpsi = logicShuffle_(o.opsi.map(function (x, k) { return k; }), jawaban.id + ':' + q.id);
+    }
     if (tampilkanKunci) {
       o.kunci = q.kunci;
+      o.kunciJamak = q.kunciJamak || null;
+      o.poinOpsi = q.poinOpsi || null;
       o.pembahasan = q.pembahasan || '';
     }
     return o;
   });
 }
 
-function ringkasJawaban_(j) {
+/**
+ * Bersihkan jawaban kiriman siswa sesuai tipe soal (jawaban tidak sah dibuang).
+ * PG: indeks pilihan; PGK: daftar indeks; BS: [true/false/null] per pernyataan; ISIAN/ESAI: teks.
+ */
+function bersihkanJawabanKuis_(soal, masuk) {
+  masuk = masuk || {};
+  var hasil = {};
+  soal.forEach(function (q) {
+    var a = masuk[q.id];
+    if (a === undefined || a === null || a === '') return;
+    var n = (q.opsi || []).length;
+    var tipe = q.tipe || 'PG';
+    if (tipe === 'ESAI') {
+      var t = String(a).slice(0, 5000);
+      if (t.trim()) hasil[q.id] = t;
+    } else if (tipe === 'ISIAN') {
+      var s = String(a).slice(0, 200).trim();
+      if (s) hasil[q.id] = s;
+    } else if (tipe === 'PGK') {
+      if (!Array.isArray(a)) return;
+      var pilih = [];
+      a.forEach(function (x) { x = Number(x); if (x >= 0 && x < n && x % 1 === 0 && pilih.indexOf(x) < 0) pilih.push(x); });
+      if (pilih.length) hasil[q.id] = pilih.sort(function (x, y) { return x - y; });
+    } else if (tipe === 'BS') {
+      if (!Array.isArray(a)) return;
+      var bs = [];
+      for (var i = 0; i < n; i++) bs.push(a[i] === true || a[i] === false ? a[i] : null);
+      if (bs.some(function (x) { return x !== null; })) hasil[q.id] = bs;
+    } else {
+      var k = Number(a);
+      if (k >= 0 && k < n && k % 1 === 0) hasil[q.id] = k;
+    }
+  });
+  return hasil;
+}
+
+function nilaiTampil_(ev) { return !ev.sembunyikanNilai; }
+
+function ringkasJawaban_(j, ev) {
   if (!j) return null;
+  var tampil = !ev || nilaiTampil_(ev);
   return {
     id: j.id,
     status: j.status,
     mulai: j.mulai,
     dikumpulkan: j.dikumpulkan,
     terlambat: j.terlambat,
-    nilaiAkhir: j.status === 'DINILAI' ? j.nilaiAkhir : null,
+    nilaiAkhir: j.status === 'DINILAI' && tampil ? j.nilaiAkhir : null,
+    nilaiDisembunyikan: j.status === 'DINILAI' && !tampil,
     umpanBalik: j.status === 'DINILAI' ? j.umpanBalik : '',
   };
 }
@@ -106,9 +253,10 @@ function siswaBeranda_(ctx) {
     return e.statusSaya === 'TERBUKA' || e.statusSaya === 'DIKERJAKAN';
   });
   var materi = siswaMateri_(ctx).slice(0, 6);
-  var nilai = dbFilter_('Jawaban', function (j) { return j.siswaId === user.id && j.status === 'DINILAI'; }).map(function (j) {
-    return j.nilaiAkhir;
-  });
+  var evIdx = indeksBy_(dbSemua_('Evaluasi'));
+  var nilai = dbFilter_('Jawaban', function (j) {
+    return j.siswaId === user.id && j.status === 'DINILAI' && evIdx[j.evaluasiId] && nilaiTampil_(evIdx[j.evaluasiId]);
+  }).map(function (j) { return j.nilaiAkhir; });
   return {
     kelas: kelasIds.map(function (id) { return namaDari_(peta.kelas, id); }),
     jadwal: jadwal,
@@ -158,6 +306,7 @@ function siswaEvaluasi_(ctx) {
         judul: e.judul,
         deskripsi: e.deskripsi,
         tipe: e.tipe,
+        cbt: !!(e.cbt && e.tipe === 'KUIS'),
         mapel: e.mapel,
         kelasNama: namaDari_(peta.kelas, e.kelasId),
         mulai: e.mulai,
@@ -166,7 +315,7 @@ function siswaEvaluasi_(ctx) {
         kkm: e.kkm,
         jumlahSoal: jumlahSoal[e.id] || 0,
         statusSaya: statusEvaluasiSiswa_(e, j),
-        jawaban: ringkasJawaban_(j),
+        jawaban: ringkasJawaban_(j, e),
       };
     })
     .sort(function (a, b) {
@@ -177,38 +326,63 @@ function siswaEvaluasi_(ctx) {
 function siswaEvaluasiDetail_(ctx) {
   var ev = evaluasiUntukSiswa_(ctx.user, ctx.payload.id);
   var j = jawabanSiswa_(ev.id, ctx.user.id);
+  if (ev.tipe === 'KUIS' && ev.cbt && j && j.status === 'DIKERJAKAN') j = cbtSegarkan_(ev, j, ctx.user);
   var status = statusEvaluasiSiswa_(ev, j);
+  var cbt = !!(ev.cbt && ev.tipe === 'KUIS');
   var out = {
     evaluasi: {
       id: ev.id,
       judul: ev.judul,
       deskripsi: ev.deskripsi,
       tipe: ev.tipe,
+      cbt: cbt,
       mapel: ev.mapel,
+      kelasNama: namaDari_(indeksBy_(dbSemua_('Kelas')), ev.kelasId),
       mulai: ev.mulai,
       tenggat: ev.tenggat,
       durasiMenit: ev.durasiMenit,
       kkm: ev.kkm,
-      tampilkanKunci: ev.tampilkanKunci,
+      tampilkanKunci: ev.tampilkanKunci && nilaiTampil_(ev),
+      sembunyikanNilai: !!ev.sembunyikanNilai,
       // Lampiran kuis baru terlihat setelah kuis dimulai (agar soal tidak bocor sebelum waktu berjalan).
       lampiran: status === 'BELUM_DIBUKA' || (ev.tipe === 'KUIS' && status === 'TERBUKA') ? [] : ev.lampiran || [],
       jumlahLampiran: (ev.lampiran || []).length,
     },
     statusSaya: status,
-    jawaban: ringkasJawaban_(j),
+    jawaban: ringkasJawaban_(j, ev),
     soal: [],
+    sekarang: sekarangIso_(),
   };
   if (ev.tipe === 'KUIS') {
     var soal = soalEvaluasi_(ev.id);
     out.jumlahSoal = soal.length;
+    out.bagian = bagianEvaluasi_(ev, soal).map(function (b) {
+      return { nama: b.nama, jumlah: b.jumlah, durasiMenit: b.durasiMenit, ambang: b.ambang, total: b.total };
+    });
+    if (cbt) {
+      out.evaluasi.pakaiToken = !!ev.token;
+      out.evaluasi.waktuPerBagian = !!ev.waktuPerBagian;
+      out.evaluasi.maksPelanggaran = ev.maksPelanggaran || 0;
+      out.evaluasi.minMenit = ev.minMenit || 0;
+      out.evaluasi.kunciPerangkat = !!ev.kunciPerangkat;
+    }
     if (status === 'DIKERJAKAN') {
-      out.soal = soalUntukSiswa_(soal, ev, j, false);
-      out.batasWaktu = batasWaktuKuis_(ev, j);
-    } else if ((status === 'DIKUMPULKAN' || status === 'DINILAI') && ev.tampilkanKunci) {
-      out.soal = soalUntukSiswa_(soal, ev, j, true);
-      out.jawabanSaya = j.jawaban || {};
-      out.lampiranEsai = j.lampiranEsai || {};
-      out.skorEsai = j.status === 'DINILAI' ? j.skorEsai || {} : {};
+      if (cbt) cbtIsiDetail_(out, ev, soal, j, ctx);
+      else {
+        out.soal = soalUntukSiswa_(soal, ev, j, false);
+        out.batasWaktu = batasWaktuKuis_(ev, j);
+      }
+    } else if (status === 'DIKUMPULKAN' || status === 'DINILAI') {
+      if (nilaiTampil_(ev) && (soal.length && (out.bagian.length > 1 || (out.bagian[0] && out.bagian[0].nama) || cbt))) {
+        out.skor = skorBagian_(ev, soal, j);
+        if (j.status !== 'DINILAI') out.skor.sementara = true;
+      }
+      if (ev.tampilkanKunci && nilaiTampil_(ev)) {
+        out.soal = soalUntukSiswa_(soal, ev, j, true);
+        out.jawabanSaya = j.jawaban || {};
+        out.lampiranEsai = j.lampiranEsai || {};
+        out.skorEsai = j.status === 'DINILAI' ? j.skorEsai || {} : {};
+      }
     }
   } else if (j) {
     out.jawaban.teks = j.teks;
@@ -225,20 +399,34 @@ function siswaEvaluasiMulai_(ctx) {
   var j = jawabanSiswa_(ev.id, ctx.user.id);
   if (!j) {
     var status = statusEvaluasiSiswa_(ev, null);
-    if (status === 'BELUM_DIBUKA') gagal_('Kuis belum dibuka.');
-    if (status === 'DITUTUP') gagal_('Kuis sudah ditutup.');
-    if (soalEvaluasi_(ev.id).length === 0) gagal_('Kuis belum memiliki soal.');
+    if (status === 'BELUM_DIBUKA') gagal_((ev.cbt ? 'Ujian' : 'Kuis') + ' belum dibuka.');
+    if (status === 'DITUTUP') gagal_((ev.cbt ? 'Ujian' : 'Kuis') + ' sudah ditutup.');
+    if (soalEvaluasi_(ev.id).length === 0) gagal_((ev.cbt ? 'Ujian' : 'Kuis') + ' belum memiliki soal.');
+    var perangkat = '';
+    if (ev.cbt) {
+      if (ev.token && String(ctx.payload.token || '').trim().toUpperCase() !== String(ev.token).toUpperCase()) {
+        gagal_(ctx.payload.token ? 'Token salah. Periksa kembali token dari pengawas.' : 'Masukkan token ujian dari pengawas.');
+      }
+      perangkat = vTeks_(ctx.payload.perangkat, 'Perangkat', { maks: 60 });
+    }
+    var kini = sekarangIso_();
     j = {
       id: idBaru_('J'),
       evaluasiId: ev.id,
       siswaId: ctx.user.id,
       jawaban: {},
       skorEsai: {},
-      mulai: sekarangIso_(),
+      mulai: kini,
       status: 'DIKERJAKAN',
       terlambat: false,
+      perangkat: perangkat,
+      bagianAktif: 0,
+      mulaiBagian: kini,
+      pelanggaran: 0,
+      aktif: kini,
     };
     dbTambah_('Jawaban', j);
+    if (ev.cbt) catatLog_(ctx.user, 'CBT_MULAI', ev.judul);
   }
   return siswaEvaluasiDetail_(ctx);
 }
@@ -252,23 +440,20 @@ function siswaEvaluasiKirim_(ctx) {
   if (ev.tipe === 'KUIS') {
     if (!j) gagal_('Mulai kuis terlebih dahulu.');
     if (j.status !== 'DIKERJAKAN') gagal_('Jawaban kuis sudah dikumpulkan.');
+    if (ev.cbt) return cbtKirim_(ctx, ev, j);
     var soal = soalEvaluasi_(ev.id);
     var batas = batasWaktuKuis_(ev, j);
     var habis = batas && now > new Date(batas).getTime() + APP.TOLERANSI_KUIS_DETIK * 1000;
     var jawaban = {};
     var lampiranEsai = {};
     if (!habis) {
-      var masuk = p.jawaban || {};
       var file = p.lampiranEsai || {};
       soal.forEach(function (q) {
         if (q.tipe === 'ESAI' && file[q.id]) {
           lampiranEsai[q.id] = lampiranSah_(file[q.id], ctx.user, null, { untuk: 'ESAI', evaluasiId: ev.id });
         }
-        var a = masuk[q.id];
-        if (a === undefined || a === null || a === '') return;
-        if (q.tipe === 'ESAI') jawaban[q.id] = vTeks_(a, 'Jawaban esai', { maks: 5000 });
-        else if (Number(a) >= 0 && Number(a) < (q.opsi || []).length) jawaban[q.id] = Number(a);
       });
+      jawaban = bersihkanJawabanKuis_(soal, p.jawaban);
     }
     var draf = Object.assign({}, j, { jawaban: jawaban, skorEsai: {}, nilaiManual: null });
     var nilai = nilaiKuis_(soal, draf);
@@ -281,7 +466,8 @@ function siswaEvaluasiKirim_(ctx) {
       nilaiAkhir: nilai.nilaiAkhir,
       status: nilai.status,
     });
-    return { status: nilai.status, nilaiAkhir: nilai.status === 'DINILAI' ? nilai.nilaiAkhir : null, waktuHabis: !!habis };
+    var tampil = nilaiTampil_(ev);
+    return { status: nilai.status, nilaiAkhir: nilai.status === 'DINILAI' && tampil ? nilai.nilaiAkhir : null, waktuHabis: !!habis };
   }
 
   // TUGAS

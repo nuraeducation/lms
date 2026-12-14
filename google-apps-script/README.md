@@ -25,12 +25,14 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
 - Kuis berwaktu dengan hitung mundur, jawaban tersimpan sementara di perangkat, terkumpul otomatis saat waktu habis. Lampiran soal (gambar, audio *listening*, PDF) tampil di dalam soal. Soal esai dapat dijawab dengan **mengunggah file** (mis. foto jawaban tulisan tangan)
 - Tugas / latihan soal: buka file lampiran dari trainer, lalu jawab dengan teks, tautan, atau unggah file
 - Nilai, umpan balik, kunci & pembahasan (bila diizinkan trainer), riwayat presensi
+- **Ujian CBT** (lihat [Ujian CBT](#ujian-cbt)): masuk dengan token dari pengawas, satu soal per layar, panel nomor soal, tombol **Ragu-ragu**, ukuran huruf, sisa waktu, dan jawaban tersimpan otomatis. Hasil menampilkan skor per bagian (mis. TWK/TIU/TKP) beserta ambang batasnya
 - **Request PTS (Private Tutoring Session)**: ajukan sesi privat (mapel, topik, tanggal, jam, durasi 60/90/120 menit, waktu alternatif), pantau statusnya, dan batalkan bila perlu. Sesi yang dijadwalkan admin muncul di jadwal siswa
 - **Notifikasi** dari trainer & admin (mis. jadwal malam ini, kelas libur, pengingat tugas), dengan lencana jumlah pesan baru di menu dan lonceng
 
 **Trainer**
 - Unggah materi (file/tautan/teks) untuk kelas yang diampu, simpan sebagai draf atau terbitkan. **Ubah materi** kapan saja di halaman penyunting tersendiri, salin ke kelas lain, dan beri tahu siswa lewat notifikasi (lihat [Mengelola materi](#mengelola-materi-trainer--admin))
-- Buat kuis pilihan ganda & esai, atau **tempel banyak soal sekaligus** dari Word/teks
+- Buat kuis dengan 5 tipe soal: **pilihan ganda** (boleh poin per pilihan, mis. TKP), **pilihan ganda kompleks**, **benar/salah**, **isian singkat**, dan **esai**. Bisa juga **tempel banyak soal sekaligus** dari Word/teks
+- **Ujian CBT**: token ujian, bagian/subtes dengan **ambang batas** dan waktu per bagian (seperti UTBK), acak soal & pilihan, kunci satu perangkat, batas keluar halaman, nilai disembunyikan sampai diumumkan, serta halaman **Pantau ujian** untuk pengawas
 - **Lampirkan file apa pun** ke kuis maupun tugas/latihan soal (hingga 10 file per evaluasi) dan ke **setiap soal** (gambar grafik, audio listening, dll.). Lampiran kuis baru terlihat siswa setelah kuis dimulai
 - Pengolahan hasil: statistik (rata-rata, tertinggi, terendah, % tuntas KKM), **analisis butir soal**, penilaian esai & tugas dengan umpan balik, reset jawaban agar siswa mengulang, **ekspor ke Google Sheets**
 - Jadwal mengajar, **presensi** (Hadir/Izin/Sakit/Alpa) & jurnal pertemuan, rekap nilai & kehadiran per kelas. Sesi PTS yang diampu ikut tampil, dan presensinya hanya berisi siswa yang meminta sesi itu
@@ -191,6 +193,63 @@ Bila Anda meninggalkan halaman (menu lain, tombol kembali di HP) sebelum menyimp
 
 Trainer pendamping di kelas yang sama dapat mengubah materi rekannya. Siswa melihat tanda **Diperbarui** pada materi terbit yang isinya diubah.
 
+## Ujian CBT
+
+**Ujian CBT** (*Computer Based Test*) adalah jenis evaluasi untuk try out dan ujian berpengawas, seperti SKD CPNS/Kedinasan, UTBK SNBT, dan ujian sekolah. Siswa mengerjakannya di HP atau laptop masing-masing.
+
+### Menyusun ujian (trainer & admin)
+
+1. **Evaluasi → Ujian CBT** (atau **Buat evaluasi** lalu pilih jenis *Ujian CBT*). Pilih kelas, isi judul & petunjuk, lalu lampirkan file bila perlu.
+2. **Bagian / subtes** (opsional): mis. *TWK, TIU, TKP* atau *PU, PPU, PBM, PK*. Isi **Ambang batas** untuk skor minimal tiap bagian (passing grade). Siswa yang skornya di bawah ambang pada salah satu bagian ditandai **Tidak lolos**.
+3. **Soal**: tambahkan satu per satu atau **Tempel soal** (klik *Lihat contoh* untuk formatnya). Ada 5 tipe soal:
+
+   | Tipe | Cara menilai | Format tempel |
+   |---|---|---|
+   | Pilihan ganda | benar = bobot penuh | `B. 18 Agustus 1945 *` atau baris `Kunci: B` |
+   | Pilihan ganda + poin per pilihan (TKP) | poin pilihan yang dipilih; bobot = poin tertinggi | `A. Membantu rekan [5]` |
+   | Pilihan ganda kompleks | bobot penuh bila semua pilihan benar dipilih dan tidak ada yang salah | lebih dari satu `*`, atau `Kunci: A, C` |
+   | Benar/Salah | bobot penuh bila semua pernyataan tepat | `- 2 + 2 = 4 [B]` / `- 3 × 3 = 6 [S]` |
+   | Isian singkat | cocok dengan salah satu jawaban yang diterima (huruf besar/kecil & spasi diabaikan; `3,5` = `3.5`; `1.000` = `1000`) | `Jawaban: 300 \| tiga ratus` |
+   | Esai | dinilai trainer (bisa dijawab dengan unggah file) | soal tanpa pilihan & tanpa `Jawaban:` |
+
+   Baris `Bagian: TWK` mengelompokkan soal sesudahnya, `Bobot: 2` mengatur bobot, dan `Pembahasan: …` opsional.
+4. **Pengaturan → Ujian CBT**:
+   - **Token ujian**: klik **Acak**, atau kosongkan bila tanpa token. Token dapat diganti kapan saja di halaman Pantau.
+   - **Kunci ujian setelah keluar halaman**: berapa kali siswa boleh meninggalkan halaman (pindah aplikasi/tab) sebelum ujiannya terkunci. `0` = hanya dicatat.
+   - **Waktu minimal sebelum selesai**: tombol *Selesai* baru aktif setelah sekian menit.
+   - **Kunci ke satu perangkat**: ujian hanya dapat dilanjutkan di HP/laptop tempat siswa memulai, kecuali pengawas mengizinkan pindah perangkat.
+   - **Tiap bagian punya waktu sendiri** (seperti UTBK): bagian dikerjakan berurutan dengan waktunya masing-masing. Bagian yang ditutup atau habis waktunya tidak dapat dibuka lagi, dan durasi total dihitung otomatis.
+   - **Acak urutan soal / pilihan jawaban**, **Tampilkan kunci & pembahasan**, dan **Sembunyikan nilai sampai diumumkan**.
+   - **Dibuka mulai** & **Tenggat**: setelah tenggat ujian tidak dapat dimulai, dan yang masih mengerjakan dikumpulkan otomatis.
+
+### Mengerjakan (siswa)
+
+Siswa membuka **Evaluasi → nama ujian**, memeriksa data peserta & tata tertib, mengisi token, lalu menekan **Mulai ujian**. Selama ujian, menu aplikasi disembunyikan dan layar menampilkan:
+- satu soal per layar dengan tombol **Sebelumnya / Berikutnya** dan **Ragu-ragu**;
+- panel **Daftar soal** (di HP: tombol **☰ Soal**) dengan warna *dijawab / ragu-ragu / belum*;
+- sisa waktu mengikuti jam server, dengan peringatan 5 menit dan 1 menit sebelum habis;
+- ukuran huruf **A− / A+** dan lampiran ujian (gambar dapat diperbesar).
+
+Jawaban langsung tersimpan di perangkat, lalu dikirim ke server setiap beberapa detik. Bila internet putus, siswa tetap dapat mengerjakan dan jawabannya terkirim saat koneksi kembali. Bila halaman tertutup, ujian dapat dilanjutkan dari menu Evaluasi selama waktunya belum habis. Saat waktu habis, jawaban yang tersimpan dikumpulkan otomatis.
+
+Setiap kali siswa meninggalkan halaman ujian, muncul peringatan dan pelanggaran tercatat. Bila batasnya tercapai, layar terkunci sampai pengawas membuka kuncinya. Waktu tetap berjalan dan jawaban tetap tersimpan.
+
+### Pantau ujian (pengawas)
+
+**Evaluasi → Pantau** (juga ada di halaman Ubah dan Hasil) diperbarui otomatis setiap 15 detik:
+- **token** berukuran besar (tombol **Tampilkan besar** untuk proyektor), **Salin**, dan **Ganti token**;
+- jumlah peserta *belum mulai, mengerjakan, terkunci, selesai*, dengan saringan dan pencarian nama;
+- per siswa: progres (terjawab/ragu-ragu), sisa waktu, bagian yang sedang dikerjakan, catatan keluar halaman, dan kapan terakhir aktif (*mungkin offline* bila lebih dari 2 menit);
+- tindakan: **Buka kunci**, **Pindah perangkat**, **+ Waktu** (1–180 menit untuk siswa tertentu), **Akhiri** (jawaban tersimpan langsung dikumpulkan), dan **Akhiri semua**.
+
+### Hasil
+
+Halaman **Hasil** menampilkan skor total dan skor tiap bagian (merah bila di bawah ambang), status **Lolos/Tidak lolos ambang**, jumlah pelanggaran, keterangan *Waktu habis* atau *Diakhiri pengawas*, dan analisis butir soal (untuk isian singkat: jawaban siswa terbanyak, berguna untuk menambah variasi jawaban benar). **Ekspor ke Google Sheets** ikut memuat kolom skor per bagian, kelulusan ambang batas, dan pelanggaran.
+
+Bila **Sembunyikan nilai** aktif, siswa hanya melihat bahwa jawabannya sudah terkumpul. Setelah esai dinilai, klik **Umumkan nilai** di halaman Hasil. Siswa yang sudah mengumpulkan dapat dikabari lewat notifikasi berisi tombol **Lihat hasil**.
+
+> Pengawasan CBT di browser bersifat **mencatat dan mencegah**, bukan mustahil diakali. Aplikasi mendeteksi saat siswa berpindah aplikasi/tab, tetapi tidak dapat mencegah foto layar, perangkat kedua, atau bantuan orang lain. Untuk ujian penting, tetap adakan pengawasan di ruang ujian.
+
 ## Notifikasi
 
 Menu **Notifikasi** (semua peran) berisi pesan dari trainer & admin serta pemberitahuan otomatis. Jumlah pesan baru tampil sebagai lencana merah di menu, di lonceng kanan atas (HP), dan di judul tab browser. Pesan terbaru juga muncul sebagai pita di **Beranda**. Saat aplikasi terbuka, pesan baru diperiksa sekitar setiap 1,5 menit dan muncul sebagai kotak kecil di pojok layar.
@@ -289,6 +348,8 @@ Tempel ulang [`google-apps-script/dist/Kode.gs`](dist/Kode.gs) dan [`google-apps
 1. Klik **Isi data awal Nura**. Bila ruang/trainer Nura sudah dibuat manual, data itu dipakai, tidak digandakan, dan Ruang 2 ditandai cadangan.
 2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
 3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
+
+**Versi 1.8** menambah [Ujian CBT](#ujian-cbt): token ujian, satu soal per layar dengan panel nomor & ragu-ragu, simpan otomatis (tetap aman saat offline), deteksi keluar halaman & kunci ujian, kunci satu perangkat, bagian/subtes dengan ambang batas dan waktu per bagian, tipe soal baru (PG kompleks, benar/salah, isian singkat, poin per pilihan untuk TKP), nilai disembunyikan sampai diumumkan, dan halaman **Pantau ujian** untuk pengawas. **Tempel ulang `Kode.gs` dan `Index.html`, lalu terapkan versi baru**. Tidak ada izin baru; kolom baru di tab *Evaluasi*, *Soal*, dan *Jawaban* ditambahkan otomatis. Kuis lama tetap berjalan seperti biasa. Aplikasi Android tidak perlu dipasang ulang.
 
 **Versi 1.7** menyempurnakan [pengelolaan materi](#mengelola-materi-trainer--admin): halaman **Ubah materi** tersendiri (pratinjau, status terbit/draf, beri tahu siswa, info siapa yang mengubah, peringatan perubahan belum disimpan, pencegahan perubahan saling menimpa), menu **Lainnya** (terbitkan/draf, salin ke kelas lain, hapus), dan notifikasi materi yang langsung membuka materinya. Di HP, tabel yang punya tombol aksi (materi, evaluasi, pengguna, kelas, ruang, jadwal, PTS, WhatsApp) kini tampil sebagai kartu sehingga tombol **Ubah/Hapus/Kerjakan** tidak lagi terpotong di luar layar. **Tempel ulang `Kode.gs` dan `Index.html`, lalu terapkan versi baru**. Tidak ada izin baru; kolom baru di tab *Materi* dan *Notifikasi* ditambahkan otomatis. Aplikasi Android tidak perlu dipasang ulang.
 
@@ -478,6 +539,7 @@ src/
   12_DataAwal.js    data awal Nura Education (trainer, ruang utama/cadangan, pengampu)
   13_Pts.js         request Private Tutoring Session (siswa mengajukan, admin menjadwalkan/menolak)
   14_Notifikasi.js  notifikasi: kirim/jadwalkan/tarik, penerima & hak akses, isian jadwal, pemberitahuan otomatis
+  15_Cbt.js         ujian CBT: token, simpan otomatis (cache + Sheets), perangkat, pelanggaran, bagian berwaktu, pantau pengawas
   Index.html, Styles.html, Logo.html, App.html, ViewsSiswa.html, ViewsTrainer.html, ViewsAdmin.html
 tools/build.mjs     menyusun dist/ (versi salin-tempel)
 tools/build-sim.mjs menyusun sim/dist/index.html (simulasi di browser)
@@ -515,6 +577,7 @@ Pratinjau lokal menjalankan kode server yang sama di atas tiruan Google Sheets/D
 - **Jenis file**: semua jenis file boleh diunggah. Admin dapat memblokir ekstensi tertentu (mis. `exe, bat, apk`) dan mengatur ukuran maksimal (bawaan 10 MB, paling besar 25 MB) di **Pengaturan & Otomasi**. Video besar sebaiknya diunggah ke YouTube/Drive lalu dibagikan sebagai tautan.
 - **File materi & tugas** di Google Drive dibagikan "siapa saja yang memiliki tautan" agar siswa tanpa akun Google bisa membukanya. Tautan hanya ditampilkan ke siswa di kelas terkait, tetapi siapa pun yang memegang tautan tetap dapat membuka file. Jangan unggah dokumen rahasia. Pada akun Google Workspace yang melarang berbagi publik, file tetap tersimpan, tetapi siswa perlu login Google untuk membukanya.
 - **Kuota Google (akun gratis)**: sekitar 30 eksekusi bersamaan per pemilik skrip, waktu pemicu total ±90 menit/hari (pemicu WhatsApp 10 menit memakai sebagian kecil kuota ini), dan ±20.000 panggilan layanan eksternal per hari. Cocok untuk lembaga hingga ratusan siswa. Bila pada jam sibuk muncul pesan "Server sedang sibuk", minta pengguna mencoba lagi beberapa detik kemudian. Untuk ribuan pengguna aktif bersamaan, gunakan versi Next.js di root repositori.
+- **Ujian CBT**: jawaban yang sedang dikerjakan disimpan sementara di *CacheService* (cepat, tanpa antre kunci Spreadsheet) dan ditulis ke tab *Jawaban* setiap ±4 menit, saat pelanggaran, saat pindah bagian, dan saat selesai. Waktu dihitung oleh server, sehingga mengubah jam HP tidak menambah waktu. Kunci jawaban tidak dikirim ke HP siswa sebelum ujian selesai (dan hanya bila diizinkan). Untuk ujian serentak besar (di atas ±100 siswa sekaligus), bagi menjadi beberapa sesi dengan **Dibuka mulai** berbeda agar kuota eksekusi Google tidak penuh.
 - **Notifikasi** disimpan di tab *Notifikasi* (satu baris per pesan) dan *NotifDibaca* (kapan terakhir tiap pengguna membuka menu Notifikasi). Penerima ditentukan saat pesan dibaca, jadi siswa yang pindah kelas langsung mengikuti notifikasi kelas barunya. Aplikasi Android menyimpan token sesi di penyimpanan pribadi aplikasi untuk memeriksa pesan baru dan menghapusnya saat pengguna keluar. Isi notifikasi tampil di layar kunci HP sesuai setelan HP masing-masing, jadi jangan kirim data rahasia lewat notifikasi.
 - **Akun Google Workspace for Education** kadang membatasi opsi "Anyone" menjadi "Siapa saja di domain". Hubungi admin Workspace bila siswa tidak bisa membuka tautan.
 - **Tampilan GitHub Pages**: token sesi disimpan di browser (bukan cookie) dan dikirim di badan permintaan, sehingga situs lain tidak dapat menumpang sesi pengguna. Halaman memakai *Content Security Policy* yang hanya mengizinkan koneksi ke `script.google.com` dan `script.googleusercontent.com`.

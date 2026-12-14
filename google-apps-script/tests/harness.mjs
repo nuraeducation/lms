@@ -137,6 +137,27 @@ export function createGas(options = {}) {
     setNumberFormat() {
       return this;
     }
+    /** TextFinder sederhana: cari sel yang isinya sama persis (matchEntireCell). */
+    createTextFinder(teks) {
+      const self = this;
+      return {
+        matchEntireCell() {
+          return this;
+        },
+        findNext() {
+          for (let r = 0; r < self.rows; r++) {
+            for (let c = 0; c < self.cols; c++) {
+              const row = self.sheet.data[self.row - 1 + r] || [];
+              if (String(cellValue(row[self.col - 1 + c] ?? "")) === String(teks)) {
+                const baris = self.row + r;
+                return { getRow: () => baris };
+              }
+            }
+          }
+          return null;
+        },
+      };
+    }
   }
 
   class FakeSheet {
@@ -251,6 +272,14 @@ export function createGas(options = {}) {
     },
     remove: (k) => cacheStore.delete(k),
     removeAll: (ks) => ks.forEach((k) => cacheStore.delete(k)),
+    getAll: (ks) => {
+      const o = {};
+      ks.forEach((k) => {
+        const v = cache.get(k);
+        if (v !== null) o[k] = v;
+      });
+      return o;
+    },
   };
   const CacheService = { getScriptCache: () => cache };
   const lock = { held: false, tryLock: () => true, waitLock() {}, releaseLock() {}, hasLock: () => true };

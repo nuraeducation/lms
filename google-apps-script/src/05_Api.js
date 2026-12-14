@@ -42,6 +42,9 @@ function daftarRute_() {
     'siswa.evaluasi.detail': { peran: [PERAN.SISWA], fn: siswaEvaluasiDetail_ },
     'siswa.evaluasi.mulai': { peran: [PERAN.SISWA], tulis: true, fn: siswaEvaluasiMulai_ },
     'siswa.evaluasi.kirim': { peran: [PERAN.SISWA], tulis: true, fn: siswaEvaluasiKirim_ },
+    // Ujian CBT: simpan otomatis (cepat, tanpa antre kunci) & pindah bagian berwaktu.
+    'siswa.cbt.simpan': { peran: [PERAN.SISWA], fn: siswaCbtSimpan_ },
+    'siswa.cbt.bagian': { peran: [PERAN.SISWA], tulis: true, fn: siswaCbtBagian_ },
     'siswa.nilai': { peran: [PERAN.SISWA], fn: siswaNilai_ },
     'siswa.jadwal': { peran: [PERAN.SISWA], fn: siswaJadwal_ },
     'siswa.pts': { peran: [PERAN.SISWA], fn: siswaPts_ },
@@ -62,6 +65,11 @@ function daftarRute_() {
     'trainer.evaluasi.hapus': { peran: STAF, tulis: true, fn: trainerEvaluasiHapus_ },
     'trainer.evaluasi.hasil': { peran: STAF, fn: trainerEvaluasiHasil_ },
     'trainer.evaluasi.ekspor': { peran: STAF, tulis: true, fn: trainerEvaluasiEkspor_ },
+    'trainer.evaluasi.umumkan': { peran: STAF, tulis: true, fn: trainerEvaluasiUmumkan_ },
+    'trainer.cbt.pantau': { peran: STAF, fn: trainerCbtPantau_ },
+    'trainer.cbt.aksi': { peran: STAF, tulis: true, fn: trainerCbtAksi_ },
+    'trainer.cbt.akhiriSemua': { peran: STAF, tulis: true, fn: trainerCbtAkhiriSemua_ },
+    'trainer.cbt.token': { peran: STAF, tulis: true, fn: trainerCbtToken_ },
     'trainer.jawaban.detail': { peran: STAF, fn: trainerJawabanDetail_ },
     'trainer.jawaban.nilai': { peran: STAF, tulis: true, fn: trainerJawabanNilai_ },
     'trainer.jawaban.reset': { peran: STAF, tulis: true, fn: trainerJawabanReset_ },
@@ -151,12 +159,16 @@ function api(req) {
   }
 }
 
+/** Jalankan fn dengan kunci tulis (aman dipanggil bertingkat: bila kunci sudah dipegang, langsung jalan). */
 function denganKunci_(fn) {
+  if (DB.terkunci) return fn();
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) gagal_('Server sedang sibuk. Silakan coba lagi sebentar lagi.');
+  DB.terkunci = true;
   try {
     return fn();
   } finally {
+    DB.terkunci = false;
     lock.releaseLock();
   }
 }

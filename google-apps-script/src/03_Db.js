@@ -5,12 +5,13 @@
  * - Penulisan selalu membaca ulang dari sheet dan memverifikasi baris sebelum mengubahnya.
  */
 
-var DB = { ss: null, cache: {}, modeTulis: false };
+var DB = { ss: null, cache: {}, modeTulis: false, terkunci: false };
 
 function dbReset_() {
   DB.ss = null;
   DB.cache = {};
   DB.modeTulis = false;
+  DB.terkunci = false;
 }
 
 function dbSpreadsheet_() {
@@ -194,6 +195,36 @@ function dbCari_(tabel, kunci) {
   var rows = dbMuat_(tabel).rows;
   for (var i = 0; i < rows.length; i++) if (rows[i][k] === kunci) return dbSalin_(rows[i]);
   return null;
+}
+
+/**
+ * Cari satu baris tanpa membaca seluruh tab (TextFinder pada kolom kunci). Untuk permintaan baca yang
+ * sangat sering, mis. simpan otomatis ujian CBT. Jatuh kembali ke dbCari_ bila tidak memungkinkan.
+ */
+function dbCariCepat_(tabel, kunci) {
+  if (DB.cache[tabel] || DB.modeTulis || !kunci) return dbCari_(tabel, kunci);
+  try {
+    var sh = dbSheet_(tabel);
+    var lebar = sh.getLastColumn();
+    var akhir = sh.getLastRow();
+    if (akhir < 2) return null;
+    var header = sh.getRange(1, 1, 1, lebar).getValues()[0].map(function (h) { return String(h).trim(); });
+    var skema = SKEMA[tabel];
+    var kol = header.indexOf(skema.kunci);
+    var rentang = kol >= 0 ? sh.getRange(2, kol + 1, akhir - 1, 1) : null;
+    if (!rentang || typeof rentang.createTextFinder !== 'function') return dbCari_(tabel, kunci);
+    var sel = rentang.createTextFinder(String(kunci)).matchEntireCell(true).findNext();
+    if (!sel) return null;
+    var baris = sh.getRange(sel.getRow(), 1, 1, lebar).getValues()[0];
+    var obj = { _row: sel.getRow() };
+    skema.kolom.forEach(function (c) {
+      var i = header.indexOf(c);
+      obj[c] = dbDeserialisasi_(tabel, c, i >= 0 ? baris[i] : '');
+    });
+    return obj[skema.kunci] === kunci ? obj : dbCari_(tabel, kunci);
+  } catch (e) {
+    return dbCari_(tabel, kunci);
+  }
 }
 
 function dbFilter_(tabel, fn) {
