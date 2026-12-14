@@ -19,3 +19,11 @@ test("bundel salin-tempel (dist/Kode.gs + dist/Index.html) berfungsi utuh", () =
   assert.equal(manifest.webapp.executeAs, "USER_DEPLOYING");
   assert.equal(manifest.timeZone, "Asia/Jakarta");
 });
+
+test("versi tampilan = versi server = package.json (dipakai untuk mendeteksi server Apps Script yang belum diperbarui)", () => {
+  const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  const app = fs.readFileSync(new URL("../src/App.html", import.meta.url), "utf8");
+  const cfg = fs.readFileSync(new URL("../src/00_Config.js", import.meta.url), "utf8");
+  assert.equal(/var VERSI_TAMPILAN = '([\d.]+)';/.exec(app)[1], pkg.version);
+  assert.equal(/VERSI: '([\d.]+)'/.exec(cfg)[1], pkg.version);
+});

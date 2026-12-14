@@ -265,6 +265,21 @@ function trainerEvaluasiDetail_(ctx) {
 }
 
 var TIPE_SOAL = ['PG', 'PGK', 'BS', 'ISIAN', 'ESAI'];
+/** Nama lain tipe soal (huruf besar/kecil bebas), mis. dari impor atau integrasi lain. */
+var ALIAS_TIPE_SOAL = {
+  'PILIHAN GANDA': 'PG', 'PILGAN': 'PG', 'MULTIPLE CHOICE': 'PG',
+  'PG KOMPLEKS': 'PGK', 'PILIHAN GANDA KOMPLEKS': 'PGK', 'MULTIPLE ANSWER': 'PGK',
+  'BENAR SALAH': 'BS', 'B S': 'BS', 'TRUE FALSE': 'BS',
+  'ISIAN SINGKAT': 'ISIAN', 'ISIAN': 'ISIAN', 'SHORT ANSWER': 'ISIAN',
+  'ESSAY': 'ESAI', 'ESAI': 'ESAI', 'URAIAN': 'ESAI',
+};
+function tipeSoal_(v, label) {
+  var t = String(v === undefined || v === null ? '' : v).trim().toUpperCase();
+  if (TIPE_SOAL.indexOf(t) >= 0) return t;
+  var alias = ALIAS_TIPE_SOAL[t.replace(/[\s_\/-]+/g, ' ')];
+  if (alias) return alias;
+  return gagal_(label + ': tipe soal "' + String(v || '').slice(0, 40) + '" tidak dikenal. Pilih Pilihan ganda, PG kompleks, Benar/Salah, Isian singkat, atau Esai.');
+}
 
 /**
  * Validasi satu soal. Pilihan kosong dibuang dan kunci/poin ikut disesuaikan.
@@ -274,7 +289,7 @@ var TIPE_SOAL = ['PG', 'PGK', 'BS', 'ISIAN', 'ESAI'];
  */
 function validasiSoal_(q, i, namaBagian) {
   var label = 'Soal ' + (i + 1);
-  var tipe = vPilihan_(q.tipe, TIPE_SOAL, label + ': tipe');
+  var tipe = tipeSoal_(q.tipe, label);
   var out = {
     id: q.id || '',
     tipe: tipe,

@@ -68,8 +68,67 @@ function rpc(action, payload) {
       // Tampilan (mis. GitHub Pages) lebih baru daripada kode Apps Script di server.
       err.kode = 'VERSI';
       err.message = 'Fitur ini memerlukan server LMS versi terbaru. Minta admin memperbarui kode Apps Script (Kode.gs & Index.html), lalu terapkan versi baru.';
+    } else if (/: tipe tidak valid\.$/.test(err.message) && serverSebelum('1.8.0')) {
+      // Server < 1.8 hanya mengenal tipe soal Pilihan ganda & Esai.
+      err.kode = 'VERSI';
+      err.message = err.message.replace(/: tipe tidak valid\.$/, '') + ': server LMS (versi ' + S.info.versi + ') belum mengenal tipe soal Isian singkat, PG kompleks, dan Benar/Salah. Perbarui kode Apps Script ke versi ' + VERSI_TAMPILAN + ', lalu terapkan versi baru.';
     }
     throw err;
+  });
+}
+
+/*
+ * Versi tampilan ini. Tampilan GitHub Pages (dan aplikasi HP) selalu versi terbaru, sedangkan server
+ * Apps Script baru ikut berubah setelah admin menempel kode baru DAN menerapkan versi baru.
+ * Nilai ini harus sama dengan package.json & APP.VERSI (diperiksa tes bundel).
+ */
+var VERSI_TAMPILAN = '1.9.2';
+
+/** Bandingkan dua versi "1.8.0": hasil -1, 0, atau 1. */
+function bandingVersi(a, b) {
+  var x = String(a || '0').split('.');
+  var y = String(b || '0').split('.');
+  for (var i = 0; i < 3; i++) {
+    var d = (parseInt(x[i], 10) || 0) - (parseInt(y[i], 10) || 0);
+    if (d) return d < 0 ? -1 : 1;
+  }
+  return 0;
+}
+/** Server Apps Script lebih lama dari versi v? (versi tidak diketahui → dianggap tidak lama) */
+function serverSebelum(v) { return !!(S.info && S.info.versi) && bandingVersi(S.info.versi, v) < 0; }
+
+/** Fitur tampilan yang menunggu server versi tertentu. */
+var FITUR_VERSI = [
+  ['1.6.0', 'notifikasi'],
+  ['1.7.0', 'menu Ubah materi'],
+  ['1.8.0', 'Ujian CBT serta tipe soal Isian singkat, PG kompleks, dan Benar/Salah'],
+  ['1.9.0', 'membaca soal dari PDF/foto'],
+  ['1.9.1', 'unggahan file besar dan soal/jawaban sangat panjang'],
+];
+function fiturMenungguServer() {
+  return FITUR_VERSI.filter(function (f) { return serverSebelum(f[0]); }).map(function (f) { return f[1]; });
+}
+function langkahPerbaruiServer() {
+  return '<ol class="langkah-server">' +
+    '<li>Buka file <b>Kode.gs</b> dan <b>Index.html</b> versi ' + VERSI_TAMPILAN + ' di repositori GitHub, folder <code>google-apps-script/dist</code>.</li>' +
+    '<li>Di editor Apps Script, ganti seluruh isi <b>Kode.gs</b> dan <b>Index.html</b> dengan isi file tersebut, lalu klik <b>Simpan</b>.</li>' +
+    '<li>Klik <b>Terapkan → Kelola penerapan → ✏️ (Edit)</b>, pada <b>Versi</b> pilih <b>Versi baru</b>, lalu <b>Terapkan</b>. Alamat aplikasi web tidak berubah.</li>' +
+    '</ol><p class="small muted">Menyimpan kode saja belum cukup: alamat aplikasi web (…/exec) tetap menjalankan versi yang terakhir <b>diterapkan</b>.</p>';
+}
+/** Peringatan untuk staf bila server belum diperbarui. Siswa tidak diberi peringatan. */
+function bannerServerLama() {
+  if (!S.user || S.user.peran === 'SISWA' || !serverSebelum(VERSI_TAMPILAN)) return '';
+  var fitur = fiturMenungguServer();
+  return alertHtml('<b>Server LMS masih versi ' + esc(S.info.versi) + ', tampilan sudah versi ' + VERSI_TAMPILAN + '.</b> ' +
+    (fitur.length ? 'Belum dapat dipakai sampai server diperbarui: ' + esc(fitur.join('; ')) + '. ' : '') +
+    (S.user.peran === 'ADMIN' ? '<button type="button" class="linkbtn" data-cara-server>Cara memperbarui server</button>' : 'Minta admin memperbarui kode Apps Script, lalu menerapkan versi baru.'), 'warn');
+}
+function infoServerLama(pesan) {
+  modal({
+    judul: 'Server LMS perlu diperbarui',
+    isi: (pesan ? '<p>' + esc(pesan) + '</p>' : '') +
+      (S.user && S.user.peran === 'ADMIN' ? langkahPerbaruiServer() : '<p>Minta admin memperbarui kode Apps Script (Kode.gs & Index.html) ke versi ' + VERSI_TAMPILAN + ', lalu menerapkan versi baru. Setelah itu muat ulang halaman ini.</p>'),
+    tombol: [{ teks: 'Mengerti' }],
   });
 }
 
@@ -249,8 +308,8 @@ function unggahBertahap(f, untuk, evaluasiId, kabar) {
   });
 }
 
-/** Drive API belum aktif & file masih cukup kecil untuk dikirim sekali jalan? */
-function bisaSekaliKirim(e, f) { return /Drive API/.test(e && e.message) && f.size <= UNGGAH_SEKALI_CADANGAN_BYTE; }
+/** Drive API belum aktif (atau server < 1.9.1) & file masih cukup kecil untuk dikirim sekali jalan? */
+function bisaSekaliKirim(e, f) { return !!e && (/Drive API/.test(e.message) || e.kode === 'VERSI') && f.size <= UNGGAH_SEKALI_CADANGAN_BYTE; }
 
 /** Unggah satu file ke Drive lebih dulu; hasilnya {fileId, namaFile, ukuran, mime} untuk dilampirkan. */
 function unggahLampiran(f, untuk, evaluasiId, kabar) {
@@ -503,7 +562,10 @@ function sibuk(btn, fn) {
   btn.innerHTML = 'Memproses…';
   return Promise.resolve()
     .then(fn)
-    .catch(function (e) { if (e && e.kode !== 'AUTH' && e.kode !== 'GANTI_SANDI') toast(e.message, 'err'); })
+    .catch(function (e) {
+      if (e && e.kode === 'VERSI') return infoServerLama(e.message);
+      if (e && e.kode !== 'AUTH' && e.kode !== 'GANTI_SANDI') toast(e.message, 'err');
+    })
     .then(function () {
       btn.disabled = false;
       btn.innerHTML = teks;
@@ -700,7 +762,9 @@ function renderView() {
   // respons lama hanya mengisi wadah yang sudah dilepas dan tidak menimpa halaman baru.
   var wadah = $('#view');
   var el = document.createElement('div');
-  wadah.innerHTML = '';
+  wadah.innerHTML = bannerServerLama();
+  if ($('[data-cara-server]', wadah)) $('[data-cara-server]', wadah).onclick = function () { infoServerLama(''); };
+  if (wadah.firstChild) wadah.firstChild.id = 'banner-server';
   wadah.appendChild(el);
   el.innerHTML = loadingHtml();
   window.scrollTo(0, 0);

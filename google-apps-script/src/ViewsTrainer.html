@@ -982,6 +982,10 @@ VIEWS['evaluasi-edit'] = {
           data.soal = [];
           data.bagian = [];
         }
+        // Server < 1.8 hanya mengenal pilihan ganda biasa & esai: jangan sampai soal tersimpan tidak lengkap.
+        if (serverSebelum('1.8.0') && (data.cbt || data.bagian.length || data.soal.some(function (q) { return (q.tipe !== 'PG' && q.tipe !== 'ESAI') || q.poinOpsi; }))) {
+          return infoServerLama('Evaluasi ini memakai fitur yang belum dikenal server LMS versi ' + S.info.versi + ' (Ujian CBT, bagian/subtes, poin per pilihan, atau tipe soal Isian singkat, PG kompleks, Benar/Salah). Soal Anda belum disimpan dan tetap ada di halaman ini; simpan lagi setelah server diperbarui ke versi ' + VERSI_TAMPILAN + '.');
+        }
         sibuk($('button[type=submit]', formAtur), function () {
           return rpc('trainer.evaluasi.simpan', data).then(function (r) {
             toast('Evaluasi disimpan.', 'ok');

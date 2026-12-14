@@ -68,6 +68,24 @@ describe("Ujian CBT", () => {
     t.ahmad = masuk("ahmad", "siswa123");
   });
 
+  it("semua bentuk soal diterima, termasuk nama tipe lain & huruf kecil; tipe asing ditolak dengan pesan jelas", () => {
+    const soal = [
+      { tipe: "pilihan ganda", pertanyaan: "PG?", opsi: ["a", "b"], kunci: 1 },
+      { tipe: "PG Kompleks", pertanyaan: "PGK?", opsi: ["a", "b", "c"], kunciJamak: [0, 2] },
+      { tipe: "benar/salah", pertanyaan: "BS?", opsi: ["p1", "p2"], kunciJamak: [true, false] },
+      { tipe: "isian singkat", pertanyaan: "Isian?", kunciJamak: ["Tokyo"] },
+      { tipe: "isian", pertanyaan: "Isian 2?", kunciJamak: ["2"] },
+      { tipe: "Essay", pertanyaan: "Esai?" },
+      { tipe: " esai ", pertanyaan: "Esai 2?" },
+      { tipe: "URAIAN", pertanyaan: "Uraian?" },
+    ];
+    const r = ok(g.call("trainer.evaluasi.simpan", t.rina, { kelasId: t.demo.kelas.kU, judul: "Semua bentuk soal", tipe: "KUIS", terbit: false, soal }));
+    const d = ok(g.call("trainer.evaluasi.detail", t.rina, { id: r.id }));
+    assert.deepEqual(d.soal.map((q) => q.tipe), ["PG", "PGK", "BS", "ISIAN", "ISIAN", "ESAI", "ESAI", "ESAI"]);
+    err(g.call("trainer.evaluasi.simpan", t.rina, { kelasId: t.demo.kelas.kU, judul: "x", tipe: "KUIS", soal: [soal[0], { tipe: "menjodohkan", pertanyaan: "?" }] }), /^Soal 2: tipe soal "menjodohkan" tidak dikenal\. Pilih Pilihan ganda, PG kompleks, Benar\/Salah, Isian singkat, atau Esai\.$/);
+    ok(g.call("trainer.evaluasi.hapus", t.rina, { id: r.id }));
+  });
+
   it("validasi tipe soal baru, bagian, dan pengaturan CBT", () => {
     const dasar = { kelasId: t.demo.kelas.kU, judul: "Uji validasi", tipe: "KUIS", cbt: true, terbit: false, durasiMenit: 30 };
     err(g.call("trainer.evaluasi.simpan", t.rina, { ...dasar, soal: [{ tipe: "PGK", pertanyaan: "?", opsi: ["a", "b"], kunciJamak: [] }] }), /minimal satu pilihan yang benar/);
