@@ -4,3 +4,6 @@
 # Bila sebuah URL ditulis di baris tersendiri di bawah ini (tanpa tanda # di depannya), alamat itu dipakai
 # menggantikan variabel NURA_API_URL di Settings repositori. Biarkan hanya berisi komentar untuk memakai
 # variabel NURA_API_URL. Setelah file ini diubah dan di-commit, GitHub Pages terbit ulang otomatis (±2 menit).
+
+# Dipasang 15 Des 2026: penerapan baru yang menjalankan kode 1.9.2 (menggantikan penerapan lama …mq7AaZw versi 1.3.0).
+https://script.google.com/macros/s/AKfycbznzma9yC19tQToglnFqr8VT4MU5d5u8pn5niE-NuBfHi1bI-jI9uQHuX9xo63hkVG1tg/exec
