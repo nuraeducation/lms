@@ -34,6 +34,8 @@ function daftarRute_() {
     'notif.hapus': { peran: STAF, tulis: true, fn: notifHapus_ },
     // Unggah lampiran (tanpa kunci: tidak menulis ke database, hanya ke Google Drive)
     'file.unggah': { peran: SEMUA, fn: fileUnggah_ },
+    'file.bertahap.mulai': { peran: SEMUA, fn: fileBertahapMulai_ },
+    'file.bertahap.kirim': { peran: SEMUA, fn: fileBertahapKirim_ },
 
     // Siswa
     'siswa.beranda': { peran: [PERAN.SISWA], fn: siswaBeranda_ },
@@ -186,7 +188,6 @@ function apiInfo_() {
     zonaWaktu: zonaWaktu_(),
     hariIni: hariIni_(),
     versi: APP.VERSI,
-    maksUnggahMb: p.maksUnggahMb,
     ekstensiDiblokir: p.ekstensiDiblokir,
     mapelReguler: MAPEL_REGULER,
   };
@@ -278,22 +279,41 @@ function folderAplikasi_(sub) {
   return it.hasNext() ? it.next() : root.createFolder(sub);
 }
 
-/**
- * Simpan unggahan base64 ke Drive. file = {nama, mime, data(base64)}.
- * Semua jenis file diterima, kecuali ekstensi yang diblokir admin di Pengaturan.
- */
-function simpanFile_(file, subfolder) {
-  file = file || {};
-  var set = pengaturanSemua_();
-  var nama = vTeks_(file.nama, 'Nama file', { wajib: true, maks: 200 }).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_');
+/** Nama file yang aman untuk Drive; ekstensi yang diblokir admin ditolak. */
+function namaFileSah_(nama) {
+  nama = vTeks_(nama, 'Nama file', { wajib: true, maks: TANPA_BATAS }).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_');
+  if (nama.length > 250) {
+    var titik = nama.lastIndexOf('.');
+    var ekor = titik > 0 && nama.length - titik <= 12 ? nama.slice(titik) : '';
+    nama = nama.slice(0, 250 - ekor.length) + ekor;
+  }
   var ext = nama.lastIndexOf('.') > 0 ? nama.slice(nama.lastIndexOf('.') + 1).toLowerCase() : '';
-  if (ext && set.ekstensiDiblokir.indexOf(ext) >= 0) gagal_('File .' + ext + ' tidak diizinkan oleh admin.');
+  if (ext && pengaturanSemua_().ekstensiDiblokir.indexOf(ext) >= 0) gagal_('File .' + ext + ' tidak diizinkan oleh admin.');
+  return nama;
+}
+
+function mimeSah_(mime) {
+  mime = String(mime || '').toLowerCase();
+  return /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mime) && mime.length <= 120 ? mime : 'application/octet-stream';
+}
+
+/**
+ * Simpan unggahan ke Drive. file = {nama, mime, data(base64)} untuk file kecil (sekali kirim), atau
+ * {fileId} untuk file besar yang sudah diunggah bertahap (lihat 17_UnggahBertahap.js); syarat = {user, untuk, evaluasiId}.
+ * Semua jenis file & ukuran diterima, kecuali ekstensi yang diblokir admin di Pengaturan.
+ */
+function simpanFile_(file, subfolder, syarat) {
+  file = file || {};
+  if (file.fileId && syarat) {
+    var cek = { untuk: syarat.untuk };
+    if (syarat.evaluasiId) cek.evaluasiId = syarat.evaluasiId;
+    var m = lampiranSah_(file, syarat.user, null, cek);
+    return { fileId: m.fileId, url: 'https://drive.google.com/file/d/' + m.fileId + '/view', namaFile: m.namaFile, ukuran: m.ukuran, mime: m.mime };
+  }
+  var nama = namaFileSah_(file.nama);
   var data = String(file.data || '').replace(/\s/g, '');
   if (!data) gagal_('File "' + nama + '" kosong atau gagal dibaca.');
-  var ukuranPerkiraan = Math.floor((data.length * 3) / 4);
-  if (ukuranPerkiraan > set.maksUnggahMb * 1024 * 1024) gagal_('Ukuran file melebihi ' + set.maksUnggahMb + ' MB.');
-  var mime = String(file.mime || '').toLowerCase();
-  if (!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mime) || mime.length > 120) mime = 'application/octet-stream';
+  var mime = mimeSah_(file.mime);
   var bytes = Utilities.base64Decode(data);
   var blob = Utilities.newBlob(bytes, mime, nama);
   var f = folderAplikasi_(subfolder).createFile(blob);
@@ -387,7 +407,13 @@ function eksporKeSheet_(judul, header, rows) {
   var ss = SpreadsheetApp.create(judul);
   var sh = ss.getSheets()[0];
   var data = [header].concat(rows).map(function (r) {
-    return r.map(function (v) { return v === null || v === undefined ? '' : typeof v === 'string' ? dbLindungiTeks_(v) : v; });
+    return r.map(function (v) {
+      if (v === null || v === undefined) return '';
+      if (typeof v !== 'string') return v;
+      // Satu sel Sheets maksimal 50.000 karakter; teks utuh tetap tersimpan di aplikasi.
+      if (v.length > DB_BATAS_SEL) v = v.slice(0, DB_BATAS_SEL) + ' … (terpotong, lihat selengkapnya di aplikasi)';
+      return dbLindungiTeks_(v);
+    });
   });
   sh.getRange(1, 1, data.length, header.length).setValues(data);
   sh.setFrozenRows(1);

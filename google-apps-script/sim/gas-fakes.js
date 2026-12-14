@@ -254,8 +254,9 @@ var SIM = (function () {
       var token = (opsi.headers || {}).Authorization;
       var p = opsi.payload || {};
       if (/^https:\/\/www\.googleapis\.com\/(upload\/)?drive\//.test(url)) {
-        // Konversi PDF/DOC/foto memakai Google Drive sungguhan; di simulasi offline tidak tersedia.
-        var galat = JSON.stringify({ error: { code: 503, message: 'Konversi PDF, Word lama (.doc), dan foto tidak tersedia di simulasi offline. Gunakan file Word (.docx) atau Excel (.xlsx)' } });
+        // Drive API (konversi PDF/DOC/foto, unggahan bertahap file besar) memakai Google Drive sungguhan;
+        // di simulasi offline tidak tersedia. File hingga 25 MB tetap dapat diunggah sekali kirim.
+        var galat = JSON.stringify({ error: { code: 503, message: 'Google Drive API tidak tersedia di simulasi offline: konversi PDF, Word lama (.doc), foto soal, dan unggahan file di atas 25 MB hanya berjalan di aplikasi sungguhan. Gunakan file Word (.docx) atau Excel (.xlsx)' } });
         return { getResponseCode: function () { return 503; }, getContentText: function () { return galat; } };
       }
       if (typeof p === 'string') { try { p = JSON.parse(p); } catch (e) { p = {}; } }

@@ -732,8 +732,7 @@ VIEWS.pengaturan = {
         '<div class="row"><label class="field"><span>Jadwal dibuat untuk</span><select class="input" name="mingguKeDepan">' + [1, 2, 3, 4, 6, 8, 12].map(function (n) { return '<option value="' + n + '"' + (n === p.mingguKeDepan ? ' selected' : '') + '>' + n + ' minggu ke depan</option>'; }).join('') + '</select></label>' +
         '<label class="field"><span>Rotasi ruang</span><select class="input" name="unitRotasi"><option value="MINGGUAN"' + (p.unitRotasi === 'MINGGUAN' ? ' selected' : '') + '>Berganti setiap minggu</option><option value="PERTEMUAN"' + (p.unitRotasi === 'PERTEMUAN' ? ' selected' : '') + '>Berganti setiap pertemuan</option></select></label></div>' +
         '<label class="field"><span>KKM bawaan evaluasi baru</span><input class="input" type="number" name="kkmDefault" min="0" max="100" value="' + esc(p.kkmDefault) + '"></label>' +
-        '<div class="row"><label class="field"><span>Ukuran file maksimal (MB)</span><input class="input" type="number" name="maksUnggahMb" min="1" max="25" value="' + esc(p.maksUnggahMb) + '"><small>1–25 MB. Video besar sebaiknya dibagikan sebagai tautan YouTube/Drive.</small></label>' +
-        '<label class="field"><span>Ekstensi yang diblokir</span><input class="input" name="ekstensiDiblokir" value="' + esc((p.ekstensiDiblokir || []).join(', ')) + '" placeholder="kosong = semua jenis file boleh"><small>Contoh: exe, bat, apk</small></label></div>' +
+        '<label class="field"><span>Ekstensi yang diblokir</span><input class="input" name="ekstensiDiblokir" value="' + esc((p.ekstensiDiblokir || []).join(', ')) + '" placeholder="kosong = semua jenis file boleh"><small>Contoh: exe, bat, apk. Ukuran file unggahan tidak dibatasi; file besar dikirim bertahap ke Google Drive.</small></label>' +
         '<label class="check"><input type="checkbox" name="sinkronOtomatis"' + (p.sinkronOtomatis ? ' checked' : '') + '><span>Perbarui jadwal otomatis setiap kali pola/ruang/kelas diubah</span></label>' +
         '<label class="check"><input type="checkbox" name="tandaiSelesaiOtomatis"' + (p.tandaiSelesaiOtomatis ? ' checked' : '') + '><span>Tandai pertemuan yang sudah lewat sebagai selesai (pemeliharaan harian)</span></label>' +
         '<h3 style="margin-top:6px">🎓 Private Tutoring Session (PTS)</h3>' +
@@ -769,7 +768,6 @@ VIEWS.pengaturan = {
         sibuk($('button[type=submit]', fs), function () {
           return rpc('admin.pengaturan.simpan', bacaForm(fs)).then(function (pp) {
             S.info.nama = pp.namaLembaga;
-            S.info.maksUnggahMb = pp.maksUnggahMb;
             S.info.ekstensiDiblokir = pp.ekstensiDiblokir;
             toast('Pengaturan disimpan.', 'ok');
             renderShell();

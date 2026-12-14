@@ -218,7 +218,7 @@ describe("Membaca file Word & Excel di peramban", () => {
     await page.setContent('<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>');
     await page.addScriptTag({ content: SKRIP });
     await page.evaluate(() => {
-      window.S = { info: { maksUnggahMb: 25 } };
+      window.S = { info: { ekstensiDiblokir: [] } };
       window.ujiBaca = async (b64, jenis) => {
         const u8 = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
         const d = jenis === "xlsx" ? await bacaXlsx(u8) : await bacaDocx(u8);

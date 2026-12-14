@@ -5,13 +5,15 @@
  * - Penulisan selalu membaca ulang dari sheet dan memverifikasi baris sebelum mengubahnya.
  */
 
-var DB = { ss: null, cache: {}, modeTulis: false, terkunci: false };
+var DB = { ss: null, cache: {}, modeTulis: false, terkunci: false, tpBaru: [], tpBuang: [] };
 
 function dbReset_() {
   DB.ss = null;
   DB.cache = {};
   DB.modeTulis = false;
   DB.terkunci = false;
+  DB.tpBaru = [];
+  DB.tpBuang = [];
 }
 
 function dbSpreadsheet_() {
@@ -82,6 +84,7 @@ function dbSerialisasi_(tabel, kolom, v) {
 
 function dbDeserialisasi_(tabel, kolom, raw) {
   var t = dbTipe_(tabel, kolom);
+  if (tabel !== 'TeksPanjang') raw = dbBacaTeksPanjang_(raw);
   var tz = zonaWaktu_();
   if (raw instanceof Date) {
     if (t === 'time') return Utilities.formatDate(raw, tz, 'HH:mm');
@@ -251,8 +254,12 @@ function dbSelesaiTulis_(tabel, buangCache) {
 function dbBarisDariObjek_(tabel, header, obj, lama) {
   var cols = SKEMA[tabel].kolom;
   return header.map(function (h, i) {
-    if (cols.indexOf(h) >= 0) return dbSerialisasi_(tabel, h, obj[h]);
-    return lama ? lama[i] : '';
+    if (cols.indexOf(h) < 0) return lama ? lama[i] : '';
+    var sebelum = lama ? lama[i] : null;
+    var nilai = dbNilaiSel_(tabel, h, obj[h], sebelum);
+    var m = typeof sebelum === 'string' ? RE_PENANDA_TP.exec(sebelum) : null;
+    if (m && nilai !== sebelum) DB.tpBuang.push(m[1]);
+    return nilai;
   });
 }
 
@@ -262,6 +269,7 @@ function dbTambahBanyak_(tabel, objs) {
   var data = dbMuat_(tabel);
   var sh = dbSheet_(tabel);
   var rows = objs.map(function (o) { return dbBarisDariObjek_(tabel, data.header, o, null); });
+  dbTulisTeksPanjang_();
   var awal = Math.max(sh.getLastRow(), 1) + 1;
   sh.getRange(awal, 1, rows.length, data.header.length).setValues(rows);
   objs.forEach(function (o, i) {
@@ -269,6 +277,7 @@ function dbTambahBanyak_(tabel, objs) {
     c._row = awal + i;
     data.rows.push(c);
   });
+  delete data._indeks;
   dbSelesaiTulis_(tabel, false);
   return objs;
 }
@@ -298,11 +307,14 @@ function dbUbahBanyak_(tabel, perubahan) {
       gagal_('Data berubah saat sedang disimpan. Muat ulang halaman lalu coba lagi.');
     }
     var baru = Object.assign({}, lama, p);
-    range.setValues([dbBarisDariObjek_(tabel, data.header, baru, mentah)]);
+    var baris = dbBarisDariObjek_(tabel, data.header, baru, mentah);
+    dbTulisTeksPanjang_();
+    range.setValues([baris]);
     Object.assign(lama, p);
     n++;
   });
   dbSelesaiTulis_(tabel, false);
+  dbBuangTeksPanjang_();
   return n;
 }
 
@@ -323,7 +335,16 @@ function dbHapusBanyak_(tabel, kunciList) {
   var values = sh.getDataRange().getValues();
   var kolomKunci = values[0].map(String).indexOf(k);
   var hapusBaris = [];
-  for (var r = 1; r < values.length; r++) if (target[values[r][kolomKunci]]) hapusBaris.push(r + 1);
+  for (var r = 1; r < values.length; r++) {
+    if (!target[values[r][kolomKunci]]) continue;
+    hapusBaris.push(r + 1);
+    if (tabel !== 'TeksPanjang') {
+      values[r].forEach(function (v) {
+        var m = typeof v === 'string' ? RE_PENANDA_TP.exec(v) : null;
+        if (m) DB.tpBuang.push(m[1]);
+      });
+    }
+  }
   if (!hapusBaris.length) return 0;
   if (hapusBaris.length <= 15) {
     hapusBaris.sort(function (a, b) { return b - a; }).forEach(function (row) { sh.deleteRow(row); });
@@ -341,11 +362,84 @@ function dbHapusBanyak_(tabel, kunciList) {
     }
   }
   dbSelesaiTulis_(tabel, true);
+  if (tabel !== 'TeksPanjang') dbBuangTeksPanjang_();
   return hapusBaris.length;
 }
 
 function dbHapus_(tabel, kunci) {
   return dbHapusBanyak_(tabel, [kunci]);
+}
+
+// ---------------------------------------------------------------------------
+// Teks panjang: satu sel Google Sheets hanya muat 50.000 karakter. Teks yang lebih panjang (soal,
+// pilihan, pembahasan, jawaban, materi, dsb.) dipotong ke tab TeksPanjang, dan selnya berisi penanda
+// ⟦TP:induk⟧. Pembacaan menyusun kembali teksnya, sehingga panjang teks tidak dibatasi.
+// ---------------------------------------------------------------------------
+
+var DB_BATAS_SEL = 45000;
+var DB_POTONGAN_TEKS = 40000;
+var RE_PENANDA_TP = /^\u27E6TP:([A-Za-z0-9_-]+)\u27E7$/;
+
+function dbIndeksTeksPanjang_() {
+  var data = dbMuat_('TeksPanjang');
+  if (!data._indeks) {
+    var idx = {};
+    data.rows.forEach(function (r) { (idx[r.induk] || (idx[r.induk] = [])).push(r); });
+    Object.keys(idx).forEach(function (k) { idx[k].sort(function (a, b) { return (a.urutan || 0) - (b.urutan || 0); }); });
+    data._indeks = idx;
+  }
+  return data._indeks;
+}
+
+/** Nilai mentah sel → teks lengkap bila sel berisi penanda teks panjang. */
+function dbBacaTeksPanjang_(raw) {
+  if (typeof raw !== 'string' || raw.charAt(0) !== '\u27E6') return raw;
+  var m = RE_PENANDA_TP.exec(raw);
+  if (!m) return raw;
+  var bagian = dbIndeksTeksPanjang_()[m[1]];
+  if (!bagian) {
+    console.warn('Teks panjang ' + m[1] + ' tidak ditemukan di tab TeksPanjang.');
+    return '';
+  }
+  return bagian.map(function (r) { return r.isi; }).join('');
+}
+
+/** Nilai sel untuk ditulis. Teks melebihi batas sel dipindah ke tab TeksPanjang (ditulis oleh dbTulisTeksPanjang_). */
+function dbNilaiSel_(tabel, kolom, v, sebelum) {
+  var s = dbSerialisasi_(tabel, kolom, v);
+  if (tabel === 'TeksPanjang' || typeof s !== 'string' || s.length <= DB_BATAS_SEL) return s;
+  var t = dbTipe_(tabel, kolom);
+  // Awalan apostrof dari dbLindungiTeks_ tidak ikut disimpan; teks utuh tidak dibaca ulang oleh Sheets.
+  var asli = (t === 'text' || t === 'list') && s.charAt(0) === "'" ? s.slice(1) : s;
+  if (typeof sebelum === 'string' && RE_PENANDA_TP.test(sebelum) && dbBacaTeksPanjang_(sebelum) === asli) return sebelum;
+  var induk = idBaru_('TP');
+  var n = 0;
+  for (var i = 0; i < asli.length; n++) {
+    var akhir = Math.min(asli.length, i + DB_POTONGAN_TEKS);
+    var kode = asli.charCodeAt(akhir - 1);
+    if (akhir < asli.length && kode >= 0xd800 && kode <= 0xdbff) akhir--; // jangan memotong emoji/pasangan surrogate
+    DB.tpBaru.push({ id: induk + '.' + n, induk: induk, urutan: n, isi: asli.slice(i, akhir) });
+    i = akhir;
+  }
+  return '\u27E6TP:' + induk + '\u27E7';
+}
+
+function dbTulisTeksPanjang_() {
+  if (!DB.tpBaru.length) return;
+  var list = DB.tpBaru;
+  DB.tpBaru = [];
+  dbTambahBanyak_('TeksPanjang', list);
+}
+
+/** Hapus potongan teks panjang yang tidak dipakai lagi (sel diubah atau barisnya dihapus). */
+function dbBuangTeksPanjang_() {
+  if (!DB.tpBuang.length) return;
+  var induk = DB.tpBuang;
+  DB.tpBuang = [];
+  var idx = dbIndeksTeksPanjang_();
+  var ids = [];
+  induk.forEach(function (k) { (idx[k] || []).forEach(function (r) { ids.push(r.id); }); });
+  if (ids.length) dbHapusBanyak_('TeksPanjang', ids);
 }
 
 // ---------------------------------------------------------------------------
@@ -363,7 +457,6 @@ function pengaturanSemua_() {
     sinkronOtomatis: String(out.sinkronOtomatis).toUpperCase() !== 'FALSE',
     tandaiSelesaiOtomatis: String(out.tandaiSelesaiOtomatis).toUpperCase() !== 'FALSE',
     kkmDefault: Math.min(100, Math.max(0, Number(out.kkmDefault) || 70)),
-    maksUnggahMb: Math.min(APP.MAKS_UNGGAH_MB, Math.max(1, Number(out.maksUnggahMb) || 10)),
     ekstensiDiblokir: String(out.ekstensiDiblokir || '')
       .toLowerCase()
       .split(/[\s,;]+/)

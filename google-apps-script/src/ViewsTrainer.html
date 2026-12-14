@@ -188,7 +188,6 @@ VIEWS['materi-edit'] = {
       m = m || { tipe: 'FILE', terbit: true, kelasId: params.kelas || (kelas.length === 1 ? kelas[0].id : '') };
       var mapel = [];
       list.forEach(function (x) { if (x.mapel && mapel.indexOf(x.mapel) < 0) mapel.push(x.mapel); });
-      var MAKS = 20000;
       el.innerHTML = '<button class="linkbtn" id="kembali">← Kembali ke daftar materi</button><div style="height:10px"></div>' +
         pageHead(baru ? 'Tambah materi' : 'Ubah materi', baru ? 'Isi materi, lalu simpan sebagai draf atau langsung terbitkan.' : esc(m.kelasNama) + ' · terakhir diubah ' + infoUbahMateri(m)) +
         '<form class="grid g-main" id="form-materi" novalidate><div class="card"><div class="card-body form">' +
@@ -203,7 +202,7 @@ VIEWS['materi-edit'] = {
         (m.fileId ? '<div class="file-kini"><span>📄 <b>' + esc(m.namaFile || 'File') + '</b> <span class="muted small">' + ukuranTeks(m.ukuran) + '</span></span><a class="btn sm ghost" href="' + esc(m.url) + '" target="_blank" rel="noopener">' + ikon('ext') + 'Buka</a></div>' : '') +
         '<input class="input" type="file" id="file-materi" style="padding:6px"><small>' + (m.fileId ? 'Pilih file baru hanya bila ingin <b>mengganti</b> file di atas. ' : '') + teksBantuFile() + '</small></div>' +
         '<label class="field" data-tipe="LINK"><span>Tautan</span><input class="input" name="url" type="url" maxlength="1000" placeholder="https://www.youtube.com/watch?v=… atau tautan Google Drive" value="' + esc(m.tipe === 'LINK' ? m.url || '' : '') + '"><small id="info-tautan">Video YouTube dan file Google Drive tampil langsung di halaman siswa.</small></label>' +
-        '<label class="field"><span id="label-deskripsi"></span><textarea class="input" name="deskripsi" maxlength="' + MAKS + '">' + esc(m.deskripsi || '') + '</textarea><small class="right" id="hitung"></small></label>' +
+        '<label class="field"><span id="label-deskripsi"></span><textarea class="input" name="deskripsi">' + esc(m.deskripsi || '') + '</textarea><small class="right" id="hitung"></small></label>' +
         '</div></div>' +
         '<div class="stack" style="align-self:start"><div class="card"><div class="card-head"><h2>Status</h2></div><div class="card-body form">' +
         '<label class="check"><input type="radio" name="status" value="1"' + (m.terbit ? ' checked' : '') + '><span><b>Terbit</b><br><span class="muted small">Terlihat oleh siswa kelas ini.</span></span></label>' +
@@ -235,7 +234,7 @@ VIEWS['materi-edit'] = {
         $('#teks-kabari', form).textContent = baru || !m.terbit ? 'Beri tahu siswa ada materi baru' : 'Beri tahu siswa bahwa materi diperbarui';
         $('#simpan', form).textContent = terbit ? (baru ? 'Simpan & terbitkan' : 'Simpan perubahan') : 'Simpan sebagai draf';
         var n = form.deskripsi.value.length;
-        $('#hitung', form).textContent = n ? n.toLocaleString('id-ID') + ' / ' + MAKS.toLocaleString('id-ID') + ' karakter' : '';
+        $('#hitung', form).textContent = n ? n.toLocaleString('id-ID') + ' karakter' : '';
         var url = form.url.value.trim();
         $('#info-tautan', form).textContent = !url ? 'Video YouTube dan file Google Drive tampil langsung di halaman siswa.'
           : youtubeId(url) ? '✓ Video YouTube: diputar langsung di halaman siswa.'
@@ -283,7 +282,9 @@ VIEWS['materi-edit'] = {
         if (!periksa()) return;
         var tombol = $('#simpan', form);
         sibukSimpan(tombol, function () {
-          return bacaFile(berkas).then(function (file) {
+          var kabar = function (persen) { tombol.textContent = 'Mengunggah file ' + persen + '%…'; };
+          return berkasUntukForm(dataForm().tipe === 'FILE' && berkas.files ? berkas.files[0] : null, 'MATERI', '', kabar).then(function (file) {
+            tombol.textContent = 'Menyimpan…';
             var d = dataForm();
             d.id = m.id;
             d.diubahSebelum = baru ? undefined : m.diubah || '';
@@ -659,7 +660,6 @@ VIEWS['evaluasi-edit'] = {
       };
       pasangUnggahBanyak($('#file-lamp-ev', el), 'EVALUASI', '', function (meta) { lampiran.push(meta); gambarLampiran(); }, {
         label: $('#label-lamp-ev', el),
-        maks: function () { return 10 - lampiran.length; },
       });
       var INFO_JENIS = {
         KUIS: 'Dikerjakan siswa dari menu Evaluasi dan dinilai otomatis (esai dinilai trainer).',

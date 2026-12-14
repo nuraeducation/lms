@@ -5,11 +5,10 @@
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.9.0',
+  VERSI: '1.9.1',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
-  MAKS_UNGGAH_MB: 25, // batas atas; batas yang berlaku diatur admin (pengaturan maksUnggahMb)
   PUTARAN_HASH: 200,
   MAKS_GAGAL_LOGIN: 6,
   JENDELA_GAGAL_LOGIN_DETIK: 600,
@@ -158,6 +157,13 @@ var SKEMA = {
     kolom: ['waktu', 'userId', 'nama', 'aksi', 'detail'],
     tipe: { waktu: 'ts' },
   },
+  // Teks yang melebihi batas satu sel Google Sheets (50.000 karakter) disimpan terpotong-potong di sini;
+  // sel aslinya berisi penanda ⟦TP:induk⟧. Lihat dbTeksPanjangSimpan_ di 03_Db.js.
+  TeksPanjang: {
+    kunci: 'id',
+    kolom: ['id', 'induk', 'urutan', 'isi'],
+    tipe: { urutan: 'num' },
+  },
 };
 
 /** Nilai bawaan pengaturan (dapat diubah admin di aplikasi atau langsung di tab Pengaturan). */
@@ -168,7 +174,6 @@ var PENGATURAN_DEFAULT = {
   sinkronOtomatis: { nilai: 'TRUE', ket: 'Perbarui jadwal otomatis setiap kali pola jadwal/ruang diubah' },
   tandaiSelesaiOtomatis: { nilai: 'TRUE', ket: 'Tandai pertemuan yang sudah lewat sebagai SELESAI setiap hari' },
   kkmDefault: { nilai: '70', ket: 'Kriteria ketuntasan minimal bawaan untuk evaluasi baru' },
-  maksUnggahMb: { nilai: '10', ket: 'Ukuran maksimal satu file unggahan dalam MB (1–25)' },
   ekstensiDiblokir: { nilai: '', ket: 'Ekstensi file yang TIDAK boleh diunggah, dipisah koma (mis. exe,bat). Kosong = semua jenis file boleh' },
   waAktif: { nilai: 'FALSE', ket: 'TRUE = kirim pengingat jadwal ke grup WhatsApp kelas secara otomatis' },
   waPenyedia: { nilai: 'FONNTE', ket: 'Gateway WhatsApp: FONNTE atau KUSTOM (webhook sendiri). Token disimpan terpisah di Script Properties' },

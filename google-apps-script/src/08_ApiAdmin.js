@@ -716,7 +716,6 @@ function adminPengaturanSimpan_(ctx) {
     sinkronOtomatis: vBool_(p.sinkronOtomatis) ? 'TRUE' : 'FALSE',
     tandaiSelesaiOtomatis: vBool_(p.tandaiSelesaiOtomatis) ? 'TRUE' : 'FALSE',
     kkmDefault: vAngka_(p.kkmDefault, 'KKM', { wajib: true, min: 0, maks: 100 }),
-    maksUnggahMb: vAngka_(p.maksUnggahMb, 'Ukuran unggahan maksimal', { bulat: true, min: 1, maks: APP.MAKS_UNGGAH_MB, bawaan: pengaturanSemua_().maksUnggahMb }),
     ekstensiDiblokir: (Array.isArray(p.ekstensiDiblokir) ? p.ekstensiDiblokir.join(',') : vTeks_(p.ekstensiDiblokir, 'Ekstensi diblokir', { maks: 300 }))
       .toLowerCase()
       .split(/[\s,;]+/)

@@ -1410,7 +1410,7 @@ function jadikanSoalImpor(b) {
       q.pembahasan = ('Kunci jawaban: ' + kt + (q.pembahasan ? '\n' + q.pembahasan : '')).trim();
     } else {
       q.tipe = 'ISIAN';
-      q.kunciJamak = alternatif.slice(0, 10);
+      q.kunciJamak = alternatif;
       q.sumberKunci = b.kunci.length ? 'kunci' : 'daftar';
     }
   } else if (tipeMinta === 'ISIAN') {
@@ -1498,9 +1498,7 @@ function bacaTeksImpor(f) {
 function bacaFileSoal(f, kabar) {
   kabar = kabar || function () {};
   var eks = eksFileImpor(f.name);
-  var maks = (S.info && S.info.maksUnggahMb) || 25;
   if (!f.size) return Promise.reject(galatImpor('File "' + f.name + '" kosong.'));
-  if (f.size > maks * 1048576) return Promise.reject(galatImpor('Ukuran "' + f.name + '" melebihi batas ' + maks + ' MB.'));
   var word = eks === 'docx' || eks === 'docm' || eks === 'dotx';
   if (EKS_IMPOR_LANGSUNG.indexOf(eks) >= 0) {
     var baca;
@@ -1522,13 +1520,20 @@ function bacaFileSoal(f, kabar) {
   return Promise.reject(galatImpor('Format .' + (eks || '?') + ' belum didukung. Gunakan Word (.docx/.doc), PDF, Excel (.xlsx), atau foto soal (.jpg/.png).'));
 }
 function konversiFileSoal(f, eks, kabar) {
-  kabar(/^(png|jpe?g|gif)$/.test(eks) ? 'Membaca tulisan pada foto (OCR) di Google Drive…' : 'Mengonversi file di Google Drive…');
-  return bacaBerkas(f).then(function (file) { return rpc('trainer.soal.konversi', { file: file }); }).then(function (r) {
+  var foto = /^(png|jpe?g|gif)$/.test(eks);
+  var pesan = foto ? 'Membaca tulisan pada foto (OCR) di Google Drive…' : 'Mengonversi file di Google Drive…';
+  kabar(pesan);
+  // File besar dikirim bertahap ke Google Drive lalu dikonversi di sana; ukuran file tidak dibatasi.
+  var kirim = typeof UNGGAH_SEKALI_BYTE !== 'undefined' && f.size > UNGGAH_SEKALI_BYTE
+    ? unggahBertahap(f, 'KONVERSI', '', function (persen) { kabar(persen < 100 ? 'Mengunggah ke Google Drive ' + persen + '%…' : pesan); })
+    : bacaBerkas(f).then(function (file) { return rpc('trainer.soal.konversi', { file: file }); });
+  return kirim.then(function (r) {
+    var sumber = eks === 'pdf' ? 'pdf' : foto ? 'gambar' : 'docx';
+    kabar('Membaca hasil konversi…');
+    if (!r.docx) return { baris: barisTeksImpor(r.teks || ''), gambar: [], sumber: sumber, abaikanGambar: true };
     var bin = atob(r.docx);
     var u8 = new Uint8Array(bin.length);
     for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-    var sumber = eks === 'pdf' ? 'pdf' : /^(png|jpe?g|gif)$/.test(eks) ? 'gambar' : 'docx';
-    kabar('Membaca hasil konversi…');
     return bacaDocx(u8, { sumber: sumber }).then(function (d) {
       if (sumber === 'gambar') d.abaikanGambar = true;
       return d;

@@ -115,6 +115,11 @@ export function createGas(options = {}) {
       if (values.length !== this.rows || values.some((r) => r.length !== this.cols)) {
         throw new Error(`Jumlah baris/kolom data tidak cocok dengan rentang (${values.length}x${values[0]?.length} vs ${this.rows}x${this.cols})`);
       }
+      for (const line of values) {
+        for (const v of line) {
+          if (typeof v === "string" && v.length > 50000) throw new Error("Your input contains more than the maximum of 50000 characters in a single cell.");
+        }
+      }
       values.forEach((line, r) => {
         const rowIdx = this.row - 1 + r;
         this.sheet.data[rowIdx] ||= [];
@@ -315,20 +320,62 @@ export function createGas(options = {}) {
   };
   // Tiruan Google Drive API v3 (konversi file soal): unggahan multipart dikonversi menjadi .docx.
   // Isi PDF/gambar tiruan dianggap teks biasa; file .docx diteruskan apa adanya.
-  const driveApi = { aktif: true, dokumen: new Map(), permintaan: [], dihapus: [] };
+  // Unggahan bertahap (resumable): sesi → {meta, total, data[]}; eksporMaks meniru batas ekspor 10 MB Google.
+  const driveApi = { aktif: true, dokumen: new Map(), permintaan: [], dihapus: [], sesi: new Map(), eksporMaks: 10 * 1024 * 1024, isiFile: new Map() };
   const balasDrive = (url, opsi) => {
     const req = { url, method: String(opsi.method || "get").toLowerCase(), headers: { ...(opsi.headers || {}) } };
     driveApi.permintaan.push(req);
-    const jawab = (kode, isi, bytes) => ({
+    const jawab = (kode, isi, bytes, kepala) => ({
       getResponseCode: () => kode,
       getContentText: () => (typeof isi === "string" ? isi : JSON.stringify(isi)),
       getBlob: () => ({ getBytes: () => toSigned(bytes || Buffer.alloc(0)) }),
+      getHeaders: () => ({ ...(kepala || {}) }),
     });
+    const ambilBytes = (payload) => Buffer.from(Array.from(payload || [], (b) => b & 255));
+    const konversiDok = (meta, buf) => {
+      const id = "gdoc" + driveApi.dokumen.size + "_" + crypto.randomBytes(3).toString("hex");
+      const pk = buf.subarray(0, 2).toString("latin1") === "PK";
+      const teks = pk ? "(isi dokumen Word)" : buf.toString("utf8");
+      driveApi.dokumen.set(id, { docx: pk ? Buffer.from(buf) : docxDariTeks(teks), teks });
+      return id;
+    };
+    let ms;
+    // Potongan unggahan ke alamat sesi (alamat sesi sudah membawa izin, tanpa header Authorization).
+    if ((ms = /[?&]upload_id=([^&]+)/.exec(url)) && req.method === "put") {
+      const sesi = driveApi.sesi.get(ms[1]);
+      if (!sesi) return jawab(404, { error: { code: 404, message: "Upload session not found" } });
+      const rentang = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(req.headers["Content-Range"] || "");
+      const potong = ambilBytes(opsi.payload);
+      req.rentang = req.headers["Content-Range"];
+      if (!rentang || +rentang[3] !== sesi.total || +rentang[2] - +rentang[1] + 1 !== potong.length) return jawab(400, { error: { code: 400, message: "Invalid Content-Range" } });
+      const akhir = +rentang[2] + 1;
+      if (akhir < sesi.total && potong.length % 262144 !== 0) return jawab(400, { error: { code: 400, message: "Chunk size must be a multiple of 256 KiB" } });
+      if (+rentang[1] !== sesi.diterima) return jawab(308, "", null, sesi.diterima ? { Range: "bytes=0-" + (sesi.diterima - 1) } : {});
+      sesi.data.push(potong);
+      sesi.diterima = akhir;
+      if (akhir < sesi.total) return jawab(308, "", null, { Range: "bytes=0-" + (akhir - 1) });
+      driveApi.sesi.delete(ms[1]);
+      const buf = Buffer.concat(sesi.data);
+      if (sesi.meta.mimeType === "application/vnd.google-apps.document") return jawab(200, { id: konversiDok(sesi.meta, buf) });
+      const f = makeFile(sesi.meta.name, buf.length, (sesi.meta.parents || [])[0] || null);
+      f.mime = sesi.mime;
+      driveApi.isiFile.set(f.id, buf);
+      return jawab(200, { id: f.id });
+    }
     if (!/^Bearer \S+/.test(req.headers.Authorization || "")) return jawab(401, { error: { code: 401, message: "Request is missing required authentication credential." } });
     if (!driveApi.aktif) {
       return jawab(403, { error: { code: 403, message: "Google Drive API has not been used in project 123 before or it is disabled.", errors: [{ reason: "accessNotConfigured" }] } });
     }
     let m;
+    if (/\/upload\/drive\/v3\/files\?uploadType=resumable/.test(url) && req.method === "post") {
+      const meta = JSON.parse(String(opsi.payload));
+      const total = Number(req.headers["X-Upload-Content-Length"]);
+      if (!meta.name || !(total > 0)) return jawab(400, { error: { code: 400, message: "Bad resumable request" } });
+      const id = "sesi" + crypto.randomBytes(6).toString("hex");
+      driveApi.sesi.set(id, { meta, total, mime: req.headers["X-Upload-Content-Type"], diterima: 0, data: [] });
+      req.meta = meta;
+      return jawab(200, "", null, { Location: "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id&upload_id=" + id });
+    }
     if (/\/upload\/drive\/v3\/files\?uploadType=multipart/.test(url) && req.method === "post") {
       const batas = /boundary=(.+)$/.exec(opsi.contentType || "")[1];
       const buf = Buffer.from(Array.from(opsi.payload, (b) => b & 255));
@@ -347,15 +394,16 @@ export function createGas(options = {}) {
       req.meta = meta;
       req.mime = /Content-Type: (\S+)/.exec(media.kepala)[1];
       if (meta.mimeType !== "application/vnd.google-apps.document") return jawab(400, { error: { code: 400, message: "mimeType tidak dikenal" } });
-      const docx = media.isi.subarray(0, 2).toString("latin1") === "PK" ? Buffer.from(media.isi) : docxDariTeks(media.isi.toString("utf8"));
-      const id = "gdoc" + driveApi.dokumen.size + "_" + crypto.randomBytes(3).toString("hex");
-      driveApi.dokumen.set(id, docx);
-      return jawab(200, { id });
+      return jawab(200, { id: konversiDok(meta, Buffer.from(media.isi)) });
     }
     if ((m = /\/drive\/v3\/files\/([^/?]+)\/export\?mimeType=(.+)$/.exec(url))) {
       const doc = driveApi.dokumen.get(decodeURIComponent(m[1]));
       if (!doc) return jawab(404, { error: { code: 404, message: "File not found" } });
-      return jawab(200, "", doc);
+      if (decodeURIComponent(m[2]) === "text/plain") return jawab(200, doc.teks, Buffer.from(doc.teks, "utf8"));
+      if (doc.docx.length > driveApi.eksporMaks) {
+        return jawab(403, { error: { code: 403, message: "This file is too large to be exported.", errors: [{ reason: "exportSizeLimitExceeded" }] } });
+      }
+      return jawab(200, "", doc.docx);
     }
     if ((m = /\/drive\/v3\/files\/([^/?]+)$/.exec(url)) && req.method === "delete") {
       const id = decodeURIComponent(m[1]);

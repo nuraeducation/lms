@@ -221,15 +221,14 @@ describe("Nura LMS — API server (Apps Script tiruan)", () => {
     assert.ok([...g.files.values()].some((x) => x.name === "fungsi.ggb" && !x.trashed));
     err(g.call("trainer.materi.simpan", s.t1Login, { kelasId: s.kA, judul: "Kosong", tipe: "FILE", file: { nama: "kosong.txt", mime: "text/plain", data: "" } }), /Pilih file|kosong/);
     const atur = ok(g.call("admin.pengaturan", s.admin, {})).pengaturan;
-    ok(g.call("admin.pengaturan.simpan", s.admin, Object.assign({}, atur, { ekstensiDiblokir: ".exe, BAT", maksUnggahMb: 1 })));
+    ok(g.call("admin.pengaturan.simpan", s.admin, Object.assign({}, atur, { ekstensiDiblokir: ".exe, BAT" })));
     assert.deepEqual(ok(g.call("app.info", null, {})).ekstensiDiblokir, ["exe", "bat"]);
     err(g.call("trainer.materi.simpan", s.t1Login, { kelasId: s.kA, judul: "Skrip", tipe: "FILE", file: { nama: "a.EXE", mime: "x", data: "AAAA" } }), /tidak diizinkan/);
-    err(
-      g.call("trainer.materi.simpan", s.t1Login, { kelasId: s.kA, judul: "Besar", tipe: "FILE", file: { nama: "video.mp4", mime: "video/mp4", data: "A".repeat(1500000) } }),
-      /melebihi 1 MB/,
-    );
-    ok(g.call("admin.pengaturan.simpan", s.admin, Object.assign({}, atur, { ekstensiDiblokir: "", maksUnggahMb: 10 })));
-    for (const m of ok(g.call("trainer.materi", s.t1Login, {})).filter((x) => x.judul === "Applet" || x.judul === "Tanpa ekstensi")) {
+    // Ukuran file tidak dibatasi (file besar dikirim bertahap; lihat tes unggahan bertahap).
+    ok(g.call("trainer.materi.simpan", s.t1Login, { kelasId: s.kA, judul: "Besar", tipe: "FILE", file: { nama: "video.mp4", mime: "video/mp4", data: "A".repeat(1500000) } }));
+    assert.equal("maksUnggahMb" in ok(g.call("app.info", null, {})), false);
+    ok(g.call("admin.pengaturan.simpan", s.admin, Object.assign({}, atur, { ekstensiDiblokir: "" })));
+    for (const m of ok(g.call("trainer.materi", s.t1Login, {})).filter((x) => ["Applet", "Tanpa ekstensi", "Besar"].includes(x.judul))) {
       ok(g.call("trainer.materi.hapus", s.t1Login, { id: m.id }));
     }
     const file = [...g.files.values()].find((x) => x.name === "modul.pdf");

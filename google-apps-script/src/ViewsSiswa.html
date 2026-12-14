@@ -195,7 +195,7 @@ function inputSoalHtml(q, a) {
       '<div class="berkas-esai" data-berkas="' + esc(q.id) + '"></div>';
   }
   if (q.tipe === 'ISIAN') {
-    return '<input class="input isian" data-jwb="isian" maxlength="200" autocomplete="off" spellcheck="false" placeholder="Ketik jawaban singkat…" value="' + esc(a || '') + '">';
+    return '<input class="input isian" data-jwb="isian" autocomplete="off" spellcheck="false" placeholder="Ketik jawaban singkat…" value="' + esc(a || '') + '">';
   }
   if (q.tipe === 'BS') {
     return '<div class="table-wrap"><table class="t bs-tabel"><thead><tr><th>Pernyataan</th><th class="c">Benar</th><th class="c">Salah</th></tr></thead><tbody>' +
@@ -1054,8 +1054,12 @@ function pasangFormTugas(el, d) {
   if (!form) return;
   form.onsubmit = function (e) {
     e.preventDefault();
-    sibuk($('button[type=submit]', form), function () {
-      return bacaFile($('#file-tugas', form)).then(function (file) {
+    var tombol = $('button[type=submit]', form);
+    sibuk(tombol, function () {
+      var input = $('#file-tugas', form);
+      var kabar = function (persen) { tombol.textContent = 'Mengunggah file ' + persen + '%…'; };
+      return berkasUntukForm(input.files && input.files[0], 'TUGAS', d.evaluasi.id, kabar).then(function (file) {
+        tombol.textContent = 'Memproses…';
         var data = bacaForm(form);
         data.id = d.evaluasi.id;
         data.file = file;

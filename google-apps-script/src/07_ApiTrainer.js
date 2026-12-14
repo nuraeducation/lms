@@ -121,7 +121,7 @@ function trainerMateriSimpan_(ctx) {
     kelasId: kelasId,
     mapel: vTeks_(p.mapel, 'Mata pelajaran', { maks: 80 }),
     judul: vTeks_(p.judul, 'Judul', { wajib: true, maks: 200 }),
-    deskripsi: vTeks_(p.deskripsi, tipe === 'TEKS' ? 'Isi materi' : 'Deskripsi', { wajib: tipe === 'TEKS', maks: 20000 }),
+    deskripsi: vTeks_(p.deskripsi, tipe === 'TEKS' ? 'Isi materi' : 'Deskripsi', { wajib: tipe === 'TEKS', maks: TANPA_BATAS }),
     tipe: tipe,
     terbit: vBool_(p.terbit),
     diubah: sekarangIso_(),
@@ -137,8 +137,8 @@ function trainerMateriSimpan_(ctx) {
   }
   var fileLama = '';
   if (tipe === 'FILE') {
-    if (p.file && p.file.data) {
-      var f = simpanFile_(p.file, 'Materi');
+    if (p.file && (p.file.data || p.file.fileId)) {
+      var f = simpanFile_(p.file, 'Materi', { user: ctx.user, untuk: 'MATERI' });
       fileLama = data.fileId;
       data.fileId = f.fileId;
       data.namaFile = f.namaFile;
@@ -264,8 +264,6 @@ function trainerEvaluasiDetail_(ctx) {
   return { evaluasi: ev, soal: soalEvaluasi_(ev.id), jumlahJawaban: adaJawaban };
 }
 
-var MAKS_LAMPIRAN_EVALUASI = 10;
-
 var TIPE_SOAL = ['PG', 'PGK', 'BS', 'ISIAN', 'ESAI'];
 
 /**
@@ -280,9 +278,9 @@ function validasiSoal_(q, i, namaBagian) {
   var out = {
     id: q.id || '',
     tipe: tipe,
-    pertanyaan: vTeks_(q.pertanyaan, label + ': pertanyaan', { wajib: true, maks: 5000 }),
+    pertanyaan: vTeks_(q.pertanyaan, label + ': pertanyaan', { wajib: true, maks: TANPA_BATAS }),
     bobot: vAngka_(q.bobot, label + ': bobot', { min: 0.5, maks: 100, bawaan: 1 }),
-    pembahasan: vTeks_(q.pembahasan, label + ': pembahasan', { maks: 5000 }),
+    pembahasan: vTeks_(q.pembahasan, label + ': pembahasan', { maks: TANPA_BATAS }),
     opsi: [],
     kunci: null,
     kunciJamak: null,
@@ -298,16 +296,15 @@ function validasiSoal_(q, i, namaBagian) {
   if (tipe === 'ESAI') return out;
   if (tipe === 'ISIAN') {
     var terima = Array.isArray(q.kunciJamak) ? q.kunciJamak : String(q.kunciJamak || '').split('|');
-    out.kunciJamak = terima.map(function (x) { return vTeks_(x, label + ': jawaban benar', { maks: 200 }); }).filter(Boolean);
+    out.kunciJamak = terima.map(function (x) { return vTeks_(x, label + ': jawaban benar', { maks: TANPA_BATAS }); }).filter(Boolean);
     if (!out.kunciJamak.length) gagal_(label + ': isi minimal satu jawaban benar untuk isian singkat.');
-    if (out.kunciJamak.length > 10) gagal_(label + ': maksimal 10 variasi jawaban benar.');
     return out;
   }
   var maks = tipe === 'BS' ? 10 : tipe === 'PGK' ? 8 : 6;
   var asal = Array.isArray(q.opsi) ? q.opsi : [];
   var pakai = [];
   asal.forEach(function (o, k) {
-    var t = vTeks_(o, label + ': ' + (tipe === 'BS' ? 'pernyataan' : 'pilihan'), { maks: 1000 });
+    var t = vTeks_(o, label + ': ' + (tipe === 'BS' ? 'pernyataan' : 'pilihan'), { maks: TANPA_BATAS });
     if (t) pakai.push({ teks: t, asal: k });
   });
   var minimal = tipe === 'BS' ? 1 : 2;
@@ -380,7 +377,7 @@ function trainerEvaluasiSimpan_(ctx) {
     kelasId: kelasId,
     mapel: vTeks_(p.mapel, 'Mata pelajaran', { maks: 80 }),
     judul: vTeks_(p.judul, 'Judul', { wajib: true, maks: 200 }),
-    deskripsi: vTeks_(p.deskripsi, 'Petunjuk', { maks: 20000 }),
+    deskripsi: vTeks_(p.deskripsi, 'Petunjuk', { maks: TANPA_BATAS }),
     tipe: tipe,
     mulai: vWaktu_(p.mulai, 'Waktu mulai'),
     tenggat: vWaktu_(p.tenggat, 'Tenggat'),
@@ -421,7 +418,6 @@ function trainerEvaluasiSimpan_(ctx) {
   soalLama.forEach(function (q) { if (q.lampiran && q.lampiran.fileId) lampiranLama[q.lampiran.fileId] = q.lampiran; });
   var syarat = { untuk: 'EVALUASI' };
   var daftarLampiran = Array.isArray(p.lampiran) ? p.lampiran : [];
-  if (daftarLampiran.length > MAKS_LAMPIRAN_EVALUASI) gagal_('Maksimal ' + MAKS_LAMPIRAN_EVALUASI + ' lampiran per evaluasi.');
   data.lampiran = daftarLampiran.map(function (l) { return lampiranSah_(l, ctx.user, lampiranLama, syarat); }).filter(Boolean);
   soal.forEach(function (q) { q.lampiran = lampiranSah_(q.lampiran, ctx.user, lampiranLama, syarat); });
   var dipakaiFile = {};
@@ -592,7 +588,7 @@ function trainerJawabanNilai_(ctx) {
   var ev = evaluasiStaf_(ctx.user, j.evaluasiId);
   if (j.status === 'DIKERJAKAN') gagal_('Siswa belum mengumpulkan jawaban.');
   var nilaiManual = p.nilaiManual === '' || p.nilaiManual === null || p.nilaiManual === undefined ? null : vAngka_(p.nilaiManual, 'Nilai', { min: 0, maks: 100 });
-  var umpanBalik = vTeks_(p.umpanBalik, 'Umpan balik', { maks: 5000 });
+  var umpanBalik = vTeks_(p.umpanBalik, 'Umpan balik', { maks: TANPA_BATAS });
   var data = { umpanBalik: umpanBalik, dinilaiOleh: ctx.user.id, dinilai: sekarangIso_(), nilaiManual: nilaiManual };
   if (ev.tipe === 'KUIS') {
     var soal = soalEvaluasi_(ev.id);

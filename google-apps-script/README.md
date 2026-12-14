@@ -34,7 +34,7 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
 - Buat kuis dengan 5 tipe soal: **pilihan ganda** (boleh poin per pilihan, mis. TKP), **pilihan ganda kompleks**, **benar/salah**, **isian singkat**, dan **esai**. Bisa juga **tempel banyak soal sekaligus** dari Word/teks
 - **Ujian CBT**: token ujian, bagian/subtes dengan **ambang batas** dan waktu per bagian (seperti UTBK), acak soal & pilihan, kunci satu perangkat, batas keluar halaman, nilai disembunyikan sampai diumumkan, serta halaman **Pantau ujian** untuk pengawas
 - **Soal CBT langsung dari file**: cukup unggah file soal (Word, PDF, Excel, atau foto). Nomor soal, pilihan, kunci jawaban, gambar, pembahasan, bagian/subtes, judul, mapel, dan durasi terbaca otomatis (lihat [Impor soal dari file](#impor-soal-dari-file-word-pdf-excel-foto))
-- **Lampirkan file apa pun** ke kuis maupun tugas/latihan soal (hingga 10 file per evaluasi) dan ke **setiap soal** (gambar grafik, audio listening, dll.). Lampiran kuis baru terlihat siswa setelah kuis dimulai
+- **Lampirkan file apa pun** ke kuis maupun tugas/latihan soal (**tanpa batas jumlah & ukuran**) dan ke **setiap soal** (gambar grafik, audio listening, dll.). Lampiran kuis baru terlihat siswa setelah kuis dimulai
 - Pengolahan hasil: statistik (rata-rata, tertinggi, terendah, % tuntas KKM), **analisis butir soal**, penilaian esai & tugas dengan umpan balik, reset jawaban agar siswa mengulang, **ekspor ke Google Sheets**
 - Jadwal mengajar, **presensi** (Hadir/Izin/Sakit/Alpa) & jurnal pertemuan, rekap nilai & kehadiran per kelas. Sesi PTS yang diampu ikut tampil, dan presensinya hanya berisi siswa yang meminta sesi itu
 - **Kirim notifikasi** ke kelas yang diampu: isi otomatis *Jadwal hari ini/besok* dari jadwal kelas, kirim sekarang atau dijadwalkan, lihat berapa siswa sudah membaca, dan tarik kembali bila keliru
@@ -179,7 +179,7 @@ Menu **Materi** menampilkan semua materi kelas yang Anda ampu (admin: semua kela
 - kelas, mata pelajaran, judul, dan jenis materi (**File**, **Tautan / Video**, **Bacaan**);
 - **File**: file saat ini dengan tombol **Buka**. Pilih file baru hanya bila ingin menggantinya;
 - **Tautan**: tanda ✓ bila tautan berupa video YouTube atau file Google Drive (diputar/ditampilkan langsung untuk siswa);
-- isi bacaan/deskripsi hingga 20.000 karakter, dengan penghitung karakter;
+- isi bacaan/deskripsi tanpa batas panjang, dengan penghitung karakter;
 - **Status**: *Terbit* (terlihat siswa) atau *Draf* (hanya trainer & admin);
 - **🔔 Beri tahu siswa**: siswa kelas itu menerima notifikasi *Materi baru* atau *Materi diperbarui* dengan tombol **Buka materi** yang langsung membuka isinya;
 - **Pratinjau**: melihat materi seperti tampilan siswa sebelum disimpan;
@@ -259,7 +259,9 @@ Admin dan trainer cukup mengunggah file soal. Sistem membaca isinya dan langsung
 
 Klik **Unduh templat Word** (di kartu *Soal* yang masih kosong) untuk contoh dokumen yang pasti terbaca sempurna.
 
-**Mengaktifkan pembacaan PDF/DOC/foto (sekali saja, oleh admin)**: buka editor Apps Script, klik **+** di samping **Layanan**, pilih **Drive API**, klik **Tambahkan**, lalu **Terapkan → Kelola penerapan → Versi baru**. File Word `.docx` dan Excel tetap dapat dibaca tanpa langkah ini. Bila layanan ini belum aktif saat PDF diunggah, aplikasi menampilkan petunjuk yang sama.
+**Mengaktifkan pembacaan PDF/DOC/foto dan unggahan file besar (sekali saja, oleh admin)**: buka editor Apps Script, klik **+** di samping **Layanan**, pilih **Drive API**, klik **Tambahkan**, lalu **Terapkan → Kelola penerapan → Versi baru**. File Word `.docx` dan Excel tetap dapat dibaca tanpa langkah ini. Bila layanan ini belum aktif saat PDF diunggah, aplikasi menampilkan petunjuk yang sama.
+
+Ukuran file soal tidak dibatasi. File di atas 10 MB dikirim bertahap ke Google Drive. Bila hasil konversinya melebihi batas ekspor Google (10 MB, mis. PDF ratusan halaman penuh gambar), aplikasi tetap membaca **teksnya**; gambar soal dari file seperti ini perlu dilampirkan manual.
 
 > Rumus yang dibuat dengan *MathType*/*Equation 3.0* lama tersimpan sebagai gambar WMF yang tidak dapat ditampilkan browser. Soal seperti ini ditandai kuning agar rumusnya diketik ulang atau diganti gambar PNG/JPG.
 
@@ -389,6 +391,13 @@ Tempel ulang [`google-apps-script/dist/Kode.gs`](dist/Kode.gs) dan [`google-apps
 1. Klik **Isi data awal Nura**. Bila ruang/trainer Nura sudah dibuat manual, data itu dipakai, tidak digandakan, dan Ruang 2 ditandai cadangan.
 2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
 3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
+
+**Versi 1.9.1** menghapus batasan unggahan dan panjang teks:
+- **Ukuran file tidak dibatasi** untuk materi, lampiran evaluasi & soal, file tugas, jawaban esai bergambar, dan file soal yang diimpor. File di atas 10 MB dikirim bertahap (per 8 MB) langsung ke Google Drive dengan penunjuk persen, dan otomatis dicoba ulang bila koneksi terputus sesaat. Pengaturan *Ukuran file maksimal* dihapus.
+- **Jumlah lampiran per evaluasi tidak dibatasi** (sebelumnya 10).
+- **Jumlah karakter tidak dibatasi** untuk pertanyaan, pilihan/pernyataan, pembahasan, kunci isian (dan jumlah variasinya), petunjuk evaluasi, isi materi, jawaban esai/isian/tugas, serta umpan balik. Teks di atas batas 50.000 karakter per sel Google Sheets otomatis dipecah ke tab baru **TeksPanjang** dan disatukan lagi saat dibaca; jangan mengubah atau menghapus tab ini secara manual.
+
+**Tempel ulang `Kode.gs` dan `Index.html`, lalu terapkan versi baru**. Tidak ada izin baru; tab *TeksPanjang* dibuat otomatis. Untuk unggahan **di atas 10 MB**, tambahkan layanan **Drive API** sekali (langkah yang sama dengan [membaca PDF soal](#impor-soal-dari-file-word-pdf-excel-foto)). Tanpa layanan ini, file hingga 25 MB masih dapat diunggah. Batas jumlah pilihan per soal (PG 6, PG kompleks 8, benar/salah 10 pernyataan) dan panjang judul tetap seperti semula agar tampilan ujian rapi.
 
 **Versi 1.9** menambah [impor soal dari file](#impor-soal-dari-file-word-pdf-excel-foto): cukup unggah file Word, PDF, Excel, atau foto soal, lalu nomor, pilihan, kunci jawaban (tanda *, warna sorot/tebal, baris *Kunci:*, atau daftar kunci di akhir), gambar, bagian, judul, mapel, dan durasi langsung menjadi soal CBT. Tersedia juga templat Word yang dapat diunduh. **Tempel ulang `Kode.gs` dan `Index.html`, lalu terapkan versi baru**. Tidak ada izin baru dan tidak ada perubahan data. Agar PDF, Word lama (`.doc`), dan foto soal ikut terbaca, tambahkan layanan **Drive API** sekali (lihat [langkahnya](#impor-soal-dari-file-word-pdf-excel-foto)).
 
@@ -584,6 +593,7 @@ src/
   14_Notifikasi.js  notifikasi: kirim/jadwalkan/tarik, penerima & hak akses, isian jadwal, pemberitahuan otomatis
   15_Cbt.js         ujian CBT: token, simpan otomatis (cache + Sheets), perangkat, pelanggaran, bagian berwaktu, pantau pengawas
   16_ImporSoal.js   konversi PDF/DOC/foto soal menjadi .docx lewat Google Drive (file sementara langsung dihapus)
+  17_UnggahBertahap.js unggahan file tanpa batas ukuran: potongan 8 MB langsung ke Google Drive (resumable upload)
   ImporSoal.html    pembaca file soal di browser (Word, Excel, CSV, teks) & pengurai soal otomatis, templat Word
   Index.html, Styles.html, Logo.html, App.html, ViewsSiswa.html, ViewsTrainer.html, ViewsAdmin.html
 tools/build.mjs     menyusun dist/ (versi salin-tempel)
@@ -619,7 +629,8 @@ Pratinjau lokal menjalankan kode server yang sama di atas tiruan Google Sheets/D
 - **Akses fungsi**: semua fungsi internal bersifat privat (diakhiri `_`), sehingga browser hanya dapat memanggil `api()`, atau `doPost` untuk tampilan GitHub Pages yang meneruskan ke `api()` yang sama. Setiap aksi di `api()` memeriksa sesi dan peran. Fungsi `setup` dan menu hanya dapat dijalankan pemilik/editor Spreadsheet.
 - **Kata sandi** disimpan sebagai hash SHA-256 berulang dengan garam per pengguna. Percobaan login dibatasi 6 kali per 10 menit per username. Sesi berlaku 14 hari dan diakhiri saat kata sandi diganti atau akun dinonaktifkan.
 - **Database Spreadsheet**: jangan bagikan Spreadsheet ke siswa. Bagikan hanya ke staf yang boleh mengubah data secara manual.
-- **Jenis file**: semua jenis file boleh diunggah. Admin dapat memblokir ekstensi tertentu (mis. `exe, bat, apk`) dan mengatur ukuran maksimal (bawaan 10 MB, paling besar 25 MB) di **Pengaturan & Otomasi**. Video besar sebaiknya diunggah ke YouTube/Drive lalu dibagikan sebagai tautan.
+- **Jenis & ukuran file**: semua jenis file boleh diunggah, tanpa batas ukuran dan jumlah. Admin dapat memblokir ekstensi tertentu (mis. `exe, bat, apk`) di **Pengaturan & Otomasi**. File di atas 10 MB dikirim bertahap dan membutuhkan layanan **Drive API** (sekali tambah). Batas yang tersisa berasal dari Google: sisa **kuota penyimpanan Google Drive** akun pemasang (15 GB untuk akun gratis, dipakai bersama Gmail & Foto) dan batas 6 menit per eksekusi (tiap potongan 8 MB jauh di bawahnya). Mengunggah file ratusan MB lewat sinyal HP lambat memang lama; untuk video yang sangat besar, YouTube tetap pilihan paling hemat kuota.
+- **Teks panjang**: tidak ada batas karakter untuk soal, pilihan, pembahasan, jawaban, materi, dan umpan balik. Teks di atas 45.000 karakter disimpan terpecah di tab *TeksPanjang* (batas Google Sheets 50.000 karakter per sel). Saat **diekspor ke Google Sheets**, teks yang melebihi batas sel dipotong dengan keterangan; isi lengkapnya tetap ada di aplikasi.
 - **File materi & tugas** di Google Drive dibagikan "siapa saja yang memiliki tautan" agar siswa tanpa akun Google bisa membukanya. Tautan hanya ditampilkan ke siswa di kelas terkait, tetapi siapa pun yang memegang tautan tetap dapat membuka file. Jangan unggah dokumen rahasia. Pada akun Google Workspace yang melarang berbagi publik, file tetap tersimpan, tetapi siswa perlu login Google untuk membukanya.
 - **Kuota Google (akun gratis)**: sekitar 30 eksekusi bersamaan per pemilik skrip, waktu pemicu total ±90 menit/hari (pemicu WhatsApp 10 menit memakai sebagian kecil kuota ini), dan ±20.000 panggilan layanan eksternal per hari. Cocok untuk lembaga hingga ratusan siswa. Bila pada jam sibuk muncul pesan "Server sedang sibuk", minta pengguna mencoba lagi beberapa detik kemudian. Untuk ribuan pengguna aktif bersamaan, gunakan versi Next.js di root repositori.
 - **Ujian CBT**: jawaban yang sedang dikerjakan disimpan sementara di *CacheService* (cepat, tanpa antre kunci Spreadsheet) dan ditulis ke tab *Jawaban* setiap ±4 menit, saat pelanggaran, saat pindah bagian, dan saat selesai. Waktu dihitung oleh server, sehingga mengubah jam HP tidak menambah waktu. Kunci jawaban tidak dikirim ke HP siswa sebelum ujian selesai (dan hanya bila diizinkan). Untuk ujian serentak besar (di atas ±100 siswa sekaligus), bagi menjadi beberapa sesi dengan **Dibuka mulai** berbeda agar kuota eksekusi Google tidak penuh.

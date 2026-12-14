@@ -188,10 +188,10 @@ function bersihkanJawabanKuis_(soal, masuk) {
     var n = (q.opsi || []).length;
     var tipe = q.tipe || 'PG';
     if (tipe === 'ESAI') {
-      var t = String(a).slice(0, 5000);
+      var t = String(a);
       if (t.trim()) hasil[q.id] = t;
     } else if (tipe === 'ISIAN') {
-      var s = String(a).slice(0, 200).trim();
+      var s = String(a).trim();
       if (s) hasil[q.id] = s;
     } else if (tipe === 'PGK') {
       if (!Array.isArray(a)) return;
@@ -473,12 +473,12 @@ function siswaEvaluasiKirim_(ctx) {
   // TUGAS
   if (j && j.status === 'DINILAI') gagal_('Tugas sudah dinilai dan tidak dapat diubah.');
   if (ev.mulai && new Date(ev.mulai).getTime() > now) gagal_('Tugas belum dibuka.');
-  var teks = vTeks_(p.teks, 'Jawaban', { maks: 20000 });
+  var teks = vTeks_(p.teks, 'Jawaban', { maks: TANPA_BATAS });
   var url = vTeks_(p.url, 'Tautan', { maks: 1000 });
   if (url && !/^https?:\/\//i.test(url)) gagal_('Tautan harus diawali http:// atau https://');
   var berkas = j ? { fileId: j.fileId, namaFile: j.namaFile } : { fileId: '', namaFile: '' };
-  if (p.file && p.file.data) {
-    var simpan = simpanFile_(p.file, 'Tugas Siswa');
+  if (p.file && (p.file.data || p.file.fileId)) {
+    var simpan = simpanFile_(p.file, 'Tugas Siswa', { user: ctx.user, untuk: 'TUGAS', evaluasiId: ev.id });
     if (berkas.fileId) buangFile_(berkas.fileId);
     berkas = { fileId: simpan.fileId, namaFile: simpan.namaFile };
   }

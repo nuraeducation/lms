@@ -75,6 +75,9 @@ function sandiAcak_(panjang) {
 // Validasi input
 // ---------------------------------------------------------------------------
 
+/** Untuk opts.maks: teks tanpa batas panjang (teks > 50.000 karakter disimpan di tab TeksPanjang). */
+var TANPA_BATAS = Infinity;
+
 function vTeks_(v, label, opts) {
   opts = opts || {};
   var s = v === undefined || v === null ? '' : String(v).trim();

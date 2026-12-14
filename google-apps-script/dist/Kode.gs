@@ -1,5 +1,5 @@
 /**
- * Nura LMS v1.9.0 — Google Apps Script
+ * Nura LMS v1.9.1 — Google Apps Script
  * File gabungan dari src/*.js (dibuat oleh tools/build.mjs). Jangan diedit langsung;
  * ubah file di src/ lalu jalankan ulang build.
  */
@@ -12,11 +12,10 @@
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.9.0',
+  VERSI: '1.9.1',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
-  MAKS_UNGGAH_MB: 25, // batas atas; batas yang berlaku diatur admin (pengaturan maksUnggahMb)
   PUTARAN_HASH: 200,
   MAKS_GAGAL_LOGIN: 6,
   JENDELA_GAGAL_LOGIN_DETIK: 600,
@@ -165,6 +164,13 @@ var SKEMA = {
     kolom: ['waktu', 'userId', 'nama', 'aksi', 'detail'],
     tipe: { waktu: 'ts' },
   },
+  // Teks yang melebihi batas satu sel Google Sheets (50.000 karakter) disimpan terpotong-potong di sini;
+  // sel aslinya berisi penanda ⟦TP:induk⟧. Lihat dbTeksPanjangSimpan_ di 03_Db.js.
+  TeksPanjang: {
+    kunci: 'id',
+    kolom: ['id', 'induk', 'urutan', 'isi'],
+    tipe: { urutan: 'num' },
+  },
 };
 
 /** Nilai bawaan pengaturan (dapat diubah admin di aplikasi atau langsung di tab Pengaturan). */
@@ -175,7 +181,6 @@ var PENGATURAN_DEFAULT = {
   sinkronOtomatis: { nilai: 'TRUE', ket: 'Perbarui jadwal otomatis setiap kali pola jadwal/ruang diubah' },
   tandaiSelesaiOtomatis: { nilai: 'TRUE', ket: 'Tandai pertemuan yang sudah lewat sebagai SELESAI setiap hari' },
   kkmDefault: { nilai: '70', ket: 'Kriteria ketuntasan minimal bawaan untuk evaluasi baru' },
-  maksUnggahMb: { nilai: '10', ket: 'Ukuran maksimal satu file unggahan dalam MB (1–25)' },
   ekstensiDiblokir: { nilai: '', ket: 'Ekstensi file yang TIDAK boleh diunggah, dipisah koma (mis. exe,bat). Kosong = semua jenis file boleh' },
   waAktif: { nilai: 'FALSE', ket: 'TRUE = kirim pengingat jadwal ke grup WhatsApp kelas secara otomatis' },
   waPenyedia: { nilai: 'FONNTE', ket: 'Gateway WhatsApp: FONNTE atau KUSTOM (webhook sendiri). Token disimpan terpisah di Script Properties' },
@@ -280,6 +285,9 @@ function sandiAcak_(panjang) {
 // ---------------------------------------------------------------------------
 // Validasi input
 // ---------------------------------------------------------------------------
+
+/** Untuk opts.maks: teks tanpa batas panjang (teks > 50.000 karakter disimpan di tab TeksPanjang). */
+var TANPA_BATAS = Infinity;
 
 function vTeks_(v, label, opts) {
   opts = opts || {};
@@ -1105,13 +1113,15 @@ function logicNormalWaTujuan_(v) {
  * - Penulisan selalu membaca ulang dari sheet dan memverifikasi baris sebelum mengubahnya.
  */
 
-var DB = { ss: null, cache: {}, modeTulis: false, terkunci: false };
+var DB = { ss: null, cache: {}, modeTulis: false, terkunci: false, tpBaru: [], tpBuang: [] };
 
 function dbReset_() {
   DB.ss = null;
   DB.cache = {};
   DB.modeTulis = false;
   DB.terkunci = false;
+  DB.tpBaru = [];
+  DB.tpBuang = [];
 }
 
 function dbSpreadsheet_() {
@@ -1182,6 +1192,7 @@ function dbSerialisasi_(tabel, kolom, v) {
 
 function dbDeserialisasi_(tabel, kolom, raw) {
   var t = dbTipe_(tabel, kolom);
+  if (tabel !== 'TeksPanjang') raw = dbBacaTeksPanjang_(raw);
   var tz = zonaWaktu_();
   if (raw instanceof Date) {
     if (t === 'time') return Utilities.formatDate(raw, tz, 'HH:mm');
@@ -1351,8 +1362,12 @@ function dbSelesaiTulis_(tabel, buangCache) {
 function dbBarisDariObjek_(tabel, header, obj, lama) {
   var cols = SKEMA[tabel].kolom;
   return header.map(function (h, i) {
-    if (cols.indexOf(h) >= 0) return dbSerialisasi_(tabel, h, obj[h]);
-    return lama ? lama[i] : '';
+    if (cols.indexOf(h) < 0) return lama ? lama[i] : '';
+    var sebelum = lama ? lama[i] : null;
+    var nilai = dbNilaiSel_(tabel, h, obj[h], sebelum);
+    var m = typeof sebelum === 'string' ? RE_PENANDA_TP.exec(sebelum) : null;
+    if (m && nilai !== sebelum) DB.tpBuang.push(m[1]);
+    return nilai;
   });
 }
 
@@ -1362,6 +1377,7 @@ function dbTambahBanyak_(tabel, objs) {
   var data = dbMuat_(tabel);
   var sh = dbSheet_(tabel);
   var rows = objs.map(function (o) { return dbBarisDariObjek_(tabel, data.header, o, null); });
+  dbTulisTeksPanjang_();
   var awal = Math.max(sh.getLastRow(), 1) + 1;
   sh.getRange(awal, 1, rows.length, data.header.length).setValues(rows);
   objs.forEach(function (o, i) {
@@ -1369,6 +1385,7 @@ function dbTambahBanyak_(tabel, objs) {
     c._row = awal + i;
     data.rows.push(c);
   });
+  delete data._indeks;
   dbSelesaiTulis_(tabel, false);
   return objs;
 }
@@ -1398,11 +1415,14 @@ function dbUbahBanyak_(tabel, perubahan) {
       gagal_('Data berubah saat sedang disimpan. Muat ulang halaman lalu coba lagi.');
     }
     var baru = Object.assign({}, lama, p);
-    range.setValues([dbBarisDariObjek_(tabel, data.header, baru, mentah)]);
+    var baris = dbBarisDariObjek_(tabel, data.header, baru, mentah);
+    dbTulisTeksPanjang_();
+    range.setValues([baris]);
     Object.assign(lama, p);
     n++;
   });
   dbSelesaiTulis_(tabel, false);
+  dbBuangTeksPanjang_();
   return n;
 }
 
@@ -1423,7 +1443,16 @@ function dbHapusBanyak_(tabel, kunciList) {
   var values = sh.getDataRange().getValues();
   var kolomKunci = values[0].map(String).indexOf(k);
   var hapusBaris = [];
-  for (var r = 1; r < values.length; r++) if (target[values[r][kolomKunci]]) hapusBaris.push(r + 1);
+  for (var r = 1; r < values.length; r++) {
+    if (!target[values[r][kolomKunci]]) continue;
+    hapusBaris.push(r + 1);
+    if (tabel !== 'TeksPanjang') {
+      values[r].forEach(function (v) {
+        var m = typeof v === 'string' ? RE_PENANDA_TP.exec(v) : null;
+        if (m) DB.tpBuang.push(m[1]);
+      });
+    }
+  }
   if (!hapusBaris.length) return 0;
   if (hapusBaris.length <= 15) {
     hapusBaris.sort(function (a, b) { return b - a; }).forEach(function (row) { sh.deleteRow(row); });
@@ -1441,11 +1470,84 @@ function dbHapusBanyak_(tabel, kunciList) {
     }
   }
   dbSelesaiTulis_(tabel, true);
+  if (tabel !== 'TeksPanjang') dbBuangTeksPanjang_();
   return hapusBaris.length;
 }
 
 function dbHapus_(tabel, kunci) {
   return dbHapusBanyak_(tabel, [kunci]);
+}
+
+// ---------------------------------------------------------------------------
+// Teks panjang: satu sel Google Sheets hanya muat 50.000 karakter. Teks yang lebih panjang (soal,
+// pilihan, pembahasan, jawaban, materi, dsb.) dipotong ke tab TeksPanjang, dan selnya berisi penanda
+// ⟦TP:induk⟧. Pembacaan menyusun kembali teksnya, sehingga panjang teks tidak dibatasi.
+// ---------------------------------------------------------------------------
+
+var DB_BATAS_SEL = 45000;
+var DB_POTONGAN_TEKS = 40000;
+var RE_PENANDA_TP = /^\u27E6TP:([A-Za-z0-9_-]+)\u27E7$/;
+
+function dbIndeksTeksPanjang_() {
+  var data = dbMuat_('TeksPanjang');
+  if (!data._indeks) {
+    var idx = {};
+    data.rows.forEach(function (r) { (idx[r.induk] || (idx[r.induk] = [])).push(r); });
+    Object.keys(idx).forEach(function (k) { idx[k].sort(function (a, b) { return (a.urutan || 0) - (b.urutan || 0); }); });
+    data._indeks = idx;
+  }
+  return data._indeks;
+}
+
+/** Nilai mentah sel → teks lengkap bila sel berisi penanda teks panjang. */
+function dbBacaTeksPanjang_(raw) {
+  if (typeof raw !== 'string' || raw.charAt(0) !== '\u27E6') return raw;
+  var m = RE_PENANDA_TP.exec(raw);
+  if (!m) return raw;
+  var bagian = dbIndeksTeksPanjang_()[m[1]];
+  if (!bagian) {
+    console.warn('Teks panjang ' + m[1] + ' tidak ditemukan di tab TeksPanjang.');
+    return '';
+  }
+  return bagian.map(function (r) { return r.isi; }).join('');
+}
+
+/** Nilai sel untuk ditulis. Teks melebihi batas sel dipindah ke tab TeksPanjang (ditulis oleh dbTulisTeksPanjang_). */
+function dbNilaiSel_(tabel, kolom, v, sebelum) {
+  var s = dbSerialisasi_(tabel, kolom, v);
+  if (tabel === 'TeksPanjang' || typeof s !== 'string' || s.length <= DB_BATAS_SEL) return s;
+  var t = dbTipe_(tabel, kolom);
+  // Awalan apostrof dari dbLindungiTeks_ tidak ikut disimpan; teks utuh tidak dibaca ulang oleh Sheets.
+  var asli = (t === 'text' || t === 'list') && s.charAt(0) === "'" ? s.slice(1) : s;
+  if (typeof sebelum === 'string' && RE_PENANDA_TP.test(sebelum) && dbBacaTeksPanjang_(sebelum) === asli) return sebelum;
+  var induk = idBaru_('TP');
+  var n = 0;
+  for (var i = 0; i < asli.length; n++) {
+    var akhir = Math.min(asli.length, i + DB_POTONGAN_TEKS);
+    var kode = asli.charCodeAt(akhir - 1);
+    if (akhir < asli.length && kode >= 0xd800 && kode <= 0xdbff) akhir--; // jangan memotong emoji/pasangan surrogate
+    DB.tpBaru.push({ id: induk + '.' + n, induk: induk, urutan: n, isi: asli.slice(i, akhir) });
+    i = akhir;
+  }
+  return '\u27E6TP:' + induk + '\u27E7';
+}
+
+function dbTulisTeksPanjang_() {
+  if (!DB.tpBaru.length) return;
+  var list = DB.tpBaru;
+  DB.tpBaru = [];
+  dbTambahBanyak_('TeksPanjang', list);
+}
+
+/** Hapus potongan teks panjang yang tidak dipakai lagi (sel diubah atau barisnya dihapus). */
+function dbBuangTeksPanjang_() {
+  if (!DB.tpBuang.length) return;
+  var induk = DB.tpBuang;
+  DB.tpBuang = [];
+  var idx = dbIndeksTeksPanjang_();
+  var ids = [];
+  induk.forEach(function (k) { (idx[k] || []).forEach(function (r) { ids.push(r.id); }); });
+  if (ids.length) dbHapusBanyak_('TeksPanjang', ids);
 }
 
 // ---------------------------------------------------------------------------
@@ -1463,7 +1565,6 @@ function pengaturanSemua_() {
     sinkronOtomatis: String(out.sinkronOtomatis).toUpperCase() !== 'FALSE',
     tandaiSelesaiOtomatis: String(out.tandaiSelesaiOtomatis).toUpperCase() !== 'FALSE',
     kkmDefault: Math.min(100, Math.max(0, Number(out.kkmDefault) || 70)),
-    maksUnggahMb: Math.min(APP.MAKS_UNGGAH_MB, Math.max(1, Number(out.maksUnggahMb) || 10)),
     ekstensiDiblokir: String(out.ekstensiDiblokir || '')
       .toLowerCase()
       .split(/[\s,;]+/)
@@ -1666,6 +1767,8 @@ function daftarRute_() {
     'notif.hapus': { peran: STAF, tulis: true, fn: notifHapus_ },
     // Unggah lampiran (tanpa kunci: tidak menulis ke database, hanya ke Google Drive)
     'file.unggah': { peran: SEMUA, fn: fileUnggah_ },
+    'file.bertahap.mulai': { peran: SEMUA, fn: fileBertahapMulai_ },
+    'file.bertahap.kirim': { peran: SEMUA, fn: fileBertahapKirim_ },
 
     // Siswa
     'siswa.beranda': { peran: [PERAN.SISWA], fn: siswaBeranda_ },
@@ -1818,7 +1921,6 @@ function apiInfo_() {
     zonaWaktu: zonaWaktu_(),
     hariIni: hariIni_(),
     versi: APP.VERSI,
-    maksUnggahMb: p.maksUnggahMb,
     ekstensiDiblokir: p.ekstensiDiblokir,
     mapelReguler: MAPEL_REGULER,
   };
@@ -1910,22 +2012,41 @@ function folderAplikasi_(sub) {
   return it.hasNext() ? it.next() : root.createFolder(sub);
 }
 
-/**
- * Simpan unggahan base64 ke Drive. file = {nama, mime, data(base64)}.
- * Semua jenis file diterima, kecuali ekstensi yang diblokir admin di Pengaturan.
- */
-function simpanFile_(file, subfolder) {
-  file = file || {};
-  var set = pengaturanSemua_();
-  var nama = vTeks_(file.nama, 'Nama file', { wajib: true, maks: 200 }).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_');
+/** Nama file yang aman untuk Drive; ekstensi yang diblokir admin ditolak. */
+function namaFileSah_(nama) {
+  nama = vTeks_(nama, 'Nama file', { wajib: true, maks: TANPA_BATAS }).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_');
+  if (nama.length > 250) {
+    var titik = nama.lastIndexOf('.');
+    var ekor = titik > 0 && nama.length - titik <= 12 ? nama.slice(titik) : '';
+    nama = nama.slice(0, 250 - ekor.length) + ekor;
+  }
   var ext = nama.lastIndexOf('.') > 0 ? nama.slice(nama.lastIndexOf('.') + 1).toLowerCase() : '';
-  if (ext && set.ekstensiDiblokir.indexOf(ext) >= 0) gagal_('File .' + ext + ' tidak diizinkan oleh admin.');
+  if (ext && pengaturanSemua_().ekstensiDiblokir.indexOf(ext) >= 0) gagal_('File .' + ext + ' tidak diizinkan oleh admin.');
+  return nama;
+}
+
+function mimeSah_(mime) {
+  mime = String(mime || '').toLowerCase();
+  return /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mime) && mime.length <= 120 ? mime : 'application/octet-stream';
+}
+
+/**
+ * Simpan unggahan ke Drive. file = {nama, mime, data(base64)} untuk file kecil (sekali kirim), atau
+ * {fileId} untuk file besar yang sudah diunggah bertahap (lihat 17_UnggahBertahap.js); syarat = {user, untuk, evaluasiId}.
+ * Semua jenis file & ukuran diterima, kecuali ekstensi yang diblokir admin di Pengaturan.
+ */
+function simpanFile_(file, subfolder, syarat) {
+  file = file || {};
+  if (file.fileId && syarat) {
+    var cek = { untuk: syarat.untuk };
+    if (syarat.evaluasiId) cek.evaluasiId = syarat.evaluasiId;
+    var m = lampiranSah_(file, syarat.user, null, cek);
+    return { fileId: m.fileId, url: 'https://drive.google.com/file/d/' + m.fileId + '/view', namaFile: m.namaFile, ukuran: m.ukuran, mime: m.mime };
+  }
+  var nama = namaFileSah_(file.nama);
   var data = String(file.data || '').replace(/\s/g, '');
   if (!data) gagal_('File "' + nama + '" kosong atau gagal dibaca.');
-  var ukuranPerkiraan = Math.floor((data.length * 3) / 4);
-  if (ukuranPerkiraan > set.maksUnggahMb * 1024 * 1024) gagal_('Ukuran file melebihi ' + set.maksUnggahMb + ' MB.');
-  var mime = String(file.mime || '').toLowerCase();
-  if (!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mime) || mime.length > 120) mime = 'application/octet-stream';
+  var mime = mimeSah_(file.mime);
   var bytes = Utilities.base64Decode(data);
   var blob = Utilities.newBlob(bytes, mime, nama);
   var f = folderAplikasi_(subfolder).createFile(blob);
@@ -2019,7 +2140,13 @@ function eksporKeSheet_(judul, header, rows) {
   var ss = SpreadsheetApp.create(judul);
   var sh = ss.getSheets()[0];
   var data = [header].concat(rows).map(function (r) {
-    return r.map(function (v) { return v === null || v === undefined ? '' : typeof v === 'string' ? dbLindungiTeks_(v) : v; });
+    return r.map(function (v) {
+      if (v === null || v === undefined) return '';
+      if (typeof v !== 'string') return v;
+      // Satu sel Sheets maksimal 50.000 karakter; teks utuh tetap tersimpan di aplikasi.
+      if (v.length > DB_BATAS_SEL) v = v.slice(0, DB_BATAS_SEL) + ' … (terpotong, lihat selengkapnya di aplikasi)';
+      return dbLindungiTeks_(v);
+    });
   });
   sh.getRange(1, 1, data.length, header.length).setValues(data);
   sh.setFrozenRows(1);
@@ -2229,10 +2356,10 @@ function bersihkanJawabanKuis_(soal, masuk) {
     var n = (q.opsi || []).length;
     var tipe = q.tipe || 'PG';
     if (tipe === 'ESAI') {
-      var t = String(a).slice(0, 5000);
+      var t = String(a);
       if (t.trim()) hasil[q.id] = t;
     } else if (tipe === 'ISIAN') {
-      var s = String(a).slice(0, 200).trim();
+      var s = String(a).trim();
       if (s) hasil[q.id] = s;
     } else if (tipe === 'PGK') {
       if (!Array.isArray(a)) return;
@@ -2514,12 +2641,12 @@ function siswaEvaluasiKirim_(ctx) {
   // TUGAS
   if (j && j.status === 'DINILAI') gagal_('Tugas sudah dinilai dan tidak dapat diubah.');
   if (ev.mulai && new Date(ev.mulai).getTime() > now) gagal_('Tugas belum dibuka.');
-  var teks = vTeks_(p.teks, 'Jawaban', { maks: 20000 });
+  var teks = vTeks_(p.teks, 'Jawaban', { maks: TANPA_BATAS });
   var url = vTeks_(p.url, 'Tautan', { maks: 1000 });
   if (url && !/^https?:\/\//i.test(url)) gagal_('Tautan harus diawali http:// atau https://');
   var berkas = j ? { fileId: j.fileId, namaFile: j.namaFile } : { fileId: '', namaFile: '' };
-  if (p.file && p.file.data) {
-    var simpan = simpanFile_(p.file, 'Tugas Siswa');
+  if (p.file && (p.file.data || p.file.fileId)) {
+    var simpan = simpanFile_(p.file, 'Tugas Siswa', { user: ctx.user, untuk: 'TUGAS', evaluasiId: ev.id });
     if (berkas.fileId) buangFile_(berkas.fileId);
     berkas = { fileId: simpan.fileId, namaFile: simpan.namaFile };
   }
@@ -2688,7 +2815,7 @@ function trainerMateriSimpan_(ctx) {
     kelasId: kelasId,
     mapel: vTeks_(p.mapel, 'Mata pelajaran', { maks: 80 }),
     judul: vTeks_(p.judul, 'Judul', { wajib: true, maks: 200 }),
-    deskripsi: vTeks_(p.deskripsi, tipe === 'TEKS' ? 'Isi materi' : 'Deskripsi', { wajib: tipe === 'TEKS', maks: 20000 }),
+    deskripsi: vTeks_(p.deskripsi, tipe === 'TEKS' ? 'Isi materi' : 'Deskripsi', { wajib: tipe === 'TEKS', maks: TANPA_BATAS }),
     tipe: tipe,
     terbit: vBool_(p.terbit),
     diubah: sekarangIso_(),
@@ -2704,8 +2831,8 @@ function trainerMateriSimpan_(ctx) {
   }
   var fileLama = '';
   if (tipe === 'FILE') {
-    if (p.file && p.file.data) {
-      var f = simpanFile_(p.file, 'Materi');
+    if (p.file && (p.file.data || p.file.fileId)) {
+      var f = simpanFile_(p.file, 'Materi', { user: ctx.user, untuk: 'MATERI' });
       fileLama = data.fileId;
       data.fileId = f.fileId;
       data.namaFile = f.namaFile;
@@ -2831,8 +2958,6 @@ function trainerEvaluasiDetail_(ctx) {
   return { evaluasi: ev, soal: soalEvaluasi_(ev.id), jumlahJawaban: adaJawaban };
 }
 
-var MAKS_LAMPIRAN_EVALUASI = 10;
-
 var TIPE_SOAL = ['PG', 'PGK', 'BS', 'ISIAN', 'ESAI'];
 
 /**
@@ -2847,9 +2972,9 @@ function validasiSoal_(q, i, namaBagian) {
   var out = {
     id: q.id || '',
     tipe: tipe,
-    pertanyaan: vTeks_(q.pertanyaan, label + ': pertanyaan', { wajib: true, maks: 5000 }),
+    pertanyaan: vTeks_(q.pertanyaan, label + ': pertanyaan', { wajib: true, maks: TANPA_BATAS }),
     bobot: vAngka_(q.bobot, label + ': bobot', { min: 0.5, maks: 100, bawaan: 1 }),
-    pembahasan: vTeks_(q.pembahasan, label + ': pembahasan', { maks: 5000 }),
+    pembahasan: vTeks_(q.pembahasan, label + ': pembahasan', { maks: TANPA_BATAS }),
     opsi: [],
     kunci: null,
     kunciJamak: null,
@@ -2865,16 +2990,15 @@ function validasiSoal_(q, i, namaBagian) {
   if (tipe === 'ESAI') return out;
   if (tipe === 'ISIAN') {
     var terima = Array.isArray(q.kunciJamak) ? q.kunciJamak : String(q.kunciJamak || '').split('|');
-    out.kunciJamak = terima.map(function (x) { return vTeks_(x, label + ': jawaban benar', { maks: 200 }); }).filter(Boolean);
+    out.kunciJamak = terima.map(function (x) { return vTeks_(x, label + ': jawaban benar', { maks: TANPA_BATAS }); }).filter(Boolean);
     if (!out.kunciJamak.length) gagal_(label + ': isi minimal satu jawaban benar untuk isian singkat.');
-    if (out.kunciJamak.length > 10) gagal_(label + ': maksimal 10 variasi jawaban benar.');
     return out;
   }
   var maks = tipe === 'BS' ? 10 : tipe === 'PGK' ? 8 : 6;
   var asal = Array.isArray(q.opsi) ? q.opsi : [];
   var pakai = [];
   asal.forEach(function (o, k) {
-    var t = vTeks_(o, label + ': ' + (tipe === 'BS' ? 'pernyataan' : 'pilihan'), { maks: 1000 });
+    var t = vTeks_(o, label + ': ' + (tipe === 'BS' ? 'pernyataan' : 'pilihan'), { maks: TANPA_BATAS });
     if (t) pakai.push({ teks: t, asal: k });
   });
   var minimal = tipe === 'BS' ? 1 : 2;
@@ -2947,7 +3071,7 @@ function trainerEvaluasiSimpan_(ctx) {
     kelasId: kelasId,
     mapel: vTeks_(p.mapel, 'Mata pelajaran', { maks: 80 }),
     judul: vTeks_(p.judul, 'Judul', { wajib: true, maks: 200 }),
-    deskripsi: vTeks_(p.deskripsi, 'Petunjuk', { maks: 20000 }),
+    deskripsi: vTeks_(p.deskripsi, 'Petunjuk', { maks: TANPA_BATAS }),
     tipe: tipe,
     mulai: vWaktu_(p.mulai, 'Waktu mulai'),
     tenggat: vWaktu_(p.tenggat, 'Tenggat'),
@@ -2988,7 +3112,6 @@ function trainerEvaluasiSimpan_(ctx) {
   soalLama.forEach(function (q) { if (q.lampiran && q.lampiran.fileId) lampiranLama[q.lampiran.fileId] = q.lampiran; });
   var syarat = { untuk: 'EVALUASI' };
   var daftarLampiran = Array.isArray(p.lampiran) ? p.lampiran : [];
-  if (daftarLampiran.length > MAKS_LAMPIRAN_EVALUASI) gagal_('Maksimal ' + MAKS_LAMPIRAN_EVALUASI + ' lampiran per evaluasi.');
   data.lampiran = daftarLampiran.map(function (l) { return lampiranSah_(l, ctx.user, lampiranLama, syarat); }).filter(Boolean);
   soal.forEach(function (q) { q.lampiran = lampiranSah_(q.lampiran, ctx.user, lampiranLama, syarat); });
   var dipakaiFile = {};
@@ -3159,7 +3282,7 @@ function trainerJawabanNilai_(ctx) {
   var ev = evaluasiStaf_(ctx.user, j.evaluasiId);
   if (j.status === 'DIKERJAKAN') gagal_('Siswa belum mengumpulkan jawaban.');
   var nilaiManual = p.nilaiManual === '' || p.nilaiManual === null || p.nilaiManual === undefined ? null : vAngka_(p.nilaiManual, 'Nilai', { min: 0, maks: 100 });
-  var umpanBalik = vTeks_(p.umpanBalik, 'Umpan balik', { maks: 5000 });
+  var umpanBalik = vTeks_(p.umpanBalik, 'Umpan balik', { maks: TANPA_BATAS });
   var data = { umpanBalik: umpanBalik, dinilaiOleh: ctx.user.id, dinilai: sekarangIso_(), nilaiManual: nilaiManual };
   if (ev.tipe === 'KUIS') {
     var soal = soalEvaluasi_(ev.id);
@@ -4092,7 +4215,6 @@ function adminPengaturanSimpan_(ctx) {
     sinkronOtomatis: vBool_(p.sinkronOtomatis) ? 'TRUE' : 'FALSE',
     tandaiSelesaiOtomatis: vBool_(p.tandaiSelesaiOtomatis) ? 'TRUE' : 'FALSE',
     kkmDefault: vAngka_(p.kkmDefault, 'KKM', { wajib: true, min: 0, maks: 100 }),
-    maksUnggahMb: vAngka_(p.maksUnggahMb, 'Ukuran unggahan maksimal', { bulat: true, min: 1, maks: APP.MAKS_UNGGAH_MB, bawaan: pengaturanSemua_().maksUnggahMb }),
     ekstensiDiblokir: (Array.isArray(p.ekstensiDiblokir) ? p.ekstensiDiblokir.join(',') : vTeks_(p.ekstensiDiblokir, 'Ekstensi diblokir', { maks: 300 }))
       .toLowerCase()
       .split(/[\s,;]+/)
@@ -6773,22 +6895,28 @@ var MIME_KONVERSI_SOAL = {
   gif: 'image/gif',
 };
 var MIME_DOCX_SOAL = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-var PESAN_DRIVE_API_SOAL =
-  'Untuk membaca PDF, Word lama (.doc), dan foto soal, aktifkan Drive API sekali: buka editor Apps Script → klik + di samping "Layanan" → ' +
-  'pilih "Drive API" → Tambahkan, lalu deploy ulang. File Word (.docx) dan Excel (.xlsx) tetap dapat dibaca tanpa langkah ini.';
+var PESAN_DRIVE_API =
+  'Untuk membaca PDF, Word lama (.doc), dan foto soal, serta mengunggah file besar (di atas 10 MB), aktifkan Drive API sekali: ' +
+  'buka editor Apps Script → klik + di samping "Layanan" → pilih "Drive API" → Tambahkan, lalu deploy ulang. ' +
+  'File Word (.docx) dan Excel (.xlsx) tetap dapat dibaca tanpa langkah ini.';
+var SARAN_KONVERSI_SOAL = 'Coba simpan soal sebagai Word (.docx) lalu unggah ulang.';
 
-/** payload: {file: {nama, mime, data(base64)}} → {nama, docx(base64)} */
-function trainerSoalKonversi_(ctx) {
-  if (!kelasAksesStaf_(ctx.user).length) gagal_('Anda belum memiliki kelas.');
-  var file = (ctx.payload && ctx.payload.file) || {};
-  var nama = vTeks_(file.nama, 'Nama file', { wajib: true, maks: 200 });
+/** Ekstensi file soal yang dapat dikonversi Google Drive → jenis MIME-nya. */
+function mimeKonversiSoal_(nama) {
   var ext = nama.lastIndexOf('.') > 0 ? nama.slice(nama.lastIndexOf('.') + 1).toLowerCase() : '';
   var mime = MIME_KONVERSI_SOAL[ext];
   if (!mime) gagal_('Format .' + (ext || '?') + ' tidak dapat dibaca. Gunakan Word (.docx/.doc), PDF, ODT, RTF, Excel (.xlsx), atau foto soal (JPG/PNG).');
+  return mime;
+}
+
+/** payload: {file: {nama, mime, data(base64)}} → {nama, docx(base64)} atau {nama, teks} (file kecil, sekali kirim). */
+function trainerSoalKonversi_(ctx) {
+  if (!kelasAksesStaf_(ctx.user).length) gagal_('Anda belum memiliki kelas.');
+  var file = (ctx.payload && ctx.payload.file) || {};
+  var nama = vTeks_(file.nama, 'Nama file', { wajib: true, maks: TANPA_BATAS });
+  var mime = mimeKonversiSoal_(nama);
   var data = String(file.data || '').replace(/\s/g, '');
   if (!data) gagal_('File "' + nama + '" kosong atau gagal dibaca.');
-  var maksMb = pengaturanSemua_().maksUnggahMb;
-  if (Math.floor((data.length * 3) / 4) > maksMb * 1024 * 1024) gagal_('Ukuran file melebihi ' + maksMb + ' MB.');
   var bytes = Utilities.base64Decode(data);
   var token = ScriptApp.getOAuthToken();
   var batas = 'nuraSoal' + Utilities.getUuid().replace(/-/g, '');
@@ -6804,14 +6932,25 @@ function trainerSoalKonversi_(ctx) {
     headers: { Authorization: 'Bearer ' + token },
     muteHttpExceptions: true,
   });
-  periksaDriveSoal_(res, 'mengonversi file');
-  var docId = JSON.parse(res.getContentText()).id;
+  periksaDrive_(res, 'mengonversi file', SARAN_KONVERSI_SOAL);
+  return eksporKonversiSoal_(JSON.parse(res.getContentText()).id, nama, token);
+}
+
+/**
+ * Google Dokumen hasil konversi → .docx (base64). Google membatasi ekspor 10 MB; dokumen yang lebih besar
+ * (mis. banyak gambar) diekspor sebagai teks biasa agar soal tetap terbaca. Dokumen sementara selalu dihapus.
+ */
+function eksporKonversiSoal_(docId, nama, token) {
   try {
-    var ekspor = UrlFetchApp.fetch(
-      'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(docId) + '/export?mimeType=' + encodeURIComponent(MIME_DOCX_SOAL),
-      { headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true },
-    );
-    periksaDriveSoal_(ekspor, 'membaca hasil konversi');
+    var dasar = 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(docId) + '/export?mimeType=';
+    var opsi = { headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true };
+    var ekspor = UrlFetchApp.fetch(dasar + encodeURIComponent(MIME_DOCX_SOAL), opsi);
+    if (ekspor.getResponseCode() === 403 && /exportSizeLimitExceeded|too large/i.test(ekspor.getContentText())) {
+      var teks = UrlFetchApp.fetch(dasar + encodeURIComponent('text/plain'), opsi);
+      periksaDrive_(teks, 'membaca hasil konversi', SARAN_KONVERSI_SOAL);
+      return { nama: nama, teks: teks.getContentText('UTF-8').replace(/^\uFEFF/, '') };
+    }
+    periksaDrive_(ekspor, 'membaca hasil konversi', SARAN_KONVERSI_SOAL);
     return { nama: nama, docx: Utilities.base64Encode(ekspor.getBlob().getBytes()) };
   } finally {
     hapusKonversiSoal_(docId, token);
@@ -6831,7 +6970,7 @@ function hapusKonversiSoal_(id, token) {
   }
 }
 
-function periksaDriveSoal_(res, aksi) {
+function periksaDrive_(res, aksi, saran) {
   var kode = res.getResponseCode();
   if (kode >= 200 && kode < 300) return;
   var teks = String(res.getContentText() || '');
@@ -6842,9 +6981,143 @@ function periksaDriveSoal_(res, aksi) {
     pesan = teks.slice(0, 200);
   }
   console.warn('Drive API gagal ' + aksi + ' (' + kode + '): ' + teks.slice(0, 500));
-  if (kode === 403 && /accessNotConfigured|SERVICE_DISABLED|has not been used|is disabled/i.test(teks)) gagal_(PESAN_DRIVE_API_SOAL);
+  if (kode === 403 && /accessNotConfigured|SERVICE_DISABLED|has not been used|is disabled/i.test(teks)) gagal_(PESAN_DRIVE_API);
+  if (/storageQuotaExceeded|quotaExceeded/i.test(teks)) gagal_('Penyimpanan Google Drive akun pemasang aplikasi sudah penuh. Kosongkan ruang Drive atau tambah kapasitas, lalu coba lagi.');
   if (kode === 401 || (kode === 403 && /insufficient|scope/i.test(teks))) {
     gagal_('Izin Google Drive belum lengkap. Admin: buka editor Apps Script, jalankan fungsi setup sekali untuk memberi izin, lalu coba lagi.');
   }
-  gagal_('Gagal ' + aksi + ' (kode ' + kode + ')' + (pesan ? ': ' + pesan : '') + '. Coba simpan soal sebagai Word (.docx) lalu unggah ulang.');
+  gagal_('Gagal ' + aksi + ' (kode ' + kode + ')' + (pesan ? ': ' + pesan : '') + '.' + (saran ? ' ' + saran : ''));
+}
+
+// ===== 17_UnggahBertahap.js =====
+/**
+ * Unggahan file tanpa batas ukuran.
+ * File kecil (≤ 10 MB) tetap dikirim sekali jalan (file.unggah / formulir). File yang lebih besar dikirim
+ * bertahap dari peramban dalam potongan 8 MB, dan setiap potongan langsung diteruskan ke Google Drive
+ * dengan "resumable upload" milik Drive API. Server tidak pernah memegang seluruh file sekaligus, sehingga
+ * ukuran file hanya dibatasi oleh ruang penyimpanan Google Drive akun pemasang.
+ * Alamat sesi unggahan Drive hanya disimpan di server (CacheService), tidak pernah dikirim ke peramban.
+ */
+
+var POTONGAN_UNGGAH_BYTE = 8 * 1024 * 1024; // kelipatan 256 KB sesuai aturan Drive
+var DETIK_SESI_UNGGAH = 21600;
+var TUJUAN_UNGGAH = {
+  EVALUASI: 'Lampiran Evaluasi',
+  MATERI: 'Materi',
+  ESAI: 'Jawaban Siswa',
+  TUGAS: 'Tugas Siswa',
+  KONVERSI: 'Konversi Sementara',
+};
+
+/** Pastikan pengguna boleh mengunggah untuk tujuan ini; kembalikan evaluasiId terkait (bila ada). */
+function izinUnggah_(user, untuk, evaluasiId) {
+  if (untuk === 'EVALUASI' || untuk === 'MATERI' || untuk === 'KONVERSI') {
+    if (user.peran === PERAN.SISWA) gagal_('Anda tidak memiliki akses ke fitur ini.');
+    if (!kelasAksesStaf_(user).length) gagal_('Anda belum memiliki kelas.');
+    return '';
+  }
+  if (user.peran !== PERAN.SISWA) gagal_('Unggahan jawaban hanya untuk siswa.');
+  var ev = evaluasiUntukSiswa_(user, evaluasiId);
+  var j = jawabanSiswa_(ev.id, user.id);
+  if (untuk === 'ESAI') {
+    if (ev.tipe !== 'KUIS' || !j || j.status !== 'DIKERJAKAN') gagal_('Kuis tidak sedang dikerjakan.');
+  } else {
+    if (ev.tipe !== 'TUGAS') gagal_('Evaluasi ini bukan tugas.');
+    if (j && j.status === 'DINILAI') gagal_('Tugas sudah dinilai dan tidak dapat diubah.');
+  }
+  return ev.id;
+}
+
+function headerRespons_(res, nama) {
+  var h = res.getHeaders() || {};
+  if (h[nama] !== undefined) return String(h[nama]);
+  var kecil = nama.toLowerCase();
+  for (var k in h) if (k.toLowerCase() === kecil) return String(h[k]);
+  return '';
+}
+
+/**
+ * Mulai unggahan bertahap. payload: {nama, mime, ukuran, untuk, evaluasiId?}
+ * → {id, potongan} (ukuran potongan dalam byte).
+ */
+function fileBertahapMulai_(ctx) {
+  var p = ctx.payload || {};
+  var user = ctx.user;
+  var untuk = vPilihan_(p.untuk, Object.keys(TUJUAN_UNGGAH), 'Tujuan unggahan');
+  var evaluasiId = izinUnggah_(user, untuk, p.evaluasiId);
+  var nama = namaFileSah_(p.nama);
+  var ukuran = vAngka_(p.ukuran, 'Ukuran file', { wajib: true, bulat: true, min: 1 });
+  var mime = untuk === 'KONVERSI' ? mimeKonversiSoal_(nama) : mimeSah_(p.mime);
+  var meta = { name: untuk === 'KONVERSI' ? 'Konversi soal (sementara) - ' + nama : nama, parents: [folderAplikasi_(TUJUAN_UNGGAH[untuk]).getId()] };
+  if (untuk === 'KONVERSI') meta.mimeType = 'application/vnd.google-apps.document';
+  var token = ScriptApp.getOAuthToken();
+  var res = UrlFetchApp.fetch(
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id' + (untuk === 'KONVERSI' ? '&ocrLanguage=id' : ''),
+    {
+      method: 'post',
+      contentType: 'application/json; charset=UTF-8',
+      payload: JSON.stringify(meta),
+      headers: { Authorization: 'Bearer ' + token, 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(ukuran) },
+      muteHttpExceptions: true,
+    },
+  );
+  periksaDrive_(res, 'memulai unggahan', '');
+  var uri = headerRespons_(res, 'Location');
+  if (!/^https:\/\/www\.googleapis\.com\//.test(uri)) gagal_('Google Drive tidak memberikan alamat unggahan. Coba lagi.');
+  var id = idBaru_('UB');
+  var sesi = { uri: uri, userId: user.id, untuk: untuk, evaluasiId: evaluasiId, nama: nama, mime: mime, ukuran: ukuran, diterima: 0 };
+  CacheService.getScriptCache().put('bertahap:' + id, JSON.stringify(sesi), DETIK_SESI_UNGGAH);
+  return { id: id, potongan: POTONGAN_UNGGAH_BYTE };
+}
+
+/**
+ * Kirim satu potongan. payload: {id, awal (byte), data (base64)}
+ * → {selesai: false, diterima} atau {selesai: true, hasil} (hasil = metadata lampiran, atau hasil konversi soal).
+ */
+function fileBertahapKirim_(ctx) {
+  var p = ctx.payload || {};
+  var cache = CacheService.getScriptCache();
+  var kunci = 'bertahap:' + vTeks_(p.id, 'Sesi unggahan', { wajib: true, maks: 40 });
+  var raw = cache.get(kunci);
+  var sesi = raw ? JSON.parse(raw) : null;
+  if (!sesi || sesi.userId !== ctx.user.id) gagal_('Sesi unggahan sudah berakhir. Ulangi unggahan file.');
+  var awal = vAngka_(p.awal, 'Posisi potongan', { wajib: true, bulat: true, min: 0 });
+  if (awal !== sesi.diterima) return { selesai: false, diterima: sesi.diterima };
+  var data = String(p.data || '').replace(/\s/g, '');
+  if (!data) gagal_('Potongan file kosong.');
+  var bytes = Utilities.base64Decode(data);
+  var akhir = awal + bytes.length - 1;
+  if (akhir + 1 > sesi.ukuran) gagal_('Ukuran file berubah saat diunggah. Ulangi unggahan.');
+  var res = UrlFetchApp.fetch(sesi.uri, {
+    method: 'put',
+    contentType: sesi.mime,
+    payload: bytes,
+    headers: { 'Content-Range': 'bytes ' + awal + '-' + akhir + '/' + sesi.ukuran },
+    muteHttpExceptions: true,
+    followRedirects: false,
+  });
+  var kode = res.getResponseCode();
+  if (kode === 308) {
+    var rentang = /-(\d+)\s*$/.exec(headerRespons_(res, 'Range'));
+    sesi.diterima = rentang ? Number(rentang[1]) + 1 : 0;
+    cache.put(kunci, JSON.stringify(sesi), DETIK_SESI_UNGGAH);
+    return { selesai: false, diterima: sesi.diterima };
+  }
+  if (kode === 404 || kode === 410) {
+    cache.remove(kunci);
+    gagal_('Sesi unggahan Google Drive sudah berakhir. Ulangi unggahan file.');
+  }
+  periksaDrive_(res, 'mengunggah file', '');
+  cache.remove(kunci);
+  var fileId = JSON.parse(res.getContentText()).id;
+  if (sesi.untuk === 'KONVERSI') return { selesai: true, hasil: eksporKonversiSoal_(fileId, sesi.nama, ScriptApp.getOAuthToken()) };
+  try {
+    // Siswa tidak memakai akun Google, jadi file dibagikan "siapa saja yang memiliki tautan".
+    DriveApp.getFileById(fileId).setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (e) {
+    console.warn('Tidak dapat membagikan file dengan tautan (kebijakan domain?): ' + e);
+  }
+  var meta = { fileId: fileId, namaFile: sesi.nama, ukuran: sesi.ukuran, mime: sesi.mime };
+  cache.put('unggah:' + fileId, JSON.stringify(Object.assign({ userId: sesi.userId, untuk: sesi.untuk, evaluasiId: sesi.evaluasiId }, meta)), JAM_UNGGAHAN_SEMENTARA * 3600);
+  return { selesai: true, hasil: meta };
 }

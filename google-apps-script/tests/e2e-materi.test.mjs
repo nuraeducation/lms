@@ -83,7 +83,7 @@ describe("Penyuntingan materi (E2E, layar HP)", () => {
     assert.equal(await form.locator("[data-tipe=FILE]").isVisible(), false, "bagian file tersembunyi untuk bacaan");
     await form.locator("[name=judul]").fill("Ringkasan Bab Eksponen & Logaritma");
     await form.locator("[name=deskripsi]").fill("aᵐ × aⁿ = aᵐ⁺ⁿ\n²log 8 = 3\n\nLatihan: https://contoh.id/latihan");
-    assert.match(await form.locator("#hitung").innerText(), /\/ 20\.000 karakter/);
+    assert.match(await form.locator("#hitung").innerText(), /^\d+ karakter$/, "tanpa batas jumlah karakter");
     // Pratinjau seperti siswa.
     await form.locator("#pratinjau").click();
     await page.locator(".modal", { hasText: "Pratinjau seperti yang dilihat siswa" }).waitFor();

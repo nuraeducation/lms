@@ -7,7 +7,7 @@
 var S = {
   token: '',
   user: null,
-  info: { nama: 'Nura Education', zonaWaktu: 'Asia/Jakarta', maksUnggahMb: 10, ekstensiDiblokir: [] },
+  info: { nama: 'Nura Education', zonaWaktu: 'Asia/Jakarta', ekstensiDiblokir: [] },
   route: { name: '', params: {} },
 };
 var VIEWS = {};
@@ -185,25 +185,95 @@ function bacaFile(input) {
   return bacaBerkas(input && input.files && input.files[0]);
 }
 
-/** Baca File (objek browser) menjadi {nama, mime, data base64}. Semua jenis file diterima. */
-function bacaBerkas(f) {
-  if (!f) return Promise.resolve(null);
+/*
+ * Unggahan tanpa batas ukuran: file hingga 10 MB dikirim sekali jalan; file yang lebih besar dikirim
+ * bertahap (potongan 8 MB) langsung ke Google Drive. Bila Drive API belum diaktifkan admin, file hingga
+ * 25 MB masih dicoba dikirim sekali jalan.
+ */
+var UNGGAH_SEKALI_BYTE = 10 * 1048576;
+var UNGGAH_SEKALI_CADANGAN_BYTE = 25 * 1048576;
+
+/** Periksa file sebelum diunggah (kosong / ekstensi diblokir admin). Ukuran tidak dibatasi. */
+function cekBerkas(f) {
   var ext = f.name.lastIndexOf('.') > 0 ? f.name.slice(f.name.lastIndexOf('.') + 1).toLowerCase() : '';
-  if (ext && (S.info.ekstensiDiblokir || []).indexOf(ext) >= 0) return Promise.reject(new Error('File .' + ext + ' tidak diizinkan oleh admin.'));
-  if (!f.size) return Promise.reject(new Error('File "' + f.name + '" kosong.'));
-  if (f.size > S.info.maksUnggahMb * 1048576) return Promise.reject(new Error('Ukuran "' + f.name + '" melebihi batas ' + S.info.maksUnggahMb + ' MB.'));
+  if (ext && (S.info.ekstensiDiblokir || []).indexOf(ext) >= 0) return new Error('File .' + ext + ' tidak diizinkan oleh admin.');
+  if (!f.size) return new Error('File "' + f.name + '" kosong.');
+  return null;
+}
+
+function base64Blob(blob) {
   return new Promise(function (resolve, reject) {
     var r = new FileReader();
-    r.onload = function () { resolve({ nama: f.name, mime: f.type || 'application/octet-stream', data: String(r.result).split(',')[1] || '' }); };
+    r.onload = function () { resolve(String(r.result).split(',')[1] || ''); };
     r.onerror = function () { reject(new Error('Gagal membaca file.')); };
-    r.readAsDataURL(f);
+    r.readAsDataURL(blob);
   });
 }
 
+/** Baca File (objek browser) menjadi {nama, mime, data base64}. Semua jenis file diterima. */
+function bacaBerkas(f) {
+  if (!f) return Promise.resolve(null);
+  var galat = cekBerkas(f);
+  if (galat) return Promise.reject(galat);
+  return base64Blob(f).then(function (data) { return { nama: f.name, mime: f.type || 'application/octet-stream', data: data }; });
+}
+
+function ukuranPersen(n) { return n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(n < 10485760 ? 1 : 0).replace('.', ',') + ' MB'; }
+
+/**
+ * Unggah file besar bertahap langsung ke Google Drive. kabar(persen, teks) dipanggil selama mengunggah.
+ * Hasil: metadata lampiran {fileId, namaFile, ukuran, mime}, atau hasil konversi soal untuk untuk = 'KONVERSI'.
+ */
+function unggahBertahap(f, untuk, evaluasiId, kabar) {
+  kabar = kabar || function () {};
+  var galat = cekBerkas(f);
+  if (galat) return Promise.reject(galat);
+  return rpc('file.bertahap.mulai', { nama: f.name, mime: f.type || 'application/octet-stream', ukuran: f.size, untuk: untuk, evaluasiId: evaluasiId || '' }).then(function (sesi) {
+    var macet = 0;
+    var kirim = function (awal, coba) {
+      var persen = Math.floor((awal * 100) / f.size);
+      kabar(persen, 'Mengunggah ' + persen + '% (' + ukuranPersen(awal) + ' dari ' + ukuranPersen(f.size) + ')…');
+      return base64Blob(f.slice(awal, Math.min(f.size, awal + sesi.potongan))).then(function (data) {
+        return rpc('file.bertahap.kirim', { id: sesi.id, awal: awal, data: data });
+      }).then(function (r) {
+        if (r.selesai) { kabar(100, 'Unggahan selesai.'); return r.hasil; }
+        macet = r.diterima > awal ? 0 : macet + 1;
+        if (macet > 3) throw new Error('Unggahan "' + f.name + '" tidak berlanjut. Periksa koneksi lalu coba lagi.');
+        return kirim(r.diterima, 0);
+      }, function (e) {
+        if (coba >= 3 || e.kode === 'AUTH' || /berakhir|akses|diizinkan|Drive API|penuh|Izin Google Drive/i.test(e.message)) throw e;
+        return new Promise(function (ok) { setTimeout(ok, 1500 * (coba + 1)); }).then(function () { return kirim(awal, coba + 1); });
+      });
+    };
+    return kirim(0, 0);
+  });
+}
+
+/** Drive API belum aktif & file masih cukup kecil untuk dikirim sekali jalan? */
+function bisaSekaliKirim(e, f) { return /Drive API/.test(e && e.message) && f.size <= UNGGAH_SEKALI_CADANGAN_BYTE; }
+
 /** Unggah satu file ke Drive lebih dulu; hasilnya {fileId, namaFile, ukuran, mime} untuk dilampirkan. */
-function unggahLampiran(f, untuk, evaluasiId) {
-  return bacaBerkas(f).then(function (file) {
-    return rpc('file.unggah', { file: file, untuk: untuk, evaluasiId: evaluasiId || '' });
+function unggahLampiran(f, untuk, evaluasiId, kabar) {
+  var sekali = function () {
+    return bacaBerkas(f).then(function (file) { return rpc('file.unggah', { file: file, untuk: untuk, evaluasiId: evaluasiId || '' }); });
+  };
+  if (f.size <= UNGGAH_SEKALI_BYTE) return sekali();
+  return unggahBertahap(f, untuk, evaluasiId, kabar).catch(function (e) {
+    if (bisaSekaliKirim(e, f)) return sekali();
+    throw e;
+  });
+}
+
+/**
+ * File untuk dikirim bersama formulir (materi, tugas): file kecil → isinya ({nama, mime, data});
+ * file besar → diunggah bertahap lebih dulu, formulir cukup membawa {fileId}.
+ */
+function berkasUntukForm(f, untuk, evaluasiId, kabar) {
+  if (!f) return Promise.resolve(null);
+  if (f.size <= UNGGAH_SEKALI_BYTE) return bacaBerkas(f);
+  return unggahBertahap(f, untuk, evaluasiId, kabar).then(function (h) { return { fileId: h.fileId, nama: h.namaFile }; }, function (e) {
+    if (bisaSekaliKirim(e, f)) return bacaBerkas(f);
+    throw e;
   });
 }
 
@@ -227,7 +297,7 @@ function idPerangkat() {
 }
 
 function teksBantuFile() {
-  return 'Semua jenis file (PDF, Word, Excel, PowerPoint, gambar, audio, video, ZIP, dll.). Maks. ' + S.info.maksUnggahMb + ' MB per file.';
+  return 'Semua jenis file (PDF, Word, Excel, PowerPoint, gambar, audio, video, ZIP, dll.), tanpa batas ukuran. File besar diunggah bertahap dan dapat memakan waktu.';
 }
 
 function urlDrive(id) { return 'https://drive.google.com/file/d/' + encodeURIComponent(id) + '/view'; }
@@ -297,17 +367,15 @@ function pasangUnggahBanyak(input, untuk, evaluasiId, selesai, opts) {
     var daftar = Array.prototype.slice.call(input.files || []);
     input.value = '';
     if (!daftar.length) return;
-    if (opts.maks && daftar.length > opts.maks()) {
-      toast('Maksimal ' + opts.maks() + ' file lagi.', 'err');
-      daftar = daftar.slice(0, Math.max(0, opts.maks()));
-    }
     var label = opts.label;
     var asli = label ? label.innerHTML : '';
     var urut = Promise.resolve();
     daftar.forEach(function (f, i) {
       urut = urut.then(function () {
-        if (label) label.innerHTML = 'Mengunggah ' + (i + 1) + '/' + daftar.length + '…';
-        return unggahLampiran(f, untuk, evaluasiId).then(selesai).catch(function (e) { toast(e.message, 'err'); });
+        var awalan = 'Mengunggah ' + (daftar.length > 1 ? (i + 1) + '/' + daftar.length + ' ' : '');
+        if (label) label.innerHTML = awalan + '…';
+        var kabar = function (persen) { if (label) label.innerHTML = esc(awalan + persen + '%…'); };
+        return unggahLampiran(f, untuk, evaluasiId, kabar).then(selesai).catch(function (e) { toast(e.message, 'err'); });
       });
     });
     urut.then(function () { if (label) label.innerHTML = asli; });
