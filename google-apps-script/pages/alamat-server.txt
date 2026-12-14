@@ -1,0 +1,6 @@
+# Alamat server Nura LMS untuk tampilan GitHub Pages: URL aplikasi web Apps Script yang berakhiran /exec
+# (Terapkan → Kelola penerapan → salin "URL aplikasi web").
+#
+# Bila sebuah URL ditulis di baris tersendiri di bawah ini (tanpa tanda # di depannya), alamat itu dipakai
+# menggantikan variabel NURA_API_URL di Settings repositori. Biarkan hanya berisi komentar untuk memakai
+# variabel NURA_API_URL. Setelah file ini diubah dan di-commit, GitHub Pages terbit ulang otomatis (±2 menit).

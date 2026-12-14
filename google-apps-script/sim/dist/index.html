@@ -8691,7 +8691,7 @@ function langkahPerbaruiServer() {
     '<p class="small muted">Menyimpan kode saja belum cukup: alamat aplikasi web (…/exec) tetap menjalankan versi yang terakhir <b>diterapkan</b>. ' +
     'Jangan memilih <b>Penerapan baru</b>: itu membuat alamat baru yang tidak dipakai halaman ini.</p>' +
     (id ? '<div class="alamat-server"><div class="small muted">Alamat server yang dipakai halaman ini (variabel <code>NURA_API_URL</code> di GitHub):</div><code>' + esc(ALAMAT_API) + '</code></div>' +
-      '<p class="small muted">Bila penerapan dengan ID itu tidak ada di daftar (terhapus/diarsipkan) atau Anda sengaja memakai alamat lain, salin <b>URL aplikasi web</b> penerapan yang benar ke <b>Settings → Secrets and variables → Actions → Variables → NURA_API_URL</b> di repositori GitHub, lalu jalankan ulang alur kerja <b>Terbitkan Nura LMS ke GitHub Pages</b> (tab <b>Actions</b>).</p>' : '');
+      '<p class="small muted">Bila penerapan dengan ID itu tidak ada di daftar (terhapus/diarsipkan) atau Anda sengaja memakai alamat lain, tulis <b>URL aplikasi web</b> penerapan yang benar di file <code>google-apps-script/pages/alamat-server.txt</code> di repositori GitHub (klik ✏️, tempel URL di baris baru, <b>Commit changes</b>). GitHub Pages terbit ulang otomatis dalam ±2 menit. Cara lain: ubah variabel <b>NURA_API_URL</b> (Settings → Secrets and variables → Actions → Variables), lalu jalankan ulang alur kerja <b>Terbitkan Nura LMS ke GitHub Pages</b> di tab <b>Actions</b>.</p>' : '');
 }
 /** Peringatan untuk staf bila server belum diperbarui. Siswa tidak diberi peringatan. */
 function bannerServerLama() {

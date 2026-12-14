@@ -88,7 +88,7 @@ function susunPages(apiUrl, lokal = true, tambahan = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nura-pages-"));
   execFileSync(process.execPath, ["tools/build-pages.mjs", dir], {
     cwd: ROOT,
-    env: { ...process.env, NURA_API_URL: apiUrl, NURA_IZINKAN_LOKAL: lokal ? "1" : "", NURA_APK_URL: "", NURA_IOS_URL: "", ...tambahan },
+    env: { ...process.env, NURA_API_URL: apiUrl, NURA_IZINKAN_LOKAL: lokal ? "1" : "", NURA_APK_URL: "", NURA_IOS_URL: "", NURA_BERKAS_ALAMAT: path.join(dir, "tidak-ada.txt"), ...tambahan },
     stdio: "pipe",
   });
   return dir;
@@ -145,6 +145,17 @@ describe("Versi GitHub Pages (E2E lintas origin)", () => {
     for (const salah of ["https://script.google.com/home/projects/abc/edit", "https://script.google.com/macros/s/AKfycbx_contohIDpenerapan1234567890/dev", "http://127.0.0.1:9/exec", "https://contoh.com/exec"]) {
       assert.throws(() => susunPages(salah, false), /NURA_API_URL tidak valid/, salah);
     }
+    // Alamat dari berkas pages/alamat-server.txt mengalahkan variabel NURA_API_URL; komentar diabaikan.
+    const berkas = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "nura-alamat-")), "alamat-server.txt");
+    fs.writeFileSync(berkas, "# komentar\n\n  https://script.google.com/macros/s/AKfycbx_dariBerkasAlamat0987654321/exec  \n");
+    const dariBerkas = susunPages("https://script.google.com/macros/s/AKfycbx_contohIDpenerapan1234567890/exec", false, { NURA_BERKAS_ALAMAT: berkas });
+    const htmlBerkas = fs.readFileSync(path.join(dariBerkas, "index.html"), "utf8");
+    assert.ok(htmlBerkas.includes("AKfycbx_dariBerkasAlamat0987654321"));
+    assert.ok(!htmlBerkas.includes("AKfycbx_contohIDpenerapan1234567890"));
+    fs.writeFileSync(berkas, "# hanya komentar: pakai variabel\n");
+    assert.ok(fs.readFileSync(path.join(susunPages("https://script.google.com/macros/s/AKfycbx_contohIDpenerapan1234567890/exec", false, { NURA_BERKAS_ALAMAT: berkas }), "index.html"), "utf8").includes("AKfycbx_contohIDpenerapan1234567890"));
+    fs.writeFileSync(berkas, "https://script.google.com/macros/s/AKfycbx_contohIDpenerapan1234567890/dev\n");
+    assert.throws(() => susunPages("", false, { NURA_BERKAS_ALAMAT: berkas }), /alamat-server\.txt tidak valid/);
   });
 
   it("login, navigasi, tombol kembali & muat ulang, unggah file besar — tanpa preflight & tanpa galat CSP", async () => {

@@ -24,13 +24,20 @@ const keluaran = path.resolve(process.argv[2] || path.join(root, "pages/dist"));
 const statis = path.join(root, "pages/static");
 
 // ------------------------------------------------------------------ Alamat server
-const apiUrl = String(process.env.NURA_API_URL || "").trim();
+// Berkas pages/alamat-server.txt (baris pertama yang bukan komentar) mengalahkan variabel NURA_API_URL, sehingga
+// alamat server dapat diganti lewat commit biasa tanpa membuka Settings repositori. Kosong → pakai variabel.
+const berkasAlamat = process.env.NURA_BERKAS_ALAMAT || path.join(root, "pages/alamat-server.txt");
+const alamatBerkas = fs.existsSync(berkasAlamat)
+  ? fs.readFileSync(berkasAlamat, "utf8").split(/\r?\n/).map((s) => s.trim()).find((s) => s && !s.startsWith("#")) || ""
+  : "";
+const sumberAlamat = alamatBerkas ? path.relative(root, berkasAlamat) : "NURA_API_URL";
+const apiUrl = (alamatBerkas || String(process.env.NURA_API_URL || "")).trim();
 const POLA_GAS = /^https:\/\/script\.google\.com\/(?:a\/macros\/[A-Za-z0-9.-]+|macros)\/s\/[A-Za-z0-9_-]{20,}\/exec$/;
 const POLA_LOKAL = /^http:\/\/(?:127\.0\.0\.1|localhost):\d+\/exec$/; // hanya untuk uji otomatis
 const lokal = process.env.NURA_IZINKAN_LOKAL === "1" && POLA_LOKAL.test(apiUrl);
 if (apiUrl && !POLA_GAS.test(apiUrl) && !lokal) {
   throw new Error(
-    "NURA_API_URL tidak valid: " + apiUrl + "\nGunakan URL aplikasi web Apps Script, contoh: https://script.google.com/macros/s/AKfy…/exec (bukan URL editor atau URL /dev).",
+    sumberAlamat + " tidak valid: " + apiUrl + "\nGunakan URL aplikasi web Apps Script, contoh: https://script.google.com/macros/s/AKfy…/exec (bukan URL editor atau URL /dev).",
   );
 }
 if (!apiUrl) console.warn("⚠️  NURA_API_URL belum diisi: halaman akan menampilkan petunjuk pengaturan alamat server.");
@@ -164,4 +171,4 @@ self.addEventListener("fetch", (e) => {
 `,
 );
 fs.writeFileSync(path.join(keluaran, ".nojekyll"), "");
-console.log(path.relative(process.cwd(), keluaran) + "/ (server: " + (apiUrl || "belum diatur") + (apkUrl ? "; aplikasi Android: " + apkUrl : "") + (iosUrl ? "; aplikasi iPhone: " + iosUrl : "") + ")");
+console.log(path.relative(process.cwd(), keluaran) + "/ (server: " + (apiUrl ? apiUrl + " dari " + sumberAlamat : "belum diatur") + (apkUrl ? "; aplikasi Android: " + apkUrl : "") + (iosUrl ? "; aplikasi iPhone: " + iosUrl : "") + ")");

@@ -152,13 +152,13 @@ describe("Notifikasi di aplikasi", () => {
     const kM = ok(g.call("admin.kelas.simpan", t.admin, { nama: "Kelas Malam", program: "UTBK", jenjang: "Kelas XII", trainerIds: [id.rina] })).id;
     ok(g.call("admin.kelas.anggota", t.admin, { kelasId: kM, siswaIds: [id.rizky] }), "anggota");
     const hari = g.today();
-    const tambah = ok(g.call("admin.pertemuan.simpan", t.admin, { kelasId: kM, tanggal: hari, mulai: "19:30", selesai: "21:00", mapel: "Penalaran Umum", trainerId: id.rina, ruangId: "AUTO", kabariApp: true }));
-    assert.ok(tambah.notifId, "pertemuan tambahan dikabarkan lewat notifikasi");
+    const tambah = ok(g.call("admin.pertemuan.simpan", t.admin, { kelasId: kM, tanggal: hari, mulai: "20:45", selesai: "22:00", mapel: "Penalaran Umum", trainerId: id.rina, ruangId: "AUTO", kabariApp: true }));
+    assert.ok(tambah.notifId, "pertemuan tambahan dikabarkan lewat notifikasi: " + JSON.stringify(tambah));
     assert.ok(judulMasuk(t.rizky).includes("Pertemuan tambahan — Kelas Malam"));
 
     const tp = ok(g.call("notif.templatJadwal", t.rina, { kelasId: kM, tanggal: hari }));
     assert.equal(tp.judul, "Jadwal malam ini — Kelas Malam");
-    assert.match(tp.pesan, /19:30–21:00 · Penalaran Umum/);
+    assert.match(tp.pesan, /20:45–22:00 · Penalaran Umum/);
     assert.match(tp.pesan, /Rina Kartika/);
     assert.equal(tp.tautan, "jadwal");
     err(g.call("notif.templatJadwal", t.dimas, { kelasId: kM, tanggal: hari }), /akses/);

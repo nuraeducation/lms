@@ -73,7 +73,7 @@ describe("Server Apps Script belum diperbarui (E2E)", () => {
     assert.match(isi, /ID penerapan-nya berakhiran …Q9wXyZ12/);
     assert.match(isi, /AKfycbxContohIdPenerapan_Q9wXyZ12\/exec/);
     assert.match(isi, /Jangan memilih Penerapan baru/);
-    assert.match(isi, /NURA_API_URL[\s\S]*Terbitkan Nura LMS ke GitHub Pages/);
+    assert.match(isi, /pages\/alamat-server\.txt[\s\S]*NURA_API_URL[\s\S]*Terbitkan Nura LMS ke GitHub Pages/);
     await page.close();
   });
 
