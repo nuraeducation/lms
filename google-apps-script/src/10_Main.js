@@ -297,7 +297,7 @@ function menuWhatsApp() {
  * Versi kode di file ini. Sengaja ditulis terpisah dari APP.VERSI: bila proyek Apps Script masih berisi
  * kode LMS lama di file lain (mis. Code.gs), APP.VERSI ikut tertimpa versi lama, tetapi nilai ini tidak.
  */
-var VERSI_KODE_INI_ = '1.10.0';
+var VERSI_KODE_INI_ = '1.10.1';
 
 /**
  * Jalankan dari editor Apps Script (pilih fungsi "cekVersi" → Jalankan) atau menu Nura LMS → Cek versi server.

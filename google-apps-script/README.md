@@ -12,7 +12,7 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
 
 > **Aplikasi Android.** Aplikasi **Nura LMS** (±0,2 MB, Android 6 ke atas) membuka tampilan GitHub Pages di dalam aplikasi sendiri dan diterbitkan otomatis di GitHub Releases. Lihat [Aplikasi Android](#aplikasi-android).
 
-> **Notifikasi & pengingat les.** Trainer dan admin dapat mengirim pemberitahuan, mis. *jadwal malam ini*, langsung ke siswa di aplikasi. Perubahan jadwal dan kabar PTS juga dikirim otomatis. Sejak versi 1.10, **siswa dan trainer diingatkan otomatis 3 jam sebelum setiap kelas dimulai** (waktu dapat diubah admin). Di aplikasi Android, pemberitahuan muncul di HP walau aplikasi ditutup. Lihat [Notifikasi](#notifikasi) dan [Pengingat les otomatis](#pengingat-les-otomatis-3-jam-sebelum-kelas).
+> **Notifikasi & pengingat les.** Trainer dan admin dapat mengirim pemberitahuan, mis. *jadwal malam ini*, langsung ke siswa di aplikasi. Perubahan jadwal dan kabar PTS juga dikirim otomatis. Sejak versi 1.10, **siswa dan trainer diingatkan otomatis 3 jam sebelum setiap kelas dimulai** (waktu dapat diubah admin). Notifikasi baru **berbunyi**. Di aplikasi Android, pemberitahuan juga muncul di HP walau aplikasi ditutup. Lihat [Notifikasi](#notifikasi) dan [Pengingat les otomatis](#pengingat-les-otomatis-3-jam-sebelum-kelas).
 
 > **iPhone.** Siswa dapat memasang Nura LMS di layar utama iPhone langsung dari Safari, gratis dan tanpa App Store. Aplikasi iPhone asli juga sudah disiapkan dan lulus uji di simulator; untuk menerbitkannya di App Store/TestFlight dibutuhkan akun Apple Developer. Lihat [Aplikasi iPhone](#aplikasi-iphone).
 
@@ -354,6 +354,21 @@ Sejak versi 1.10, setiap pertemuan diingatkan otomatis lewat notifikasi aplikasi
 - **Browser komputer/laptop & aplikasi yang dipasang dari GitHub Pages:** di menu Notifikasi, klik **Aktifkan** pada *"Tampilkan pesan baru & pengingat les sebagai notifikasi di perangkat ini?"*. Selama tab LMS terbuka (walau sedang membuka tab atau aplikasi lain), pesan baru dan pengingat les muncul sebagai notifikasi sistem, diperiksa sekitar setiap 3 menit. Tampilan dari alamat `script.google.com` tidak dapat meminta izin ini; gunakan alamat GitHub Pages.
 - **iPhone:** notifikasi tampil saat LMS dibuka (lencana, pita, kotak kecil). Notifikasi di layar kunci iPhone belum tersedia, karena pengiriman *push* Apple membutuhkan server khusus yang tidak tersedia di Apps Script. Untuk kabar yang harus segera diterima, centang **Teruskan juga ke grup WhatsApp kelas**.
 
+### Bunyi notifikasi
+
+Sejak versi 1.10.1, notifikasi baru **berbunyi**:
+
+| Keadaan | Bunyi |
+|---|---|
+| LMS sedang terbuka (web, aplikasi Android/iPhone) | Nada singkat untuk pesan baru, nada lebih panjang (dua kali) untuk ⏰ pengingat les, dan HP bergetar bila dapat. Pesannya juga tampil di kotak kecil di bawah layar. |
+| Aplikasi Android ditutup | Notifikasi HP memakai **nada notifikasi HP**, bergetar, dan muncul di bagian atas layar. Pengingat les memakai kanal sendiri, **Pengingat les**, jadi nadanya dapat dibedakan di *Setelan HP → Aplikasi → Nura LMS → Notifikasi*. |
+| Browser komputer dengan notifikasi perangkat aktif, tab LMS tidak sedang dilihat | Bunyi notifikasi sistem (Windows/macOS). Pengingat les tetap tampil sampai ditutup. |
+
+- **Mengatur:** di menu **Notifikasi** ada pilihan **🔊 Bunyikan notifikasi baru** (aktif secara bawaan) dan tombol **▶ Coba bunyi**. Pilihan ini disimpan per perangkat/browser.
+- Browser hanya mengizinkan suara setelah halaman **disentuh atau diklik sekali**. Setelah login, bunyi sudah aktif. Bila halaman dibuka ulang dan belum disentuh, notifikasi tetap tampil tanpa bunyi.
+- **Android:** perlu aplikasi **versi terbaru** (pasang ulang APK dari tautan unduhan di bawah; data & login tetap). Bila HP dalam mode senyap/getar atau *Jangan Ganggu*, notifikasi mengikuti mode itu.
+- **iPhone:** bunyi terdengar saat LMS terbuka, kecuali sakelar senyap iPhone sedang aktif.
+
 ---
 
 ## Cara memasang (tanpa coding)
@@ -415,6 +430,8 @@ Tempel ulang [`google-apps-script/dist/Kode.gs`](dist/Kode.gs) dan [`google-apps
 1. Klik **Isi data awal Nura**. Bila ruang/trainer Nura sudah dibuat manual, data itu dipakai, tidak digandakan, dan Ruang 2 ditandai cadangan.
 2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
 3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
+
+**Versi 1.10.1**: [notifikasi berbunyi](#bunyi-notifikasi) saat LMS terbuka (nada khusus untuk pengingat les), dengan pilihan **🔊 Bunyikan notifikasi baru** dan **▶ Coba bunyi** di menu Notifikasi. Notifikasi aplikasi Android berbunyi, bergetar, dan muncul di atas layar (pasang ulang APK terbaru). Hanya tampilan yang berubah: server versi 1.10.0 tidak perlu diterapkan ulang. Bagi yang membuka LMS lewat alamat `script.google.com`, tempel ulang `Kode.gs` dan `Index.html`, lalu terapkan versi baru agar bunyi juga aktif di sana.
 
 **Versi 1.10** menambah [pengingat les otomatis](#pengingat-les-otomatis-3-jam-sebelum-kelas): siswa dan trainer pengajar menerima notifikasi **3 jam sebelum setiap kelas dimulai**, diatur admin di **Notifikasi → ⏰ Pengingat les**. Browser di komputer juga dapat menampilkan notifikasi perangkat. **Tempel ulang `Kode.gs` dan `Index.html`, lalu terapkan versi baru** (edit penerapan yang sudah ada, pilih *Versi baru*). Setelah itu buka LMS sebagai admin: pemicu 10 menit dipasang otomatis. Tidak ada izin baru; kolom `kunci` di tab *Notifikasi* dan pengaturan baru ditambahkan otomatis. Pemicu lama `otomasiWhatsApp` (bila ada) diganti otomatis menjadi `otomasiPengingat`.
 
@@ -511,7 +528,7 @@ Aplikasi **Nura LMS** untuk HP Android (6.0 ke atas, ±0,2 MB) membuka tampilan 
 - **Unggah file & foto.** Tombol pilih file membuka penyimpanan HP. Di Android 10 ke atas tersedia juga pilihan **Kamera**, dan fotonya disimpan di *Galeri › Pictures › Nura LMS*.
 - **Tautan luar.** Google Drive, YouTube, WhatsApp, telepon, dan situs lain dibuka di aplikasinya masing-masing. Hanya halaman LMS yang dibuka di dalam aplikasi.
 - **Tombol kembali** kembali ke halaman sebelumnya dan keluar dari video layar penuh. Bila koneksi terputus, tampil layar **Tidak dapat terhubung** dengan tombol **Coba lagi**.
-- **Notifikasi di HP** (sejak versi 1.6): pesan dari trainer & admin muncul di bilah notifikasi walau aplikasi ditutup, diperiksa sekitar setiap 15 menit tanpa layanan pihak ketiga. Lihat [Notifikasi di HP](#notifikasi-di-hp).
+- **Notifikasi di HP** (sejak versi 1.6): pesan dari trainer & admin muncul di bilah notifikasi walau aplikasi ditutup, diperiksa sekitar setiap 15 menit tanpa layanan pihak ketiga. Lihat [Notifikasi di HP](#notifikasi-di-hp). Sejak versi 1.10.1 notifikasi berbunyi, bergetar, dan muncul di atas layar; pengingat les punya kanal notifikasi sendiri. Lihat [Bunyi notifikasi](#bunyi-notifikasi).
 
 ### Memasang di HP
 

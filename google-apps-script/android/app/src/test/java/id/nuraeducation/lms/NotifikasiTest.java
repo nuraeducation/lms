@@ -78,4 +78,15 @@ public class NotifikasiTest {
         assertTrue(Notifikasi.idTampil("N0123456789ab") > 0);
         assertEquals(1, Notifikasi.idTampil(""));
     }
+
+    @Test
+    public void pengingatLesMemakaiKanalSendiriYangBerbeda() {
+        assertEquals("pengingat_les", Notifikasi.kanalUntuk("PENGINGAT"));
+        assertEquals("pesan_berbunyi", Notifikasi.kanalUntuk("PESAN"));
+        assertEquals("pesan_berbunyi", Notifikasi.kanalUntuk("JADWAL"));
+        assertEquals("pesan_berbunyi", Notifikasi.kanalUntuk(""));
+        assertEquals("pesan_berbunyi", Notifikasi.kanalUntuk(null));
+        assertNotEquals(Notifikasi.KANAL_LAMA, Notifikasi.KANAL_PESAN);
+        assertTrue(Notifikasi.getarUntuk("PENGINGAT").length > Notifikasi.getarUntuk("PESAN").length);
+    }
 }

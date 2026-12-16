@@ -14,6 +14,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
+import android.net.Uri;
 import android.os.Build;
 
 import org.json.JSONArray;
@@ -27,6 +30,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 
 /**
  * Notifikasi HP: memeriksa notifikasi baru di server kira-kira setiap 15 menit (hanya saat ada internet),
@@ -44,7 +48,6 @@ public class LayananNotifikasi extends JobService {
     private static final long JEDA_MS = 15 * 60 * 1000L; // batas terkecil yang diizinkan Android
     private static final long KELONGGARAN_MS = 5 * 60 * 1000L;
     private static final int MAKS_JAWABAN = 512 * 1024;
-    private static final String KANAL = "pesan";
     private static final String BERKAS = "notifikasi";
     private static final String K_TOKEN = "token";
     private static final String K_API = "api";
@@ -177,6 +180,33 @@ public class LayananNotifikasi extends JobService {
         return nm != null && (Build.VERSION.SDK_INT < 24 || nm.areNotificationsEnabled());
     }
 
+    /**
+     * Android 8+: kanal "Pesan & pemberitahuan" dan "Pengingat les", keduanya berbunyi (nada notifikasi HP), bergetar,
+     * dan muncul di atas layar. Pengguna tetap dapat mengganti nada atau membisukannya di Setelan → Aplikasi → Nura LMS.
+     */
+    static void siapkanKanal(Context c, NotificationManager nm) {
+        if (Build.VERSION.SDK_INT < 26 || nm == null) return;
+        Uri nada = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+        AudioAttributes audio = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build();
+        NotificationChannel pesan = new NotificationChannel(Notifikasi.KANAL_PESAN, c.getString(R.string.kanal_pesan), NotificationManager.IMPORTANCE_HIGH);
+        pesan.setDescription(c.getString(R.string.kanal_pesan_ket));
+        NotificationChannel pengingat = new NotificationChannel(Notifikasi.KANAL_PENGINGAT, c.getString(R.string.kanal_pengingat), NotificationManager.IMPORTANCE_HIGH);
+        pengingat.setDescription(c.getString(R.string.kanal_pengingat_ket));
+        for (NotificationChannel k : Arrays.asList(pesan, pengingat)) {
+            k.setSound(nada, audio);
+            k.enableVibration(true);
+            k.setVibrationPattern(Notifikasi.getarUntuk(k == pengingat ? "PENGINGAT" : ""));
+            k.enableLights(true);
+            k.setLightColor(c.getColor(R.color.merek));
+            k.setShowBadge(true);
+        }
+        nm.createNotificationChannels(Arrays.asList(pesan, pengingat));
+        if (nm.getNotificationChannel(Notifikasi.KANAL_LAMA) != null) nm.deleteNotificationChannel(Notifikasi.KANAL_LAMA);
+    }
+
     @SuppressWarnings("deprecation") // Notification.Builder tanpa kanal & prioritas: Android 6–7
     private static void tampilkan(Context c, JSONObject n) {
         if (n == null) return;
@@ -186,17 +216,15 @@ public class LayananNotifikasi extends JobService {
         if (id.isEmpty() || judul.isEmpty()) return;
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null) return;
-        if (Build.VERSION.SDK_INT >= 26) {
-            NotificationChannel kanal = new NotificationChannel(KANAL, c.getString(R.string.kanal_pesan), NotificationManager.IMPORTANCE_DEFAULT);
-            kanal.setDescription(c.getString(R.string.kanal_pesan_ket));
-            nm.createNotificationChannel(kanal);
-        }
+        siapkanKanal(c, nm);
+        String jenis = n.optString("jenis", "");
+        boolean pengingat = "PENGINGAT".equals(jenis);
         Intent buka = new Intent(c, MainActivity.class)
                 .setAction(MainActivity.AKSI_NOTIFIKASI)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent ketuk = PendingIntent.getActivity(c, 0, buka, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         long waktu = Notifikasi.milidetik(n.optString("tampil", ""));
-        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, KANAL) : new Notification.Builder(c);
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, Notifikasi.kanalUntuk(jenis)) : new Notification.Builder(c);
         b.setSmallIcon(R.drawable.ic_notifikasi)
                 .setColor(c.getColor(R.color.merek))
                 .setContentTitle(judul)
@@ -207,8 +235,13 @@ public class LayananNotifikasi extends JobService {
                 .setShowWhen(true)
                 .setAutoCancel(true)
                 .setContentIntent(ketuk)
-                .setCategory(Notification.CATEGORY_MESSAGE);
-        if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_DEFAULT).setDefaults(Notification.DEFAULT_ALL);
+                .setCategory(pengingat ? Notification.CATEGORY_REMINDER : Notification.CATEGORY_MESSAGE);
+        if (Build.VERSION.SDK_INT < 26) {
+            // Android 6–7: bunyi, getar & lampu bawaan HP; prioritas tinggi = muncul di atas layar.
+            b.setPriority(Notification.PRIORITY_HIGH)
+                    .setDefaults(Notification.DEFAULT_SOUND | Notification.DEFAULT_LIGHTS)
+                    .setVibrate(Notifikasi.getarUntuk(jenis));
+        }
         nm.notify(Notifikasi.idTampil(id), b.build());
     }
 

@@ -1,5 +1,5 @@
 /**
- * Nura LMS v1.10.0 — Google Apps Script
+ * Nura LMS v1.10.1 — Google Apps Script
  * File gabungan dari src/*.js (dibuat oleh tools/build.mjs). Jangan diedit langsung;
  * ubah file di src/ lalu jalankan ulang build.
  */
@@ -12,7 +12,7 @@
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.10.0',
+  VERSI: '1.10.1',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
@@ -5002,7 +5002,7 @@ function menuWhatsApp() {
  * Versi kode di file ini. Sengaja ditulis terpisah dari APP.VERSI: bila proyek Apps Script masih berisi
  * kode LMS lama di file lain (mis. Code.gs), APP.VERSI ikut tertimpa versi lama, tetapi nilai ini tidak.
  */
-var VERSI_KODE_INI_ = '1.10.0';
+var VERSI_KODE_INI_ = '1.10.1';
 
 /**
  * Jalankan dari editor Apps Script (pilih fungsi "cekVersi" → Jalankan) atau menu Nura LMS → Cek versi server.

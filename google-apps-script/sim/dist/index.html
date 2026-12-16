@@ -392,7 +392,7 @@ var SIM = (function () {
 
 ;
 /**
- * Nura LMS v1.10.0 — Google Apps Script
+ * Nura LMS v1.10.1 — Google Apps Script
  * File gabungan dari src/*.js (dibuat oleh tools/build.mjs). Jangan diedit langsung;
  * ubah file di src/ lalu jalankan ulang build.
  */
@@ -405,7 +405,7 @@ var SIM = (function () {
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.10.0',
+  VERSI: '1.10.1',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
@@ -5395,7 +5395,7 @@ function menuWhatsApp() {
  * Versi kode di file ini. Sengaja ditulis terpisah dari APP.VERSI: bila proyek Apps Script masih berisi
  * kode LMS lama di file lain (mis. Code.gs), APP.VERSI ikut tertimpa versi lama, tetapi nilai ini tidak.
  */
-var VERSI_KODE_INI_ = '1.10.0';
+var VERSI_KODE_INI_ = '1.10.1';
 
 /**
  * Jalankan dari editor Apps Script (pilih fungsi "cekVersi" → Jalankan) atau menu Nura LMS → Cek versi server.
@@ -8781,6 +8781,7 @@ self.onmessage = function (e) {
   .notif-pesan { margin: 4px 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .notif .linkbtn { margin-top: 6px; }
   .notif-izin { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .bunyi-notif { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; padding: 10px 14px; border: 1px solid var(--line, #e2e8f0); border-radius: 10px; background: #fff; }
   .banner-notif { display: flex; width: 100%; align-items: center; gap: 12px; margin-bottom: 16px; padding: 12px 14px; border: 1px solid #a7e3d3; border-radius: var(--radius); background: var(--brand-soft); color: var(--brand-dark); font: inherit; text-align: left; cursor: pointer; }
   .banner-notif > svg { width: 22px; height: 22px; flex-shrink: 0; }
   .banner-notif .grow { flex: 1; min-width: 0; }
@@ -9030,7 +9031,7 @@ function rpc(action, payload) {
  * Apps Script baru ikut berubah setelah admin menempel kode baru DAN menerapkan versi baru.
  * Nilai ini harus sama dengan package.json & APP.VERSI (diperiksa tes bundel).
  */
-var VERSI_TAMPILAN = '1.10.0';
+var VERSI_TAMPILAN = '1.10.1';
 
 /** Bandingkan dua versi "1.8.0": hasil -1, 0, atau 1. */
 function bandingVersi(a, b) {
@@ -9054,6 +9055,8 @@ var FITUR_VERSI = [
   ['1.9.1', 'unggahan file besar dan soal/jawaban sangat panjang'],
   ['1.10.0', 'pengingat les otomatis 3 jam sebelum kelas'],
 ];
+/** Versi server terendah yang sudah cukup untuk semua fitur tampilan ini (perubahan tampilan saja tidak menuntut server baru). */
+var SERVER_MINIMAL = FITUR_VERSI[FITUR_VERSI.length - 1][0];
 function fiturMenungguServer() {
   return FITUR_VERSI.filter(function (f) { return serverSebelum(f[0]); }).map(function (f) { return f[1]; });
 }
@@ -9080,7 +9083,7 @@ function langkahPerbaruiServer() {
 }
 /** Peringatan untuk staf bila server belum diperbarui. Siswa tidak diberi peringatan. */
 function bannerServerLama() {
-  if (!S.user || S.user.peran === 'SISWA' || !serverSebelum(VERSI_TAMPILAN)) return '';
+  if (!S.user || S.user.peran === 'SISWA' || !serverSebelum(SERVER_MINIMAL)) return '';
   var fitur = fiturMenungguServer();
   return alertHtml('<b>Server LMS masih versi ' + esc(S.info.versi) + ', tampilan sudah versi ' + VERSI_TAMPILAN + '.</b> ' +
     (fitur.length ? 'Belum dapat dipakai sampai server diperbarui: ' + esc(fitur.join('; ')) + '. ' : '') +
@@ -9952,7 +9955,9 @@ function cekNotif(paksa) {
     if (r.item.length) NOTIF.contoh = r.item[0];
     aturLencanaNotif(r.baru);
     if (pertama || !r.item.length) return;
-    if (document.hidden) r.item.slice(0, 3).forEach(tampilkanNotifPerangkat);
+    // Di latar belakang dengan izin notifikasi perangkat, bunyi berasal dari notifikasi sistem itu sendiri.
+    if (document.hidden && izinNotifPerangkat() === 'granted') r.item.slice(0, 3).forEach(tampilkanNotifPerangkat);
+    else bunyikanNotif(jenisBunyi(r.item));
     if (S.route.name === 'notifikasi') {
       if (!S.route.params.tab || S.route.params.tab === 'masuk') renderView();
       return;
@@ -9992,7 +9997,11 @@ function izinNotifPerangkat() {
 function tampilkanNotifPerangkat(n) {
   if (izinNotifPerangkat() !== 'granted') return;
   var judul = (NOTIF_IKON[n.jenis] || '🔔') + ' ' + n.judul;
-  var opsi = { body: String(n.pesan || '').slice(0, 240), tag: 'nura-' + n.id, icon: 'icon-192.png', badge: 'favicon-32.png', data: { url: './#notifikasi' } };
+  var pengingat = n.jenis === 'PENGINGAT';
+  var opsi = {
+    body: String(n.pesan || '').slice(0, 240), tag: 'nura-' + n.id, icon: 'icon-192.png', badge: 'favicon-32.png', data: { url: './#notifikasi' },
+    silent: false, renotify: true, requireInteraction: pengingat, vibrate: POLA_GETAR[pengingat ? 'pengingat' : 'pesan'],
+  };
   var cadangan = function () {
     try {
       var x = new Notification(judul, opsi);
@@ -10036,6 +10045,122 @@ function infoNotifPerangkat() {
   if (izin === 'denied') return catatan('🔕 Notifikasi perangkat diblokir untuk situs ini. Izinkan lewat ikon 🔒 di samping alamat situs bila ingin menerimanya.');
   if (izin === 'default') return '<div class="alert info notif-izin"><span class="grow">🔔 Tampilkan pesan baru & pengingat les sebagai notifikasi di perangkat ini?</span><button type="button" class="btn sm" id="izin-notif">Aktifkan</button></div>';
   return '';
+}
+
+/*
+ * Bunyi notifikasi saat LMS terbuka: nada pendek untuk pesan, nada lebih panjang (dua kali) untuk pengingat les.
+ * Dibuat dengan Web Audio (tanpa file suara). Browser hanya mengizinkan suara setelah halaman disentuh/diklik,
+ * jadi audio "dibuka" pada sentuhan pertama. Saat aplikasi Android ditutup, bunyi berasal dari notifikasi HP.
+ */
+var BUNYI = { ctx: null, terakhir: 0, kunci: 'nura-bunyi-notif', jeda: 4000 };
+var POLA_BUNYI = {
+  // [frekuensi Hz, mulai (detik), lama (detik)]
+  pesan: [[880, 0, 0.35], [1175, 0.16, 0.55]],
+  pengingat: [[1047, 0, 0.2], [1319, 0.15, 0.2], [1568, 0.3, 0.45], [1047, 0.85, 0.2], [1319, 1, 0.2], [1568, 1.15, 0.6]],
+};
+var POLA_GETAR = { pesan: [120, 80, 120], pengingat: [250, 120, 250, 120, 400] };
+
+function bunyiAktif() {
+  try {
+    return localStorage.getItem(BUNYI.kunci) !== '0';
+  } catch (e) {
+    return true;
+  }
+}
+function aturBunyiAktif(aktif) {
+  try {
+    localStorage.setItem(BUNYI.kunci, aktif ? '1' : '0');
+  } catch (e) { /* mode privat */ }
+}
+function konteksAudio() {
+  if (BUNYI.ctx) return BUNYI.ctx;
+  var AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  try {
+    BUNYI.ctx = new AC();
+  } catch (e) {
+    BUNYI.ctx = null;
+  }
+  return BUNYI.ctx;
+}
+/** Dipanggil pada sentuhan/klik/tombol pertama: izinkan suara untuk notifikasi berikutnya. */
+function bukaKunciAudio() {
+  var c = konteksAudio();
+  if (!c) return;
+  if (c.state === 'suspended' && c.resume) c.resume().catch(function () {});
+  if (BUNYI.terbuka) return;
+  BUNYI.terbuka = true;
+  try {
+    var b = c.createBufferSource(); // buffer senyap: membuka audio di Safari/iPhone
+    b.buffer = c.createBuffer(1, 1, 22050);
+    b.connect(c.destination);
+    b.start(0);
+  } catch (e) { /* abaikan */ }
+}
+['pointerdown', 'touchstart', 'keydown'].forEach(function (ev) { document.addEventListener(ev, bukaKunciAudio, true); });
+
+function nadaBunyi(c, frek, mulai, lama, keras) {
+  var o = c.createOscillator();
+  var g = c.createGain();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(frek, mulai);
+  g.gain.setValueAtTime(0.0001, mulai);
+  g.gain.exponentialRampToValueAtTime(keras, mulai + 0.015);
+  g.gain.exponentialRampToValueAtTime(0.0001, mulai + lama);
+  o.connect(g);
+  g.connect(c.destination);
+  o.start(mulai);
+  o.stop(mulai + lama + 0.05);
+}
+/**
+ * Bunyikan nada notifikasi. jenis: 'pesan' | 'pengingat'. paksa = abaikan saklar & jeda (tombol "Coba bunyi").
+ * Mengembalikan true bila nada dijadwalkan.
+ */
+function bunyikanNotif(jenis, paksa) {
+  if (!paksa && (!bunyiAktif() || Date.now() - BUNYI.terakhir < BUNYI.jeda)) return false;
+  var pola = POLA_BUNYI[jenis] || POLA_BUNYI.pesan;
+  var c = konteksAudio();
+  BUNYI.terakhir = Date.now();
+  try {
+    if (navigator.vibrate) navigator.vibrate(POLA_GETAR[jenis] || POLA_GETAR.pesan);
+  } catch (e) { /* tidak semua perangkat dapat bergetar */ }
+  if (!c) return false;
+  var diminta = Date.now();
+  var main = function () {
+    if (Date.now() - diminta > 8000) return; // audio baru terbuka jauh kemudian: jangan berbunyi terlambat
+    var t = c.currentTime + 0.03;
+    pola.forEach(function (n) { nadaBunyi(c, n[0], t + n[1], n[2], 0.3); });
+    BUNYI.dimainkan = (BUNYI.dimainkan || 0) + 1;
+  };
+  if (c.state === 'suspended' && c.resume) {
+    c.resume().then(function () { if (c.state === 'running') main(); }).catch(function () {});
+    return true;
+  }
+  main();
+  return true;
+}
+/** Jenis nada untuk sekumpulan notifikasi baru: pengingat les didahulukan. */
+function jenisBunyi(item) {
+  return item.some(function (n) { return n.jenis === 'PENGINGAT'; }) ? 'pengingat' : 'pesan';
+}
+function pengaturBunyiHtml() {
+  var hp = window.NuraHP && window.NuraHP.notifikasi;
+  return '<div class="bunyi-notif"><label class="check"><input type="checkbox" id="bunyi-aktif"' + (bunyiAktif() ? ' checked' : '') + '><span>🔊 Bunyikan notifikasi baru' +
+    '<br><span class="muted small">' + (hp ? 'Saat aplikasi terbuka. Saat ditutup, bunyi mengikuti nada notifikasi HP.' : 'Selama LMS terbuka di perangkat ini. Pengingat les memakai nada khusus.') + '</span></span></label>' +
+    '<button type="button" class="btn sm out" id="coba-bunyi">▶ Coba bunyi</button></div>';
+}
+function pasangPengaturBunyi(el) {
+  var cek = $('#bunyi-aktif', el);
+  if (!cek) return;
+  cek.onchange = function () {
+    aturBunyiAktif(cek.checked);
+    if (cek.checked) bunyikanNotif('pesan', true);
+    toast(cek.checked ? 'Bunyi notifikasi aktif.' : 'Bunyi notifikasi dimatikan.', 'ok');
+  };
+  $('#coba-bunyi', el).onclick = function () {
+    bukaKunciAudio();
+    if (!bunyikanNotif('pengingat', true)) toast('Perangkat ini tidak dapat memutar bunyi dari halaman web.', 'err');
+  };
 }
 
 /** "180" → "3 jam", "90" → "1,5 jam", "45" → "45 menit". */
@@ -10123,10 +10248,11 @@ VIEWS.notifikasi = {
     if (tab === 'pengingat') return renderNotifPengingat(el, kepala, pasangKepala);
     return rpc('notif.daftar').catch(belumAda).then(function (d) {
       if (!d) return;
-      el.innerHTML = kepala + infoNotifHp() + infoNotifPerangkat() + infoPengingatLes(d.pengingat) + '<div class="card">' +
+      el.innerHTML = kepala + infoNotifHp() + infoNotifPerangkat() + infoPengingatLes(d.pengingat) + pengaturBunyiHtml() + '<div class="card">' +
         (d.item.length ? '<ul class="list notif-list">' + d.item.map(itemNotifHtml).join('') + '</ul>' : kosongHtml('Belum ada notifikasi.')) + '</div>';
       pasangKepala();
       if ($('#izin-notif', el)) $('#izin-notif', el).onclick = mintaIzinNotifPerangkat;
+      pasangPengaturBunyi(el);
       $all('[data-tautan]', el).forEach(function (b) { b.onclick = function () { bukaTautanNotif(b.dataset.tautan, b.dataset.tautanId); }; });
       if (d.terakhir && d.terakhir > NOTIF.terakhir) NOTIF.terakhir = d.terakhir;
       NOTIF.sudah = true;

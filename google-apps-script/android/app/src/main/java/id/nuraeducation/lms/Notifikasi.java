@@ -16,6 +16,26 @@ final class Notifikasi {
 
     private Notifikasi() {}
 
+    /**
+     * Kanal notifikasi (Android 8+). Keduanya berbunyi, bergetar, dan muncul di atas layar. Setelan kanal tidak dapat
+     * diubah aplikasi setelah dibuat, jadi kanal lama "pesan" (v1.6–1.10.0, tanpa muncul di atas layar) diganti.
+     */
+    static final String KANAL_PESAN = "pesan_berbunyi";
+    static final String KANAL_PENGINGAT = "pengingat_les";
+    static final String KANAL_LAMA = "pesan";
+    /** Pola getar: jeda, getar, jeda, getar (milidetik). Pengingat les sedikit lebih panjang. */
+    static final long[] GETAR_PESAN = {0, 200, 120, 200};
+    static final long[] GETAR_PENGINGAT = {0, 300, 150, 300, 150, 500};
+
+    /** Pengingat les memakai kanalnya sendiri agar nadanya dapat diatur terpisah di Setelan HP. */
+    static String kanalUntuk(String jenis) {
+        return "PENGINGAT".equals(jenis) ? KANAL_PENGINGAT : KANAL_PESAN;
+    }
+
+    static long[] getarUntuk(String jenis) {
+        return "PENGINGAT".equals(jenis) ? GETAR_PENGINGAT : GETAR_PESAN;
+    }
+
     /** Sama dengan POLA_GAS di tools/build-pages.mjs: hanya URL /exec aplikasi web Apps Script. */
     private static final Pattern API = Pattern.compile("^https://script\\.google\\.com/(?:a/macros/[A-Za-z0-9.-]+|macros)/s/[A-Za-z0-9_-]{20,}/exec$");
     /** Token sesi dari server (tokenBaru_ di src/01_Util.js): heksadesimal panjang. */

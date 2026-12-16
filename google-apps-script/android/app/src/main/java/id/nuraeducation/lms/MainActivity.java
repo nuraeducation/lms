@@ -166,6 +166,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccess(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setSupportMultipleWindows(false); // tautan target="_blank" lewat shouldOverrideUrlLoading
+        s.setMediaPlaybackRequiresUserGesture(false); // bunyi notifikasi baru di halaman LMS saat aplikasi terbuka
         // Penanda agar halaman web tahu sedang dibuka dari aplikasi (mis. menyembunyikan tombol "Unduh aplikasi").
         s.setUserAgentString(s.getUserAgentString() + " NuraLMS-Android/" + BuildConfig.VERSION_NAME);
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);

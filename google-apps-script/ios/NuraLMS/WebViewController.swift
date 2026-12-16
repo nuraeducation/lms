@@ -28,6 +28,7 @@ final class WebViewController: UIViewController {
         let c = WKWebViewConfiguration()
         c.websiteDataStore = .default() // sesi login (localStorage) tetap tersimpan
         c.allowsInlineMediaPlayback = true
+        c.mediaTypesRequiringUserActionForPlayback = [] // bunyi notifikasi baru di halaman LMS tanpa perlu diketuk dulu
         // Penanda agar halaman web tahu sedang dibuka dari aplikasi (mis. menyembunyikan tombol "Pasang di iPhone").
         c.applicationNameForUserAgent = "Mobile/15E148 NuraLMS-iOS/\(Konfigurasi.versi)"
 
