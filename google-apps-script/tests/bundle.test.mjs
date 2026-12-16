@@ -30,12 +30,50 @@ test("versi tampilan = versi server = package.json (dipakai untuk mendeteksi ser
   assert.equal(/var VERSI_KODE_INI_ = '([\d.]+)';/.exec(main)[1], pkg.version);
 });
 
+test("cekVersi: memeriksa versi yang DITERAPKAN di alamat server aplikasi, bukan hanya kode tersimpan", () => {
+  execFileSync(process.execPath, ["tools/build.mjs"], { cwd: new URL("..", import.meta.url) });
+  const alamat = fs
+    .readFileSync(new URL("../pages/alamat-server.txt", import.meta.url), "utf8")
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .find((s) => s && !s.startsWith("#"));
+  const ujung = "…" + /\/s\/([A-Za-z0-9_-]+)\/exec$/.exec(alamat)[1].slice(-8);
+  const g = createGas({ bundle: true, withUi: true });
+  seedDemo(g);
+  const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  let versiServer = "1.9.2";
+  g.wa.balas = (req) => (req.url === alamat ? { kode: 200, isi: { ok: true, data: { nama: "Nura", versi: versiServer } } } : { kode: 404, isi: "" });
+
+  // Kode baru sudah disimpan, penerapan masih versi lama: jelaskan bahwa kode BELUM DITERAPKAN.
+  const lama = g.ctx.cekVersi();
+  assert.equal(lama.cocok, true);
+  assert.equal(lama.versiDiterapkan, "1.9.2");
+  assert.equal(lama.alamat, alamat);
+  const minta = g.wa.permintaan.at(-1);
+  assert.equal(minta.method, "post");
+  assert.equal(JSON.parse(minta.payload).action, "app.info");
+  const pesan = g.ui.alerts.at(-1).msg;
+  assert.match(pesan, new RegExp("Kode TERSIMPAN di proyek ini: versi " + pkg.version.replace(/\./g, "\\.") + " ✅"));
+  assert.ok(pesan.includes("ID penerapan berakhiran " + ujung + "): 1.9.2 ❌"), pesan);
+  assert.match(pesan, /BELUM DITERAPKAN[\s\S]*Kelola penerapan[\s\S]*Versi baru[\s\S]*Jangan pilih "Penerapan baru"/);
+
+  // Sesudah diterapkan.
+  versiServer = pkg.version;
+  assert.equal(g.ctx.cekVersi().versiDiterapkan, pkg.version);
+  assert.match(g.ui.alerts.at(-1).msg, /DITERAPKAN[^\n]*✅\nServer sudah diperbarui/);
+
+  // Alamat tidak dapat dihubungi: beri tahu, jangan gagal.
+  g.wa.balas = () => ({ kode: 403, isi: "" });
+  assert.equal(g.ctx.cekVersi().versiDiterapkan, "");
+  assert.match(g.ui.alerts.at(-1).msg, /tidak dapat diperiksa: HTTP 403/);
+});
+
 test("cekVersi: mendeteksi kode LMS lama di file lain yang menimpa kode baru", () => {
   const g = createGas({ bundle: true, withUi: true });
   seedDemo(g);
   const baik = g.ctx.cekVersi();
   assert.equal(baik.cocok, true);
-  assert.match(g.ui.alerts.at(-1).msg, /✅ Kode di proyek ini versi[\s\S]*Kelola penerapan[\s\S]*ID proyek Apps Script ini: 1TiruanIdProyekAppsScript/);
+  assert.match(g.ui.alerts.at(-1).msg, /Kode TERSIMPAN di proyek ini[\s\S]*ID proyek Apps Script ini: 1TiruanIdProyekAppsScript/);
   // Tiru file Code.gs versi 1.3.0 yang dimuat setelah Kode.gs: APP ikut tertimpa.
   g.ctx.APP.VERSI = "1.3.0";
   const lama = g.ctx.cekVersi();

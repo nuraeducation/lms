@@ -16,9 +16,24 @@ fs.mkdirSync(dist, { recursive: true });
 
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 const jsFiles = fs.readdirSync(src).filter((f) => f.endsWith(".js")).sort();
+// Alamat server yang dipakai GitHub Pages & aplikasi HP (pages/alamat-server.txt): menu "Cek versi server"
+// memeriksa versi yang benar-benar diterapkan di alamat itu. Hanya URL /exec aplikasi web Apps Script.
+const berkasAlamat = path.join(root, "pages/alamat-server.txt");
+const alamatServer = fs.existsSync(berkasAlamat)
+  ? fs.readFileSync(berkasAlamat, "utf8").split(/\r?\n/).map((s) => s.trim()).find((s) => s && !s.startsWith("#")) || ""
+  : "";
+const alamatSah = /^https:\/\/script\.google\.com\/(?:a\/macros\/[A-Za-z0-9.-]+|macros)\/s\/[A-Za-z0-9_-]{20,}\/exec$/.test(alamatServer) ? alamatServer : "";
+const PENANDA_ALAMAT = "var ALAMAT_SERVER_APLIKASI_ = '';";
 const kode =
   `/**\n * Nura LMS v${pkg.version} — Google Apps Script\n * File gabungan dari src/*.js (dibuat oleh tools/build.mjs). Jangan diedit langsung;\n * ubah file di src/ lalu jalankan ulang build.\n */\n\n` +
-  jsFiles.map((f) => `// ===== ${f} =====\n` + fs.readFileSync(path.join(src, f), "utf8").trim() + "\n").join("\n");
+  jsFiles
+    .map((f) => {
+      let isi = fs.readFileSync(path.join(src, f), "utf8").trim();
+      if (isi.includes(PENANDA_ALAMAT)) isi = isi.replace(PENANDA_ALAMAT, `var ALAMAT_SERVER_APLIKASI_ = '${alamatSah}';`);
+      return `// ===== ${f} =====\n` + isi + "\n";
+    })
+    .join("\n");
+if (!kode.includes("var ALAMAT_SERVER_APLIKASI_ = '")) throw new Error("Penanda ALAMAT_SERVER_APLIKASI_ tidak ditemukan di src/10_Main.js");
 fs.writeFileSync(path.join(dist, "Kode.gs"), kode);
 
 const html = fs

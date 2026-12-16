@@ -297,12 +297,40 @@ function menuWhatsApp() {
  * Versi kode di file ini. Sengaja ditulis terpisah dari APP.VERSI: bila proyek Apps Script masih berisi
  * kode LMS lama di file lain (mis. Code.gs), APP.VERSI ikut tertimpa versi lama, tetapi nilai ini tidak.
  */
-var VERSI_KODE_INI_ = '1.10.1';
+var VERSI_KODE_INI_ = '1.10.2';
+
+/** Alamat server (…/exec) yang dipakai GitHub Pages & aplikasi HP. Diisi tools/build.mjs dari pages/alamat-server.txt. */
+var ALAMAT_SERVER_APLIKASI_ = '';
 
 /**
- * Jalankan dari editor Apps Script (pilih fungsi "cekVersi" → Jalankan) atau menu Nura LMS → Cek versi server.
- * Memeriksa apakah kode yang berjalan benar-benar versi terbaru, dan memberi petunjuk mencocokkan penerapan
- * dengan alamat server yang dipakai GitHub Pages (NURA_API_URL).
+ * Versi yang dijalankan penerapan (aplikasi web) di alamat itu: menanyakan app.info seperti tampilan LMS.
+ * @return {{versi: string}|{galat: string}}
+ */
+function versiPenerapan_(alamat) {
+  try {
+    var res = UrlFetchApp.fetch(alamat, {
+      method: 'post',
+      contentType: 'text/plain;charset=utf-8',
+      payload: JSON.stringify({ action: 'app.info', token: '', payload: {} }),
+      muteHttpExceptions: true,
+      followRedirects: true,
+    });
+    var kode = res.getResponseCode();
+    if (kode !== 200) return { galat: 'HTTP ' + kode };
+    var j = JSON.parse(res.getContentText());
+    if (!j || !j.ok || !j.data || !j.data.versi) return { galat: 'jawaban server tidak dikenal' };
+    return { versi: String(j.data.versi) };
+  } catch (e) {
+    return { galat: e && e.message ? e.message : String(e) };
+  }
+}
+
+/**
+ * Jalankan dari menu Spreadsheet Nura LMS → Cek versi server (atau editor: pilih fungsi "cekVersi" → Jalankan).
+ * Memeriksa dua hal yang sering tertukar:
+ *  1. kode yang TERSIMPAN di proyek ini (tidak tertimpa kode LMS lama di file lain), dan
+ *  2. versi yang DITERAPKAN di alamat server yang dipakai GitHub Pages & aplikasi HP. Menyimpan kode tidak
+ *     mengubah alamat /exec; alamat itu menjalankan versi yang terakhir diterapkan (Kelola penerapan → Versi baru).
  */
 function cekVersi() {
   pastikanPengelola_();
@@ -313,11 +341,33 @@ function cekVersi() {
     baris.push('Artinya masih ada kode LMS LAMA di file lain dalam proyek ini yang menimpa kode baru.');
     baris.push('Perbaikan: di daftar File (kiri), sisakan hanya Kode.gs dan Index.html. Hapus file .gs/.html lain (mis. Code.gs, Kode lama.gs). Simpan, lalu terapkan versi baru.');
   } else {
-    baris.push('✅ Kode di proyek ini versi ' + VERSI_KODE_INI_ + ' dan tidak tertimpa kode lama.');
-    baris.push('Bila GitHub Pages masih menyebut server versi lama, alamat NURA_API_URL menunjuk ke PENERAPAN atau PROYEK LAIN:');
-    baris.push('1. Terapkan → Kelola penerapan: cocokkan "ID penerapan" dengan bagian setelah /s/ pada NURA_API_URL (lihat tombol "Cara memperbarui server" di LMS).');
+    baris.push('1. Kode TERSIMPAN di proyek ini: versi ' + VERSI_KODE_INI_ + ' ✅ (tidak tertimpa kode lama).');
+  }
+  baris.push('');
+
+  var alamat = /^https:\/\/script\.google\.com\/.+\/s\/[A-Za-z0-9_-]{20,}\/exec$/.test(ALAMAT_SERVER_APLIKASI_) ? ALAMAT_SERVER_APLIKASI_ : '';
+  var diterapkan = '';
+  if (alamat) {
+    var ujung = '…' + /\/s\/([A-Za-z0-9_-]+)\/exec$/.exec(alamat)[1].slice(-8);
+    var p = versiPenerapan_(alamat);
+    diterapkan = p.versi || '';
+    if (p.versi && p.versi === VERSI_KODE_INI_) {
+      baris.push('2. Versi yang DITERAPKAN di alamat server aplikasi (ID penerapan berakhiran ' + ujung + '): ' + p.versi + ' ✅');
+      baris.push('Server sudah diperbarui. Muat ulang LMS atau tutup lalu buka lagi aplikasi HP.');
+    } else if (p.versi) {
+      baris.push('2. Versi yang DITERAPKAN di alamat server aplikasi (ID penerapan berakhiran ' + ujung + '): ' + p.versi + ' ❌');
+      baris.push('Kode ' + VERSI_KODE_INI_ + ' sudah TERSIMPAN, tetapi BELUM DITERAPKAN. Menyimpan kode saja tidak mengubah server.');
+      baris.push('Perbaikan: Terapkan → Kelola penerapan → pilih penerapan yang ID penerapan-nya berakhiran ' + ujung + ' → ✏️ (Edit) → Versi: pilih "Versi baru" → Terapkan. Jangan pilih "Penerapan baru".');
+      baris.push('Bila tidak ada penerapan berakhiran ' + ujung + ' di daftar, alamat itu milik proyek Apps Script lain: tulis "URL aplikasi web" penerapan proyek ini di file google-apps-script/pages/alamat-server.txt di GitHub.');
+    } else {
+      baris.push('2. Versi yang diterapkan di alamat server aplikasi (ID penerapan berakhiran ' + ujung + ') tidak dapat diperiksa: ' + p.galat + '.');
+      baris.push('Pastikan penerapan itu berjenis Aplikasi web dengan akses "Siapa saja", lalu coba lagi.');
+    }
+  } else {
+    baris.push('Bila LMS masih menyebut server versi lama, alamat server yang dipakai GitHub Pages menunjuk ke penerapan yang belum diperbarui atau ke PROYEK LAIN:');
+    baris.push('1. Terapkan → Kelola penerapan: cocokkan "ID penerapan" dengan bagian setelah /s/ pada alamat server (lihat tombol "Cara memperbarui server" di LMS).');
     baris.push('2. Bila ada: klik ✏️ pada penerapan itu → Versi: Versi baru → Terapkan.');
-    baris.push('3. Bila tidak ada: alamat itu milik proyek Apps Script lain. Salin "URL aplikasi web" penerapan di proyek ini ke NURA_API_URL (GitHub → Settings → Secrets and variables → Actions → Variables), lalu jalankan ulang alur kerja "Terbitkan Nura LMS ke GitHub Pages".');
+    baris.push('3. Bila tidak ada: alamat itu milik proyek Apps Script lain. Tulis "URL aplikasi web" penerapan proyek ini di file google-apps-script/pages/alamat-server.txt di GitHub.');
   }
   baris.push('');
   baris.push('ID proyek Apps Script ini: ' + ScriptApp.getScriptId());
@@ -331,7 +381,7 @@ function cekVersi() {
   } catch (e) {
     console.log(teks);
   }
-  return { versiBerjalan: berjalan, versiKode: VERSI_KODE_INI_, cocok: berjalan === VERSI_KODE_INI_ };
+  return { versiBerjalan: berjalan, versiKode: VERSI_KODE_INI_, cocok: berjalan === VERSI_KODE_INI_, versiDiterapkan: diterapkan, alamat: alamat };
 }
 
 function menuTautan() {

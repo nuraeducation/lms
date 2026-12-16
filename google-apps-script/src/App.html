@@ -82,7 +82,7 @@ function rpc(action, payload) {
  * Apps Script baru ikut berubah setelah admin menempel kode baru DAN menerapkan versi baru.
  * Nilai ini harus sama dengan package.json & APP.VERSI (diperiksa tes bundel).
  */
-var VERSI_TAMPILAN = '1.10.1';
+var VERSI_TAMPILAN = '1.10.2';
 
 /** Bandingkan dua versi "1.8.0": hasil -1, 0, atau 1. */
 function bandingVersi(a, b) {
@@ -128,6 +128,7 @@ function langkahPerbaruiServer() {
     '<li>Muat ulang halaman ini. Peringatan kuning hilang bila server sudah diperbarui.</li>' +
     '</ol>' +
     '<p class="small muted">Menyimpan kode saja belum cukup: alamat aplikasi web (…/exec) tetap menjalankan versi yang terakhir <b>diterapkan</b>. ' +
+    'Untuk memastikan, buka menu Spreadsheet <b>Nura LMS → Cek versi server</b>: sejak versi 1.10.2 menu itu menampilkan versi yang <b>tersimpan</b> dan versi yang <b>diterapkan</b>. ' +
     'Jangan memilih <b>Penerapan baru</b>: itu membuat alamat baru yang tidak dipakai halaman ini.</p>' +
     (id ? '<div class="alamat-server"><div class="small muted">Alamat server yang dipakai halaman ini (variabel <code>NURA_API_URL</code> di GitHub):</div><code>' + esc(ALAMAT_API) + '</code></div>' +
       '<p class="small muted">Bila penerapan dengan ID itu tidak ada di daftar (terhapus/diarsipkan) atau Anda sengaja memakai alamat lain, tulis <b>URL aplikasi web</b> penerapan yang benar di file <code>google-apps-script/pages/alamat-server.txt</code> di repositori GitHub (klik ✏️, tempel URL di baris baru, <b>Commit changes</b>). GitHub Pages terbit ulang otomatis dalam ±2 menit. Cara lain: ubah variabel <b>NURA_API_URL</b> (Settings → Secrets and variables → Actions → Variables), lalu jalankan ulang alur kerja <b>Terbitkan Nura LMS ke GitHub Pages</b> di tab <b>Actions</b>.</p>' : '');
