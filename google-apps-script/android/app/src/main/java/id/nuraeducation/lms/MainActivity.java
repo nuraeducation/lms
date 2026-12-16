@@ -3,8 +3,10 @@ package id.nuraeducation.lms;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -14,7 +16,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
+import android.os.SystemClock;
 import android.provider.MediaStore;
+import android.util.Log;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -29,6 +33,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.ProgressBar;
+import android.widget.TextView;
 import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
@@ -50,6 +55,10 @@ public class MainActivity extends Activity {
 
     private static final int KODE_PILIH_FILE = 7;
     private static final int KODE_IZIN_NOTIFIKASI = 8;
+    private static final String TAG = "NuraLMS";
+    /** Mesin WebView berhenti lagi dalam selang ini setelah dibuat ulang: jangan dibuat ulang terus-menerus. */
+    private static final long JEDA_WEB_MATI_MS = 60_000L;
+    private static long waktuWebMati = -JEDA_WEB_MATI_MS;
 
     /**
      * Membaca sesi login & alamat server dari halaman LMS (frame utama saja), sekaligus memberi tahu halaman
@@ -80,15 +89,24 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle simpanan) {
         super.onCreate(simpanan);
-        setContentView(R.layout.activity_main);
-        akar = findViewById(R.id.akar);
-        web = findViewById(R.id.web);
+        tautan = new Tautan(BuildConfig.WEB_URL, BuildConfig.HOST_TAMBAHAN);
+        String galatLalu = CatatanGalat.ambilDanHapus(this);
+        try {
+            setContentView(R.layout.activity_main); // membuat WebView
+            akar = findViewById(R.id.akar);
+            web = findViewById(R.id.web);
+            aturWebView();
+        } catch (RuntimeException | LinkageError e) {
+            // Android System WebView tidak terpasang, dimatikan, atau sedang diperbarui: tampilkan petunjuk, jangan tertutup.
+            Log.w(TAG, "WebView tidak dapat dibuat", e);
+            tampilkanTanpaWeb(R.string.tanpa_web_keterangan, e);
+            tampilkanGalatLalu(galatLalu);
+            return;
+        }
         panelOffline = findViewById(R.id.offline);
         progres = findViewById(R.id.progres);
-        tautan = new Tautan(BuildConfig.WEB_URL, BuildConfig.HOST_TAMBAHAN);
 
         aturTepiLayar();
-        aturWebView();
         findViewById(R.id.coba_lagi).setOnClickListener(v -> cobaLagi());
 
         if (simpanan == null || web.restoreState(simpanan) == null) {
@@ -96,6 +114,51 @@ public class MainActivity extends Activity {
         } else if (dariNotifikasi(getIntent())) {
             web.loadUrl(BuildConfig.WEB_URL + "#notifikasi");
         }
+        tampilkanGalatLalu(galatLalu);
+    }
+
+    // ------------------------------------------------------------------ Galat
+
+    /** Layar pengganti tanpa WebView: petunjuk memperbarui WebView & tombol membuka LMS di browser. */
+    private void tampilkanTanpaWeb(int keterangan, Throwable sebab) {
+        webMati = true;
+        web = null;
+        layarPenuh = null;
+        tutupLayarPenuh = null;
+        setContentView(R.layout.layar_tanpa_web);
+        akar = findViewById(R.id.akar);
+        aturTepiLayar();
+        ((TextView) findViewById(R.id.tanpa_web_keterangan)).setText(keterangan);
+        String detail = CatatanGalat.perangkat(this) + "\n" + LaporanGalat.jejak(sebab, 6);
+        ((TextView) findViewById(R.id.tanpa_web_detail)).setText(detail);
+        findViewById(R.id.perbarui_webview).setOnClickListener(v -> bukaPlayStore("com.google.android.webview"));
+        findViewById(R.id.buka_browser).setOnClickListener(v -> bukaDiLuar(Uri.parse(BuildConfig.WEB_URL)));
+    }
+
+    private void bukaPlayStore(String paket) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=" + paket)));
+        } catch (ActivityNotFoundException e) {
+            bukaDiLuar(Uri.parse("https://play.google.com/store/apps/details?id=" + paket));
+        }
+    }
+
+    /** Aplikasi tertutup sendiri sebelumnya: tampilkan penyebabnya sekali, agar dapat dikirim ke pengelola. */
+    private void tampilkanGalatLalu(String laporan) {
+        if (laporan == null || laporan.isEmpty() || isFinishing()) return;
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.galat_judul)
+                .setMessage(getString(R.string.galat_keterangan) + "\n\n" + laporan)
+                .setPositiveButton(R.string.salin_detail, (d, w) -> salin(laporan))
+                .setNegativeButton(R.string.tutup, null)
+                .show();
+    }
+
+    private void salin(String teks) {
+        ClipboardManager cm = getSystemService(ClipboardManager.class);
+        if (cm == null) return;
+        cm.setPrimaryClip(ClipData.newPlainText(getString(R.string.galat_judul), teks));
+        Toast.makeText(this, R.string.detail_disalin, Toast.LENGTH_SHORT).show();
     }
 
     // ------------------------------------------------------------------ Notifikasi HP
@@ -119,7 +182,12 @@ public class MainActivity extends Activity {
         if (webMati || gagalMuat) return;
         String url = web.getUrl();
         if (url == null || tautan.tentukan(url) != Tautan.Tujuan.DALAM) return;
-        String izin = LayananNotifikasi.bolehTampil(this) ? "true" : "false";
+        String izin;
+        try {
+            izin = LayananNotifikasi.bolehTampil(this) ? "true" : "false";
+        } catch (RuntimeException e) {
+            izin = "false";
+        }
         web.evaluateJavascript(String.format(Locale.ROOT, JS_SESI, izin), this::terimaSesi);
     }
 
@@ -135,7 +203,12 @@ public class MainActivity extends Activity {
         } catch (JSONException e) {
             return;
         }
-        if (LayananNotifikasi.simpanSesi(this, token, api)) mintaIzinNotifikasi();
+        try {
+            if (LayananNotifikasi.simpanSesi(this, token, api)) mintaIzinNotifikasi();
+        } catch (RuntimeException e) {
+            // Penjadwal notifikasi di sebagian HP dapat menolak: LMS tetap dapat dipakai, hanya notifikasi HP yang tidak aktif.
+            Log.w(TAG, "Notifikasi HP tidak dapat diaktifkan", e);
+        }
     }
 
     /** Android 13+: minta izin menampilkan notifikasi sekali, setelah pengguna pertama kali masuk. */
@@ -152,7 +225,11 @@ public class MainActivity extends Activity {
             super.onRequestPermissionsResult(kode, izin, hasil);
             return;
         }
-        LayananNotifikasi.aktifkan(this, true);
+        try {
+            LayananNotifikasi.aktifkan(this, true);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Notifikasi HP tidak dapat diaktifkan", e);
+        }
         sinkronSesi(); // perbarui keterangan izin di halaman
     }
 
@@ -220,10 +297,19 @@ public class MainActivity extends Activity {
         @Override
         public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
             // Mesin WebView berhenti (mis. memori HP penuh): buat ulang layar alih-alih menutup aplikasi.
+            // Bila berhenti lagi tak lama setelah dibuat ulang, tampilkan petunjuk agar tidak berulang tanpa akhir.
+            long kini = SystemClock.elapsedRealtime();
+            boolean berulang = kini - waktuWebMati < JEDA_WEB_MATI_MS;
+            waktuWebMati = kini;
             webMati = true;
-            akar.removeView(web);
-            web.destroy();
-            recreate();
+            akar.removeView(v);
+            v.destroy();
+            if (berulang) {
+                String sebab = Build.VERSION.SDK_INT >= 26 && d.didCrash() ? " (crash)" : " (dihentikan sistem)";
+                tampilkanTanpaWeb(R.string.web_berhenti_keterangan, new IllegalStateException("Mesin WebView berhenti berulang kali" + sebab));
+            } else {
+                recreate();
+            }
             return true;
         }
     }
@@ -396,7 +482,7 @@ public class MainActivity extends Activity {
         if (layarPenuh == null) return;
         akar.removeView(layarPenuh);
         layarPenuh = null;
-        web.setVisibility(View.VISIBLE);
+        if (!webMati) web.setVisibility(View.VISIBLE);
         bilahSistem(true);
         if (tutupLayarPenuh != null) tutupLayarPenuh.onCustomViewHidden();
         tutupLayarPenuh = null;

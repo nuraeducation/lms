@@ -10,4 +10,14 @@
     <string name="kanal_pesan_ket">Pesan dari trainer dan admin, serta pemberitahuan jadwal dan PTS.</string>
     <string name="kanal_pengingat">Pengingat les</string>
     <string name="kanal_pengingat_ket">Pengingat otomatis beberapa jam sebelum kelas atau sesi PTS dimulai.</string>
+    <string name="galat_judul">Nura LMS sempat berhenti</string>
+    <string name="galat_keterangan">Aplikasi tertutup sendiri saat terakhir dibuka. Kirim tangkapan layar pesan ini ke pengelola LMS agar dapat diperbaiki.</string>
+    <string name="salin_detail">Salin detail</string>
+    <string name="tutup">Tutup</string>
+    <string name="detail_disalin">Detail disalin</string>
+    <string name="tanpa_web_judul">Tampilan LMS tidak dapat dibuka</string>
+    <string name="tanpa_web_keterangan">Komponen Android System WebView di HP ini tidak tersedia, sedang diperbarui, atau dimatikan. Perbarui (atau aktifkan) Android System WebView dan Google Chrome di Play Store, lalu buka aplikasi ini lagi. Sementara itu, LMS dapat dibuka di browser.</string>
+    <string name="web_berhenti_keterangan">Mesin tampilan (Android System WebView) berhenti berulang kali di HP ini. Perbarui Android System WebView dan Google Chrome di Play Store, mulai ulang HP, lalu buka aplikasi ini lagi. Sementara itu, LMS dapat dibuka di browser.</string>
+    <string name="perbarui_webview">Perbarui WebView</string>
+    <string name="buka_di_browser">Buka di browser</string>
 </resources>

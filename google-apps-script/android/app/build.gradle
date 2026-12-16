@@ -27,7 +27,7 @@ android {
         targetSdk 36
         // Rilis dari GitHub Actions mengisi keduanya (versionCode harus selalu naik agar HP mau memperbarui aplikasi).
         versionCode Integer.parseInt(System.getenv("NURA_VERSION_CODE") ?: "1")
-        versionName System.getenv("NURA_VERSION_NAME") ?: "1.0.0"
+        versionName System.getenv("NURA_VERSION_NAME") ?: "1.1.0"
         buildConfigField "String", "WEB_URL", "\"${webUrl}\""
         buildConfigField "String", "HOST_TAMBAHAN", "\"${hostTambahan}\""
     }
@@ -51,7 +51,7 @@ android {
         release {
             minifyEnabled true
             shrinkResources true
-            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt")
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
             if (berkasKunci) signingConfig signingConfigs.release
         }
     }

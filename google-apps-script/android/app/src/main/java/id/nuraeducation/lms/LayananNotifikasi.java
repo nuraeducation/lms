@@ -66,7 +66,8 @@ public class LayananNotifikasi extends JobService {
             boolean ulang = false;
             try {
                 periksa(getApplicationContext());
-            } catch (IOException | RuntimeException e) {
+            } catch (IOException | RuntimeException | LinkageError e) {
+                // LinkageError: API yang berbeda di sebagian ROM HP; pemeriksaan tidak boleh menutup aplikasi.
                 ulang = p.getJobId() == JOB_AWAL; // pemeriksaan berkala cukup menunggu putaran berikutnya
             } finally {
                 jobFinished(p, ulang);
