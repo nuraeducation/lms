@@ -36,7 +36,7 @@ describe("Nura LMS — API server (Apps Script tiruan)", () => {
     const publik = Object.keys(g.ctx)
       .filter((k) => typeof g.ctx[k] === "function" && !k.endsWith("_"))
       .sort();
-    assert.deepEqual(publik, ["api", "cekVersi", "doGet", "doPost", "include", "menuBuatJadwal", "menuPemeliharaan", "menuRotasiUlang", "menuSandiAdmin", "menuTautan", "menuWhatsApp", "onEdit", "onOpen", "otomasiHarian", "otomasiMingguan", "otomasiWhatsApp", "setup"]);
+    assert.deepEqual(publik, ["api", "cekVersi", "doGet", "doPost", "include", "menuBuatJadwal", "menuPemeliharaan", "menuRotasiUlang", "menuSandiAdmin", "menuTautan", "menuWhatsApp", "onEdit", "onOpen", "otomasiHarian", "otomasiMingguan", "otomasiPengingat", "otomasiWhatsApp", "setup"]);
     // setup & menu ditolak bila dipanggil pengunjung web (tanpa identitas Google pemilik/editor)
     g.users.active = "";
     assert.throws(() => g.ctx.setup(), /pemilik\/editor/);
@@ -403,10 +403,11 @@ describe("Nura LMS — API server (Apps Script tiruan)", () => {
   it("otomasi: memasang/melepas pemicu waktu dan menjalankan otomasi mingguan", () => {
     const st = ok(g.call("admin.otomasi.atur", s.admin, { mingguan: true, hariMingguan: 7, jamMingguan: 20, harian: true, jamHarian: 1 }));
     assert.equal(st.mingguan && st.harian, true);
-    assert.deepEqual(g.triggers.map((t) => t.fn).sort(), ["otomasiHarian", "otomasiMingguan"]);
+    // otomasiPengingat (pengingat les 10 menit) sudah dipasang oleh setup dan tidak tersentuh pengaturan ini.
+    assert.deepEqual(g.triggers.map((t) => t.fn).sort(), ["otomasiHarian", "otomasiMingguan", "otomasiPengingat"]);
     assert.equal(g.triggers.find((t) => t.fn === "otomasiMingguan").day, "SUNDAY");
     ok(g.call("admin.otomasi.atur", s.admin, { mingguan: false, harian: true, jamHarian: 2 }));
-    assert.deepEqual(g.triggers.map((t) => t.fn), ["otomasiHarian"]);
+    assert.deepEqual(g.triggers.map((t) => t.fn).sort(), ["otomasiHarian", "otomasiPengingat"]);
     const hasil = g.ctx.otomasiMingguan();
     assert.equal(typeof hasil.dibuat, "number");
     const peng = ok(g.call("admin.pengaturan", s.admin, {}));

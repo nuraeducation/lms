@@ -168,6 +168,18 @@ self.addEventListener("fetch", (e) => {
   }
   e.respondWith(caches.match(r).then((ada) => ada || fetch(r)));
 });
+// Notifikasi perangkat diketuk: buka LMS (atau tampilkan jendela yang sudah terbuka) di halaman Notifikasi.
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((cs) => {
+      const c = cs.find((x) => x.url.startsWith(self.registration.scope));
+      if (!c) return self.clients.openWindow("./#notifikasi");
+      c.postMessage({ nura: "buka-notifikasi" });
+      return c.focus();
+    }),
+  );
+});
 `,
 );
 fs.writeFileSync(path.join(keluaran, ".nojekyll"), "");

@@ -32,6 +32,9 @@ function daftarRute_() {
     'notif.kirim': { peran: STAF, fn: notifKirim_ },
     'notif.terkirim': { peran: STAF, fn: notifTerkirim_ },
     'notif.hapus': { peran: STAF, tulis: true, fn: notifHapus_ },
+    'notif.pengingat': { peran: HANYA_ADMIN, fn: notifPengingat_ },
+    'notif.pengingat.simpan': { peran: HANYA_ADMIN, tulis: true, fn: notifPengingatSimpan_ },
+    'notif.pengingat.jalankan': { peran: HANYA_ADMIN, fn: notifPengingatJalankan_ },
     // Unggah lampiran (tanpa kunci: tidak menulis ke database, hanya ke Google Drive)
     'file.unggah': { peran: SEMUA, fn: fileUnggah_ },
     'file.bertahap.mulai': { peran: SEMUA, fn: fileBertahapMulai_ },

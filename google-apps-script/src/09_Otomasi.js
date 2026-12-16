@@ -5,6 +5,12 @@
 
 var PEMICU = { mingguan: 'otomasiMingguan', harian: 'otomasiHarian' };
 
+/**
+ * Pemicu berkala setiap 10 menit: pengingat les di aplikasi & HP, pengingat & antrean WhatsApp.
+ * `lama` = nama pemicu sebelum v1.10 (hanya WhatsApp); bila masih ada, diganti otomatis.
+ */
+var PEMICU_BERKALA = { fungsi: 'otomasiPengingat', lama: 'otomasiWhatsApp', menit: 10, cache: 'pemicuBerkalaOk' };
+
 function jumlahSiswaPerKelas_() {
   var out = {};
   dbSemua_('Pengguna').forEach(function (u) {
@@ -189,9 +195,114 @@ function otomasiHarian() {
   }
 }
 
+/**
+ * Satu putaran otomasi berkala (pemicu 10 menit): buat pengingat les di aplikasi yang jatuh tempo, buat
+ * pengingat WhatsApp (bila aktif), lalu kirim antrean WhatsApp. now dapat diisi untuk pengujian.
+ */
+function jalankanBerkala_(user, now) {
+  var set = pengaturanSemua_();
+  var aplikasi = [];
+  var wa = [];
+  // Pemeriksaan awal dengan data tembolok (tanpa kunci): kebanyakan putaran tidak punya pengingat yang jatuh
+  // tempo, jadi pengguna lain tidak perlu menunggu kunci. Bila ada, diperiksa ulang dengan data segar di dalam kunci.
+  var cekAplikasi = set.notif.pengingat.aktif && notifPengingatJatuhTempo_(set, now || Date.now()).due.length > 0;
+  if (cekAplikasi || set.wa.aktif) {
+    waDalamKunci_(function () {
+      if (cekAplikasi) aplikasi = notifBuatPengingat_(set, now);
+      if (set.wa.aktif) wa = waBuatPengingat_(set, now);
+    });
+  }
+  // Antrean WhatsApp hanya diperiksa bila gateway pernah diatur (hemat waktu bila WhatsApp tidak dipakai).
+  var pakaiWa = set.wa.aktif || !!waToken_() || !!set.wa.urlKustom;
+  var kirim = pakaiWa ? waProsesAntrean_({}) : { terkirim: 0, gagal: 0, rincian: [] };
+  PropertiesService.getScriptProperties().setProperty(WA.PROP_TERAKHIR, sekarangIso_());
+  var hasil = {
+    pengingatAplikasi: aplikasi.length,
+    penerimaPengingat: aplikasi.reduce(function (a, x) { return a + x.penerima; }, 0),
+    pengingatDibuat: wa.length,
+    terkirim: kirim.terkirim,
+    gagal: kirim.gagal,
+  };
+  if (aplikasi.length || wa.length || kirim.terkirim || kirim.gagal || user) {
+    waDalamKunci_(function () { catatLog_(user || null, 'OTOMASI_BERKALA', hasil); });
+  }
+  hasil.rincian = kirim.rincian;
+  return hasil;
+}
+
+/** Dipanggil pemicu waktu setiap 10 menit. */
+function otomasiPengingat() {
+  dbReset_();
+  try {
+    return jalankanBerkala_(null);
+  } finally {
+    dbReset_();
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Pemicu waktu (trigger)
 // ---------------------------------------------------------------------------
+
+/** Pemicu berkala dibutuhkan bila pengingat les di aplikasi atau pengingat WhatsApp aktif. */
+function perluPemicuBerkala_(set) {
+  set = set || pengaturanSemua_();
+  return set.notif.pengingat.aktif || set.wa.aktif;
+}
+
+/** Pemicu berkala yang terpasang (nama baru maupun lama); null bila izin belum diberikan. */
+function pemicuBerkala_() {
+  try {
+    return ScriptApp.getProjectTriggers().filter(function (t) {
+      var f = t.getHandlerFunction();
+      return f === PEMICU_BERKALA.fungsi || f === PEMICU_BERKALA.lama;
+    });
+  } catch (e) {
+    return null;
+  }
+}
+
+function pemicuBerkalaAktif_() {
+  var t = pemicuBerkala_();
+  return !!t && t.length > 0;
+}
+
+/** Pasang (satu saja) atau lepas pemicu berkala 10 menit. */
+function aturPemicuBerkala_(aktif) {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    var f = t.getHandlerFunction();
+    if (f === PEMICU_BERKALA.fungsi || f === PEMICU_BERKALA.lama) ScriptApp.deleteTrigger(t);
+  });
+  if (aktif) ScriptApp.newTrigger(PEMICU_BERKALA.fungsi).timeBased().everyMinutes(PEMICU_BERKALA.menit).create();
+  try {
+    CacheService.getScriptCache().remove(PEMICU_BERKALA.cache);
+  } catch (e) {
+    // abaikan
+  }
+}
+
+/**
+ * Pastikan pemicu berkala terpasang bila dibutuhkan, agar pengingat les langsung berjalan setelah kode diperbarui
+ * tanpa langkah tambahan. Dipanggil saat admin membuka Beranda / Notifikasi → Pengingat les, dan oleh setup.
+ * Tanpa `paksa`, diperiksa paling sering sekali per 30 menit. Tidak pernah melempar galat.
+ */
+function pastikanPemicuBerkala_(paksa) {
+  try {
+    var cache = CacheService.getScriptCache();
+    if (!paksa && cache.get(PEMICU_BERKALA.cache)) return true;
+    var ada = pemicuBerkala_();
+    if (ada === null) return false;
+    var perlu = perluPemicuBerkala_();
+    var rapi = ada.length === 1 && ada[0].getHandlerFunction() === PEMICU_BERKALA.fungsi;
+    if (perlu && !rapi) aturPemicuBerkala_(true);
+    cache.put(PEMICU_BERKALA.cache, '1', 1800);
+    return perlu;
+  } catch (e) {
+    console.warn('Pemicu pengingat belum dapat dipasang: ' + (e && e.message ? e.message : e));
+    return false;
+  }
+}
+
 
 function statusOtomasi_() {
   var props = PropertiesService.getScriptProperties();
@@ -210,6 +321,9 @@ function statusOtomasi_() {
     jamHarian: Number(props.getProperty('OTOMASI_JAM_HARIAN') || 1),
     terakhirMingguan: set.otomasiTerakhirMingguan,
     terakhirHarian: set.otomasiTerakhirHarian,
+    berkala: !!(aktif[PEMICU_BERKALA.fungsi] || aktif[PEMICU_BERKALA.lama]),
+    terakhirBerkala: props.getProperty(WA.PROP_TERAKHIR) || '',
+    pengingat: set.notif.pengingat,
   };
 }
 

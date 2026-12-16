@@ -3,6 +3,7 @@
  */
 
 function adminBeranda_() {
+  pastikanPemicuBerkala_(); // pengingat les langsung berjalan setelah kode diperbarui
   var pengguna = dbSemua_('Pengguna');
   var peta = petaData_();
   var hari = hariIni_();

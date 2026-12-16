@@ -5,7 +5,7 @@
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.9.2',
+  VERSI: '1.10.0',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
@@ -143,7 +143,8 @@ var SKEMA = {
    */
   Notifikasi: {
     kunci: 'id',
-    kolom: ['id', 'jenis', 'judul', 'pesan', 'sasaran', 'sasaranIds', 'pengirimId', 'pengirimNama', 'dibuat', 'tampil', 'tautan', 'waIds', 'tautanId'],
+    // kunci: penanda pengingat les otomatis (agar satu pertemuan tidak diingatkan dua kali)
+    kolom: ['id', 'jenis', 'judul', 'pesan', 'sasaran', 'sasaranIds', 'pengirimId', 'pengirimNama', 'dibuat', 'tampil', 'tautan', 'waIds', 'tautanId', 'kunci'],
     tipe: { sasaranIds: 'list', dibuat: 'ts', tampil: 'ts', waIds: 'list' },
   },
   /** Satu baris per pengguna: notifikasi yang tampil sebelum `terakhir` dianggap sudah dibaca. */
@@ -190,6 +191,9 @@ var PENGATURAN_DEFAULT = {
   ptsInfo: { nilai: '', ket: 'Keterangan PTS yang tampil di halaman siswa (biaya, ketentuan, dsb.)' },
   notifWaTrainer: { nilai: 'TRUE', ket: 'Trainer boleh meneruskan notifikasi ke grup WhatsApp kelasnya (bila WhatsApp aktif)' },
   notifSimpanHari: { nilai: '90', ket: 'Lama notifikasi disimpan sebelum dihapus otomatis, dalam hari (7–365)' },
+  notifPengingatAktif: { nilai: 'TRUE', ket: 'Kirim pengingat les otomatis (notifikasi aplikasi & HP) sebelum setiap pertemuan dimulai' },
+  notifPengingatMenit: { nilai: '180', ket: 'Berapa menit sebelum pertemuan dimulai pengingat les dikirim (30–1440; 180 = 3 jam)' },
+  notifPengingatTrainer: { nilai: 'TRUE', ket: 'Trainer pengajar pertemuan ikut menerima pengingat les' },
   otomasiTerakhirMingguan: { nilai: '', ket: 'Diisi otomatis: waktu terakhir otomasi mingguan berjalan' },
   otomasiTerakhirHarian: { nilai: '', ket: 'Diisi otomatis: waktu terakhir otomasi harian berjalan' },
 };

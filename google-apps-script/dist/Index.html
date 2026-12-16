@@ -292,6 +292,7 @@
   .notif-judul { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .notif-pesan { margin: 4px 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .notif .linkbtn { margin-top: 6px; }
+  .notif-izin { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
   .banner-notif { display: flex; width: 100%; align-items: center; gap: 12px; margin-bottom: 16px; padding: 12px 14px; border: 1px solid #a7e3d3; border-radius: var(--radius); background: var(--brand-soft); color: var(--brand-dark); font: inherit; text-align: left; cursor: pointer; }
   .banner-notif > svg { width: 22px; height: 22px; flex-shrink: 0; }
   .banner-notif .grow { flex: 1; min-width: 0; }
@@ -541,7 +542,7 @@ function rpc(action, payload) {
  * Apps Script baru ikut berubah setelah admin menempel kode baru DAN menerapkan versi baru.
  * Nilai ini harus sama dengan package.json & APP.VERSI (diperiksa tes bundel).
  */
-var VERSI_TAMPILAN = '1.9.2';
+var VERSI_TAMPILAN = '1.10.0';
 
 /** Bandingkan dua versi "1.8.0": hasil -1, 0, atau 1. */
 function bandingVersi(a, b) {
@@ -563,6 +564,7 @@ var FITUR_VERSI = [
   ['1.8.0', 'Ujian CBT serta tipe soal Isian singkat, PG kompleks, dan Benar/Salah'],
   ['1.9.0', 'membaca soal dari PDF/foto'],
   ['1.9.1', 'unggahan file besar dan soal/jawaban sangat panjang'],
+  ['1.10.0', 'pengingat les otomatis 3 jam sebelum kelas'],
 ];
 function fiturMenungguServer() {
   return FITUR_VERSI.filter(function (f) { return serverSebelum(f[0]); }).map(function (f) { return f[1]; });
@@ -1407,7 +1409,8 @@ VIEWS.profil = {
 var NOTIF = { baru: 0, terakhir: '', contoh: null, sudah: false, sibuk: false, waktuCek: 0, timer: 0, uid: '', tidakAda: false };
 var NOTIF_JEDA_MS = 90000;
 var NOTIF_JEDA_MIN_MS = 20000;
-var NOTIF_IKON = { PESAN: '📢', JADWAL: '🗓️', PTS: '🎓', MATERI: '📚', NILAI: '🏆', SISTEM: '🔔' };
+var NOTIF_JEDA_LATAR_MS = 180000; // saat halaman di latar belakang (hanya bila notifikasi perangkat diizinkan)
+var NOTIF_IKON = { PESAN: '📢', JADWAL: '🗓️', PENGINGAT: '⏰', PTS: '🎓', MATERI: '📚', NILAI: '🏆', SISTEM: '🔔' };
 var NOTIF_TAUTAN = { jadwal: 'Lihat jadwal', materi: 'Buka materi', evaluasi: 'Buka evaluasi', nilai: 'Lihat nilai', pts: 'Buka Request PTS' };
 
 function lencanaHtml() { return '<span class="lencana" data-notif-lencana hidden></span>'; }
@@ -1445,7 +1448,11 @@ function serverTanpaNotif(e) {
 
 function cekNotif(paksa) {
   if (!S.user || S.user.wajibGantiSandi || NOTIF.sibuk || NOTIF.tidakAda || !$('#view')) return;
-  if (!paksa && (document.hidden || Date.now() - NOTIF.waktuCek < NOTIF_JEDA_MIN_MS)) return;
+  var latar = document.hidden;
+  if (!paksa) {
+    if (latar && izinNotifPerangkat() !== 'granted') return;
+    if (Date.now() - NOTIF.waktuCek < (latar ? NOTIF_JEDA_LATAR_MS : NOTIF_JEDA_MIN_MS)) return;
+  }
   NOTIF.sibuk = true;
   NOTIF.waktuCek = Date.now();
   var uid = S.user.id;
@@ -1457,6 +1464,7 @@ function cekNotif(paksa) {
     if (r.item.length) NOTIF.contoh = r.item[0];
     aturLencanaNotif(r.baru);
     if (pertama || !r.item.length) return;
+    if (document.hidden) r.item.slice(0, 3).forEach(tampilkanNotifPerangkat);
     if (S.route.name === 'notifikasi') {
       if (!S.route.params.tab || S.route.params.tab === 'masuk') renderView();
       return;
@@ -1476,6 +1484,80 @@ function toastNotif(n) {
   el.onclick = function () { el.remove(); go('notifikasi', {}); };
   wadahToast().appendChild(el);
   setTimeout(function () { el.remove(); }, 10000);
+}
+
+/*
+ * Notifikasi perangkat (browser & aplikasi yang dipasang dari GitHub Pages): selama LMS terbuka tetapi tidak sedang
+ * dilihat (tab lain / latar belakang), notifikasi baru juga muncul sebagai notifikasi sistem. Aplikasi Android memakai
+ * notifikasinya sendiri (window.NuraHP); tampilan dari script.google.com tidak dapat meminta izin ini.
+ */
+function notifPerangkatDidukung() {
+  return !MODE_GAS && 'Notification' in window && !!window.isSecureContext && !(window.NuraHP && window.NuraHP.notifikasi);
+}
+function izinNotifPerangkat() {
+  try {
+    return notifPerangkatDidukung() ? Notification.permission : 'unsupported';
+  } catch (e) {
+    return 'unsupported';
+  }
+}
+function tampilkanNotifPerangkat(n) {
+  if (izinNotifPerangkat() !== 'granted') return;
+  var judul = (NOTIF_IKON[n.jenis] || '🔔') + ' ' + n.judul;
+  var opsi = { body: String(n.pesan || '').slice(0, 240), tag: 'nura-' + n.id, icon: 'icon-192.png', badge: 'favicon-32.png', data: { url: './#notifikasi' } };
+  var cadangan = function () {
+    try {
+      var x = new Notification(judul, opsi);
+      x.onclick = function () { window.focus(); go('notifikasi', {}); x.close(); };
+    } catch (e) { /* mis. Chrome Android hanya lewat service worker */ }
+  };
+  if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+    navigator.serviceWorker.getRegistration().then(function (reg) {
+      if (reg && reg.showNotification) return reg.showNotification(judul, opsi);
+      cadangan();
+    }).catch(cadangan);
+  } else cadangan();
+}
+if (!MODE_GAS && navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
+  navigator.serviceWorker.addEventListener('message', function (e) {
+    if (e.data && e.data.nura === 'buka-notifikasi' && S.user) go('notifikasi', {});
+  });
+}
+function mintaIzinNotifPerangkat() {
+  var selesai = false;
+  var lanjut = function () {
+    if (selesai) return;
+    selesai = true;
+    if (izinNotifPerangkat() === 'granted') {
+      toast('Notifikasi perangkat aktif.', 'ok');
+      tampilkanNotifPerangkat({ id: 'uji', jenis: 'SISTEM', judul: 'Notifikasi aktif', pesan: 'Pesan baru dan pengingat les akan muncul seperti ini.' });
+    }
+    renderView();
+  };
+  try {
+    var p = Notification.requestPermission(lanjut);
+    if (p && p.then) p.then(lanjut, lanjut);
+  } catch (e) {
+    lanjut();
+  }
+}
+function infoNotifPerangkat() {
+  var izin = izinNotifPerangkat();
+  var catatan = function (teks) { return '<p class="muted small" style="margin:-6px 0 12px">' + teks + '</p>'; };
+  if (izin === 'granted') return catatan('🔔 Notifikasi perangkat aktif: pesan baru & pengingat les juga muncul sebagai notifikasi di perangkat ini selama LMS terbuka, walau di tab lain.');
+  if (izin === 'denied') return catatan('🔕 Notifikasi perangkat diblokir untuk situs ini. Izinkan lewat ikon 🔒 di samping alamat situs bila ingin menerimanya.');
+  if (izin === 'default') return '<div class="alert info notif-izin"><span class="grow">🔔 Tampilkan pesan baru & pengingat les sebagai notifikasi di perangkat ini?</span><button type="button" class="btn sm" id="izin-notif">Aktifkan</button></div>';
+  return '';
+}
+
+/** "180" → "3 jam", "90" → "1,5 jam", "45" → "45 menit". */
+function labelMenit(n) {
+  n = Number(n) || 0;
+  return n < 60 ? n + ' menit' : (n % 60 ? String(n / 60).replace('.', ',') : n / 60) + ' jam';
+}
+function infoPengingatLes(menit) {
+  if (!menit) return '';
+  return '<p class="muted small" style="margin:-6px 0 12px">⏰ Pengingat les dikirim otomatis <b>' + labelMenit(menit) + '</b> sebelum setiap kelas dimulai' + (S.user.peran === 'SISWA' ? '' : ' (juga untuk trainer pengajarnya)') + '.</p>';
 }
 
 /** Pita "notifikasi baru" di atas Beranda. */
@@ -1529,10 +1611,11 @@ function infoNotifHp() {
 VIEWS.notifikasi = {
   render: function (el, params) {
     var staf = S.user.peran !== 'SISWA';
-    var tab = staf && (params.tab === 'kirim' || params.tab === 'terkirim') ? params.tab : 'masuk';
+    var admin = S.user.peran === 'ADMIN';
+    var tab = staf && (params.tab === 'kirim' || params.tab === 'terkirim') ? params.tab : admin && params.tab === 'pengingat' ? 'pengingat' : 'masuk';
     var kepala = pageHead('Notifikasi', staf ? 'Pemberitahuan untuk Anda, serta pesan untuk siswa dan kelas.' : 'Pesan dari trainer dan admin, serta pemberitahuan jadwal.',
       staf && tab !== 'kirim' ? '<button class="btn" id="tulis-notif">' + ikon('kirim') + 'Kirim notifikasi</button>' : '') +
-      (staf ? '<div class="tabs">' + [['masuk', 'Kotak masuk'], ['kirim', 'Kirim'], ['terkirim', 'Terkirim']].map(function (t) {
+      (staf ? '<div class="tabs">' + [['masuk', 'Kotak masuk'], ['kirim', 'Kirim'], ['terkirim', 'Terkirim']].concat(admin ? [['pengingat', '⏰ Pengingat les']] : []).map(function (t) {
         return '<button type="button" data-tab="' + t[0] + '" class="' + (t[0] === tab ? 'active' : '') + '">' + t[1] + '</button>';
       }).join('') + '</div>' : '');
     var pasangKepala = function () {
@@ -1549,11 +1632,13 @@ VIEWS.notifikasi = {
     };
     if (tab === 'kirim') return renderNotifKirim(el, kepala, params, pasangKepala).catch(belumAda);
     if (tab === 'terkirim') return renderNotifTerkirim(el, kepala, pasangKepala).catch(belumAda);
+    if (tab === 'pengingat') return renderNotifPengingat(el, kepala, pasangKepala);
     return rpc('notif.daftar').catch(belumAda).then(function (d) {
       if (!d) return;
-      el.innerHTML = kepala + infoNotifHp() + '<div class="card">' +
+      el.innerHTML = kepala + infoNotifHp() + infoNotifPerangkat() + infoPengingatLes(d.pengingat) + '<div class="card">' +
         (d.item.length ? '<ul class="list notif-list">' + d.item.map(itemNotifHtml).join('') + '</ul>' : kosongHtml('Belum ada notifikasi.')) + '</div>';
       pasangKepala();
+      if ($('#izin-notif', el)) $('#izin-notif', el).onclick = mintaIzinNotifPerangkat;
       $all('[data-tautan]', el).forEach(function (b) { b.onclick = function () { bukaTautanNotif(b.dataset.tautan, b.dataset.tautanId); }; });
       if (d.terakhir && d.terakhir > NOTIF.terakhir) NOTIF.terakhir = d.terakhir;
       NOTIF.sudah = true;
@@ -1696,6 +1781,76 @@ function renderNotifTerkirim(el, kepala, pasangKepala) {
         });
       };
     });
+  });
+}
+
+/* Notifikasi → Pengingat les (admin) */
+var PENGINGAT_STATUS = {
+  TERKIRIM: ['b-ok', 'Terkirim'],
+  SEGERA: ['b-info', 'Dikirim ≤ 10 menit'],
+  MENUNGGU: ['b-brand', 'Terjadwal'],
+  LEWAT: ['', 'Sudah dimulai'],
+  TANPA_PENERIMA: ['b-warn', 'Tidak ada siswa aktif'],
+  NONAKTIF: ['', 'Pengingat nonaktif'],
+};
+var PENGINGAT_MENIT = [30, 60, 90, 120, 180, 240, 300, 360, 720, 1440];
+
+function renderNotifPengingat(el, kepala, pasangKepala) {
+  return rpc('notif.pengingat').then(function (d) {
+    var menitOpsi = PENGINGAT_MENIT.indexOf(d.menit) < 0 ? PENGINGAT_MENIT.concat([d.menit]).sort(function (a, b) { return a - b; }) : PENGINGAT_MENIT;
+    var kondisi = !d.aktif ? alertHtml('Pengingat les sedang <b>nonaktif</b>. Siswa tidak menerima pengingat sebelum kelas.', 'warn')
+      : !d.pemicuAktif ? alertHtml('Pemicu otomatis belum terpasang, jadi pengingat belum terkirim sendiri. Klik <b>Simpan</b> sekali untuk memasangnya (bila diminta, berikan izin di Google).', 'warn')
+      : alertHtml('✅ Berjalan otomatis setiap 10 menit' + (d.terakhir ? ' · terakhir ' + fmtWaktu(d.terakhir) : '') + '.', 'ok');
+    var baris = d.jadwal.map(function (x) {
+      var st = PENGINGAT_STATUS[x.status] || ['', x.status];
+      return '<tr><td><b>' + esc(x.kelas) + '</b><div class="small muted">' + esc(x.mapel) + (x.trainer ? ' · ' + esc(x.trainer) : '') + '</div></td>' +
+        '<td class="nowrap">' + fmtTgl(x.tanggal, { tanpaTahun: true }) + '<div class="small muted">' + esc(x.jam) + '</div></td>' +
+        '<td class="nowrap">' + fmtWaktu(x.kirim) + '</td>' +
+        '<td><span class="badge ' + st[0] + '">' + st[1] + '</span></td>' +
+        '<td class="nowrap">' + x.penerima + ' orang' + (x.status === 'TERKIRIM' ? '<div class="small muted">dilihat ' + x.dilihat + '</div>' : '') + '</td></tr>';
+    }).join('');
+    el.innerHTML = kepala + '<div class="grid g2"><div class="card"><div class="card-head"><h2>⏰ Pengingat les otomatis</h2></div><div class="card-body"><form class="form" id="form-pengingat">' +
+      kondisi +
+      '<label class="check"><input type="checkbox" name="aktif"' + (d.aktif ? ' checked' : '') + '><span><b>Kirim pengingat sebelum setiap kelas dimulai</b><br><span class="muted small">Muncul di lonceng notifikasi aplikasi, dan sebagai notifikasi HP di aplikasi Android walau aplikasi ditutup.</span></span></label>' +
+      '<label class="field"><span>Waktu pengingat</span><select class="input" name="menit">' + menitOpsi.map(function (n) {
+        return '<option value="' + n + '"' + (n === d.menit ? ' selected' : '') + '>' + labelMenit(n) + ' sebelum kelas dimulai</option>';
+      }).join('') + '</select></label>' +
+      '<label class="check"><input type="checkbox" name="trainer"' + (d.trainer ? ' checked' : '') + '><span>Trainer pengajar ikut menerima pengingat</span></label>' +
+      '<div class="actions"><button class="btn" type="submit">Simpan</button><button class="btn out" type="button" id="periksa-pengingat"' + (d.aktif ? '' : ' disabled') + '>Periksa & kirim sekarang</button></div>' +
+      '</form></div></div>' +
+      '<div class="card"><div class="card-head"><h2>Cara kerja</h2></div><div class="card-body small stack">' +
+      '<p>Setiap 10 menit server memeriksa jadwal. Pertemuan yang akan dimulai dalam ' + labelMenit(d.menit) + ' dan belum diingatkan langsung dikirimi pengingat ke <b>siswa kelas itu</b>' + (d.trainer ? ' dan <b>trainer pengajarnya</b>' : '') + '. Sesi PTS diingatkan ke siswa & trainernya saja.</p>' +
+      '<p>Isi pengingat: jam, mata pelajaran, ruang & lokasi, trainer, serta catatan pertemuan. Pertemuan kelas yang sama yang berurutan (jeda ≤ 30 menit) digabung dalam satu pengingat.</p>' +
+      '<p>Pertemuan yang <b>dibatalkan</b> tidak diingatkan. Bila jadwal <b>dipindah</b>, pengingat dikirim lagi sesuai waktu barunya.</p>' +
+      '<p class="muted">Pengingat ke grup WhatsApp kelas diatur terpisah di menu WhatsApp.</p></div></div></div>' +
+      '<div class="card" style="margin-top:16px"><div class="card-head"><h2>Jadwal pengingat</h2><span class="muted small">pertemuan 2 hari ke depan</span></div>' +
+      (d.jadwal.length ? '<div class="table-wrap"><table class="t kartu-hp"><thead><tr><th>Kelas</th><th>Pertemuan</th><th>Pengingat</th><th>Status</th><th>Penerima</th></tr></thead><tbody>' + baris + '</tbody></table></div>'
+        : '<div class="card-body">' + kosongHtml('Tidak ada pertemuan dalam 2 hari ke depan.') + '</div>') + '</div>';
+    pasangKepala();
+    var f = $('#form-pengingat', el);
+    f.onsubmit = function (e) {
+      e.preventDefault();
+      var data = bacaForm(f);
+      sibuk($('button[type=submit]', f), function () {
+        return rpc('notif.pengingat.simpan', { aktif: !!data.aktif, menit: Number(data.menit), trainer: !!data.trainer }).then(function (s) {
+          toast(s.aktif ? 'Pengingat les aktif: ' + labelMenit(s.menit) + ' sebelum kelas.' : 'Pengingat les dimatikan.', 'ok');
+          renderView();
+        });
+      });
+    };
+    $('#periksa-pengingat', el).onclick = function () {
+      var b = this;
+      sibuk(b, function () {
+        return rpc('notif.pengingat.jalankan', {}).then(function (r) {
+          toast(r.dibuat ? r.dibuat + ' pengingat dikirim ke ' + r.penerima + ' orang.' : 'Tidak ada pengingat yang jatuh tempo saat ini.', 'ok');
+          renderView();
+        });
+      });
+    };
+  }).catch(function (e) {
+    if (!serverTanpaNotif(e)) throw e;
+    el.innerHTML = kepala + alertHtml('Server LMS belum mendukung pengingat les otomatis (perlu versi 1.10). Perbarui kode Apps Script:', 'warn') + '<div class="card" style="margin-top:12px"><div class="card-body">' + langkahPerbaruiServer() + '</div></div>';
+    pasangKepala();
   });
 }
 
@@ -6837,6 +6992,7 @@ VIEWS.pengaturan = {
         '<label class="check"><input type="checkbox" name="notifWaTrainer"' + (p.notif.waTrainer ? ' checked' : '') + '><span>Trainer boleh meneruskan notifikasi ke grup WhatsApp kelasnya<br><span class="muted small">Berlaku bila pengingat WhatsApp aktif. Admin selalu boleh.</span></span></label>' +
         '<label class="field"><span>Simpan notifikasi selama</span><select class="input" name="notifSimpanHari">' + [30, 60, 90, 180, 365].map(function (n) { return '<option value="' + n + '"' + (n === p.notif.simpanHari ? ' selected' : '') + '>' + n + ' hari</option>'; }).join('') +
         ([30, 60, 90, 180, 365].indexOf(p.notif.simpanHari) < 0 ? '<option value="' + p.notif.simpanHari + '" selected>' + p.notif.simpanHari + ' hari</option>' : '') + '</select><small>Notifikasi yang lebih lama dihapus oleh pemeliharaan harian.</small></label>' +
+        (p.notif.pengingat ? '<p class="small">⏰ Pengingat les otomatis: <b>' + (p.notif.pengingat.aktif ? labelMenit(p.notif.pengingat.menit) + ' sebelum kelas dimulai' : 'nonaktif') + '</b> · <button type="button" class="linkbtn" id="ke-pengingat">Atur di Notifikasi → Pengingat les</button></p>' : '') +
         '<div><button class="btn" type="submit">Simpan pengaturan</button></div></form></div></div>' +
         '<div class="stack"><div class="card"><div class="card-head"><h2>Otomasi terjadwal</h2></div><div class="card-body"><form class="form" id="form-oto">' +
         '<label class="check"><input type="checkbox" name="mingguan"' + (o.mingguan ? ' checked' : '') + '><span><b>Buat jadwal & rotasi ruang mingguan</b><br><span class="muted small">Menambah pertemuan untuk minggu-minggu ke depan sesuai pola.</span></span></label>' +
@@ -6845,7 +7001,9 @@ VIEWS.pengaturan = {
         '<label class="check"><input type="checkbox" name="harian"' + (o.harian ? ' checked' : '') + '><span><b>Pemeliharaan harian</b><br><span class="muted small">Menandai pertemuan selesai, menutup kuis yang waktunya habis, membersihkan sesi & log.</span></span></label>' +
         '<label class="field"><span>Jam (perkiraan)</span><select class="input" name="jamHarian">' + jamOpsi(o.jamHarian) + '</select></label>' +
         '<div class="actions"><button class="btn" type="submit">Simpan otomasi</button><button class="btn out" type="button" data-jalankan="mingguan">Jalankan jadwal sekarang</button><button class="btn out" type="button" data-jalankan="harian">Jalankan pemeliharaan</button></div>' +
-        '<p class="muted small">Terakhir berjalan — mingguan: ' + (o.terakhirMingguan ? fmtWaktu(o.terakhirMingguan) : '–') + ' · harian: ' + (o.terakhirHarian ? fmtWaktu(o.terakhirHarian) : '–') + '</p></form></div></div>' +
+        '<p class="muted small">Terakhir berjalan — mingguan: ' + (o.terakhirMingguan ? fmtWaktu(o.terakhirMingguan) : '–') + ' · harian: ' + (o.terakhirHarian ? fmtWaktu(o.terakhirHarian) : '–') + '</p>' +
+        (o.berkala !== undefined ? '<p class="muted small">Pengingat les & WhatsApp (setiap 10 menit): <b>' + (o.berkala ? 'aktif' : 'tidak aktif') + '</b>' + (o.terakhirBerkala ? ' · terakhir ' + fmtWaktu(o.terakhirBerkala) : '') + '</p>' : '') +
+        '</form></div></div>' +
         '<div class="card"><div class="card-head"><h2>Data awal Nura Education</h2></div><div class="card-body stack small">' +
         '<p>Membuat akun 7 trainer (Mr. Miswar, Mr. Asmar, Ms. Wahyuni, Mr. Yoga, Riana, Ms. Novita, Ms. Meylissa), ruang Ruang 1, Ruang 4, Teras Cafe (utama) & Ruang 2 (cadangan), serta pengampu tiap mapel. Aman dijalankan ulang.</p>' +
         '<div class="actions"><button class="btn sec sm" type="button" id="data-awal">Isi data awal Nura</button></div></div></div>' +
@@ -6871,6 +7029,7 @@ VIEWS.pengaturan = {
         });
       };
       $('#data-awal', el).onclick = isiDataAwalNura;
+      if ($('#ke-pengingat', el)) $('#ke-pengingat', el).onclick = function () { go('notifikasi', { tab: 'pengingat' }); };
       var fo = $('#form-oto', el);
       fo.onsubmit = function (e) {
         e.preventDefault();

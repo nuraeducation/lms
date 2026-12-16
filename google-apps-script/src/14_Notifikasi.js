@@ -4,7 +4,9 @@
  * Isi:
  *   - pesan dari trainer/admin (mis. "jadwal malam ini", libur, pengumuman), bisa dijadwalkan dan
  *     bisa diteruskan ke grup WhatsApp kelas;
- *   - pemberitahuan otomatis: perubahan/pembatalan pertemuan dan status permintaan PTS.
+ *   - pemberitahuan otomatis: perubahan/pembatalan pertemuan dan status permintaan PTS;
+ *   - pengingat les otomatis: beberapa jam (bawaan 3 jam) sebelum setiap pertemuan dimulai, untuk siswa kelas
+ *     dan trainer pengajarnya. Dibuat oleh pemicu waktu berkala (otomasiPengingat, setiap 10 menit).
  *
  * Penyimpanan:
  *   - tab Notifikasi: satu baris per pesan beserta sasarannya (SEMUA / PERAN / KELAS / PENGGUNA);
@@ -26,6 +28,9 @@ var NOTIF = {
   SASARAN: ['SEMUA', 'PERAN', 'KELAS', 'PENGGUNA'],
   TAUTAN: ['', 'jadwal', 'materi', 'evaluasi', 'nilai', 'pts'],
   JAM_MALAM: '18:00',
+  GABUNG_MENIT: 30, // pertemuan kelas yang sama yang menyambung (jeda ≤ 30 menit) diingatkan sekaligus
+  JAM_DEPAN_PENGINGAT: 48, // jangkauan daftar "jadwal pengingat" di halaman admin
+  MAKS_DAFTAR_PENGINGAT: 80,
 };
 
 function notifMs_(iso) {
@@ -155,6 +160,8 @@ function notifDaftar_(ctx) {
     baru: semua.filter(function (n) { return notifMs_(n.tampil) > batas; }).length,
     terakhir: semua.length ? semua[0].tampil : '',
     bolehKirim: u.peran !== PERAN.SISWA,
+    // Menit sebelum kelas pengingat les dikirim (0 = pengingat dimatikan), untuk keterangan di halaman.
+    pengingat: (function (p) { return p.aktif ? p.menit : 0; })(pengaturanSemua_().notif.pengingat),
   };
 }
 
@@ -310,7 +317,8 @@ function notifTerkirim_(ctx) {
   var u = ctx.user;
   var admin = u.peran === PERAN.ADMIN;
   var now = Date.now();
-  var daftar = dbFilter_('Notifikasi', function (n) { return admin || n.pengirimId === u.id; })
+  // Pengingat les otomatis tidak ikut di sini (jumlahnya banyak); lihat tab Pengingat les.
+  var daftar = dbFilter_('Notifikasi', function (n) { return n.jenis !== 'PENGINGAT' && (admin || n.pengirimId === u.id); })
     .sort(function (a, b) { return notifMs_(b.dibuat) - notifMs_(a.dibuat) || notifUrutBaru_(a, b); })
     .slice(0, NOTIF.MAKS_TERKIRIM);
   var peta = petaData_();
@@ -487,4 +495,214 @@ function notifPangkas_() {
     'Notifikasi',
     dbFilter_('Notifikasi', function (n) { return notifMs_(n.tampil || n.dibuat) < batas; }).map(function (n) { return n.id; }),
   );
+}
+
+
+// ---------------------------------------------------------------------------
+// Pengingat les otomatis (pemicu waktu berkala, lihat jalankanBerkala_ di 09_Otomasi.js)
+// ---------------------------------------------------------------------------
+
+/** Kunci pertemuan yang sudah pernah diingatkan -> notifikasinya. */
+function notifPetaPengingat_() {
+  var peta = {};
+  dbSemua_('Notifikasi').forEach(function (n) {
+    if (n.jenis !== 'PENGINGAT' || !n.kunci) return;
+    String(n.kunci).split(/\s+/).forEach(function (k) { if (k) peta[k] = n; });
+  });
+  return peta;
+}
+
+function notifKunciPertemuan_(m) {
+  return 'PL|' + m.id + '|' + m.tanggal + '|' + m.mulai;
+}
+
+/** Siswa aktif per kelas. */
+function notifSiswaPerKelas_(pengguna) {
+  var out = {};
+  pengguna.forEach(function (u) {
+    if (u.peran !== PERAN.SISWA || !u.aktif) return;
+    (u.kelasIds || []).forEach(function (k) { (out[k] = out[k] || []).push(u.id); });
+  });
+  return out;
+}
+
+/** Penerima satu pengingat: siswa kelas (atau siswa PTS) + trainer pengajarnya bila diaktifkan. */
+function notifPenerimaPengingat_(x, list, petaPengguna, siswaKelas, set) {
+  var ids = x.pts ? [x.siswaId] : (siswaKelas[x.kelasId] || []).slice();
+  if (set.notif.pengingat.trainer) list.forEach(function (m) { if (m.trainerId) ids.push(m.trainerId); });
+  return unik_(ids).filter(function (id) { return petaPengguna[id] && petaPengguna[id].aktif; });
+}
+
+/** "hari ini" / "besok" / "Senin, 7 Desember 2026" relatif terhadap tanggal hariAcuan. */
+function notifKataHari_(tanggal, hariAcuan) {
+  if (tanggal === hariAcuan) return 'hari ini';
+  if (tanggal === logicAddDays_(hariAcuan, 1)) return 'besok';
+  return HARI[logicWeekday_(tanggal)] + ', ' + logicTanggalPanjang_(tanggal);
+}
+
+/** Judul & isi pengingat untuk satu atau beberapa pertemuan berurutan. */
+function notifIsiPengingat_(x, list, peta, now) {
+  var hariAcuan = Utilities.formatDate(new Date(now), zonaWaktu_(), 'yyyy-MM-dd');
+  var d0 = waDataPertemuan_(list[0], peta);
+  var siswa = x.pts ? namaDari_(peta.pengguna, x.siswaId) : '';
+  var kapan = notifKataHari_(x.tanggal, hariAcuan);
+  var judul = (x.pts ? 'Pengingat PTS ' : 'Pengingat les ') + kapan + ' pukul ' + d0.mulai + ' — ' + (x.pts ? d0.mapel : d0.kelas);
+  var baris = list.map(function (m) {
+    var d = waDataPertemuan_(m, peta);
+    return '• ' + d.jam + ' · ' + d.mapel +
+      '\n   📍 ' + d.ruang + (d.lokasi ? ' (' + d.lokasi + ')' : '') + (d.trainer !== '-' ? ' · 👤 ' + d.trainer : '') +
+      (d.catatan ? '\n   📝 ' + d.catatan : '');
+  });
+  var pembuka = (x.pts ? 'Private Tutoring Session' + (siswa ? ' untuk ' + siswa : '') : 'Kelas ' + d0.kelas) +
+    ' dimulai ' + logicSisaWaktu_(x.mulaiMs - now) + ' (' + kapan + ', pukul ' + d0.mulai + ').';
+  return {
+    judul: judul,
+    pesan: pembuka + '\n' + baris.join('\n') + '\n\nMohon hadir tepat waktu dan membawa perlengkapan belajar.',
+  };
+}
+
+/** Pengingat les yang jatuh tempo menurut data saat ini: {due, kandidat}. */
+function notifPengingatJatuhTempo_(set, now) {
+  var menit = set.notif.pengingat.menit;
+  var tz = zonaWaktu_();
+  var dari = Utilities.formatDate(new Date(now), tz, 'yyyy-MM-dd');
+  var sampai = Utilities.formatDate(new Date(now + menit * 60000), tz, 'yyyy-MM-dd');
+  var kandidat = dbFilter_('Pertemuan', function (m) { return m.tanggal >= dari && m.tanggal <= sampai; });
+  if (!kandidat.length) return { due: [], kandidat: kandidat };
+  var sent = {};
+  Object.keys(notifPetaPengingat_()).forEach(function (k) { sent[k] = true; });
+  var due = logicPengingatLes_({
+    meetings: kandidat,
+    classes: indeksBy_(dbSemua_('Kelas')),
+    now: now,
+    toMs: waMs_,
+    menit: menit,
+    gabungMenit: NOTIF.GABUNG_MENIT,
+    sent: sent,
+  });
+  return { due: due, kandidat: kandidat };
+}
+
+/**
+ * Buat pengingat les yang jatuh tempo (panggil di dalam kunci). now dapat diisi untuk pengujian.
+ * Mengembalikan daftar notifikasi yang dibuat: [{id, penerima, pertemuanIds}].
+ */
+function notifBuatPengingat_(set, now) {
+  now = now || Date.now();
+  var j = notifPengingatJatuhTempo_(set, now);
+  var due = j.due;
+  var kandidat = j.kandidat;
+  if (!due.length) return [];
+  var peta = petaData_();
+  var siswaKelas = notifSiswaPerKelas_(dbSemua_('Pengguna'));
+  var byId = indeksBy_(kandidat);
+  var hasil = [];
+  due.forEach(function (x) {
+    var list = x.pertemuanIds.map(function (id) { return byId[id]; });
+    var penerima = notifPenerimaPengingat_(x, list, peta.pengguna, siswaKelas, set);
+    if (!penerima.length) return; // kelas tanpa siswa aktif: tidak ada yang perlu diingatkan
+    var isi = notifIsiPengingat_(x, list, peta, now);
+    var id = notifBuat_({
+      jenis: 'PENGINGAT',
+      judul: isi.judul,
+      pesan: isi.pesan,
+      sasaran: 'PENGGUNA',
+      sasaranIds: penerima,
+      tautan: 'jadwal',
+      tautanId: '',
+      kunci: x.kunci.join(' '),
+    }, null);
+    hasil.push({ id: id, penerima: penerima.length, pertemuanIds: x.pertemuanIds });
+  });
+  return hasil;
+}
+
+// ---------------------------------------------------------------------------
+// Halaman admin: Notifikasi → Pengingat les
+// ---------------------------------------------------------------------------
+
+function notifStatusPengingat_(now) {
+  now = now || Date.now();
+  var set = pengaturanSemua_();
+  var p = set.notif.pengingat;
+  var tz = zonaWaktu_();
+  var hari = Utilities.formatDate(new Date(now), tz, 'yyyy-MM-dd');
+  var batas = now + NOTIF.JAM_DEPAN_PENGINGAT * 3600000;
+  var sampai = Utilities.formatDate(new Date(batas), tz, 'yyyy-MM-dd');
+  var kelas = indeksBy_(dbSemua_('Kelas'));
+  var peta = petaData_();
+  var siswaKelas = notifSiswaPerKelas_(dbSemua_('Pengguna'));
+  var sudah = notifPetaPengingat_();
+  var dibaca = {};
+  dbSemua_('NotifDibaca').forEach(function (r) { dibaca[r.userId] = notifMs_(r.terakhir); });
+  var jadwal = dbFilter_('Pertemuan', function (m) {
+    if (m.tanggal < hari || m.tanggal > sampai) return false;
+    if (m.status !== 'TERJADWAL' && m.status !== 'KONFLIK') return false;
+    if (m.jenis === 'PTS') return !!m.siswaId;
+    return !!kelas[m.kelasId] && kelas[m.kelasId].aktif !== false;
+  })
+    .map(function (m) { return { m: m, mulai: waMs_(m.tanggal, m.mulai) }; })
+    .filter(function (x) { return x.mulai > now - 3 * 3600000 && x.mulai <= batas; })
+    .sort(function (a, b) { return a.mulai - b.mulai; })
+    .slice(0, NOTIF.MAKS_DAFTAR_PENGINGAT)
+    .map(function (x) {
+      var m = x.m;
+      var pts = m.jenis === 'PTS';
+      var n = sudah[notifKunciPertemuan_(m)];
+      var kirim = x.mulai - p.menit * 60000;
+      var penerima = n ? (n.sasaranIds || []).length
+        : notifPenerimaPengingat_({ pts: pts, siswaId: m.siswaId, kelasId: m.kelasId }, [m], peta.pengguna, siswaKelas, set).length;
+      var status = n ? 'TERKIRIM' : x.mulai <= now ? 'LEWAT' : !penerima ? 'TANPA_PENERIMA' : kirim > now ? 'MENUNGGU' : 'SEGERA';
+      return {
+        pertemuanId: m.id,
+        kelas: pts ? 'PTS · ' + (namaDari_(peta.pengguna, m.siswaId) || 'siswa') : namaDari_(peta.kelas, m.kelasId),
+        mapel: m.mapel || '-',
+        trainer: namaDari_(peta.pengguna, m.trainerId),
+        tanggal: m.tanggal,
+        jam: m.mulai + '–' + m.selesai,
+        kirim: new Date(n ? notifMs_(n.tampil) : kirim).toISOString(),
+        status: p.aktif || n ? status : 'NONAKTIF',
+        penerima: penerima,
+        dilihat: n ? (n.sasaranIds || []).filter(function (id) { return (dibaca[id] || 0) >= notifMs_(n.tampil); }).length : 0,
+      };
+    });
+  return {
+    aktif: p.aktif,
+    menit: p.menit,
+    trainer: p.trainer,
+    pemicuAktif: pemicuBerkalaAktif_(),
+    terakhir: PropertiesService.getScriptProperties().getProperty(WA.PROP_TERAKHIR) || '',
+    sekarang: new Date(now).toISOString(),
+    jadwal: jadwal,
+  };
+}
+
+function notifPengingat_() {
+  pastikanPemicuBerkala_(true);
+  return notifStatusPengingat_();
+}
+
+function notifPengingatSimpan_(ctx) {
+  var p = ctx.payload;
+  var aktif = vBool_(p.aktif);
+  pengaturanSimpan_({
+    notifPengingatAktif: aktif ? 'TRUE' : 'FALSE',
+    notifPengingatMenit: vAngka_(p.menit, 'Waktu pengingat', { wajib: true, bulat: true, min: 30, maks: 1440 }),
+    notifPengingatTrainer: vBool_(p.trainer) ? 'TRUE' : 'FALSE',
+  });
+  aturPemicuBerkala_(perluPemicuBerkala_());
+  catatLog_(ctx.user, 'PENGINGAT_LES_ATUR', { aktif: aktif, menit: Number(p.menit), trainer: vBool_(p.trainer) });
+  return notifStatusPengingat_();
+}
+
+/** Periksa sekarang: buat pengingat yang sudah jatuh tempo tanpa menunggu pemicu berikutnya. */
+function notifPengingatJalankan_(ctx) {
+  var set = pengaturanSemua_();
+  if (!set.notif.pengingat.aktif) gagal_('Pengingat les sedang nonaktif. Aktifkan terlebih dahulu.');
+  var dibuat = waDalamKunci_(function () {
+    var h = notifBuatPengingat_(set);
+    if (h.length) catatLog_(ctx.user, 'PENGINGAT_LES', { dibuat: h.length });
+    return h;
+  });
+  return { dibuat: dibuat.length, penerima: dibuat.reduce(function (a, x) { return a + x.penerima; }, 0), status: notifStatusPengingat_() };
 }

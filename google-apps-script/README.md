@@ -12,7 +12,7 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
 
 > **Aplikasi Android.** Aplikasi **Nura LMS** (±0,2 MB, Android 6 ke atas) membuka tampilan GitHub Pages di dalam aplikasi sendiri dan diterbitkan otomatis di GitHub Releases. Lihat [Aplikasi Android](#aplikasi-android).
 
-> **Notifikasi (versi 1.6).** Trainer dan admin dapat mengirim pemberitahuan, mis. *jadwal malam ini*, langsung ke siswa di aplikasi. Perubahan jadwal dan kabar PTS juga dikirim otomatis. Di aplikasi Android, pemberitahuan muncul di HP walau aplikasi ditutup. Lihat [Notifikasi](#notifikasi).
+> **Notifikasi & pengingat les.** Trainer dan admin dapat mengirim pemberitahuan, mis. *jadwal malam ini*, langsung ke siswa di aplikasi. Perubahan jadwal dan kabar PTS juga dikirim otomatis. Sejak versi 1.10, **siswa dan trainer diingatkan otomatis 3 jam sebelum setiap kelas dimulai** (waktu dapat diubah admin). Di aplikasi Android, pemberitahuan muncul di HP walau aplikasi ditutup. Lihat [Notifikasi](#notifikasi) dan [Pengingat les otomatis](#pengingat-les-otomatis-3-jam-sebelum-kelas).
 
 > **iPhone.** Siswa dapat memasang Nura LMS di layar utama iPhone langsung dari Safari, gratis dan tanpa App Store. Aplikasi iPhone asli juga sudah disiapkan dan lulus uji di simulator; untuk menerbitkannya di App Store/TestFlight dibutuhkan akun Apple Developer. Lihat [Aplikasi iPhone](#aplikasi-iphone).
 
@@ -28,6 +28,7 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
 - **Ujian CBT** (lihat [Ujian CBT](#ujian-cbt)): masuk dengan token dari pengawas, satu soal per layar, panel nomor soal, tombol **Ragu-ragu**, ukuran huruf, sisa waktu, dan jawaban tersimpan otomatis. Hasil menampilkan skor per bagian (mis. TWK/TIU/TKP) beserta ambang batasnya
 - **Request PTS (Private Tutoring Session)**: ajukan sesi privat (mapel, topik, tanggal, jam, durasi 60/90/120 menit, waktu alternatif), pantau statusnya, dan batalkan bila perlu. Sesi yang dijadwalkan admin muncul di jadwal siswa
 - **Notifikasi** dari trainer & admin (mis. jadwal malam ini, kelas libur, pengingat tugas), dengan lencana jumlah pesan baru di menu dan lonceng
+- **Pengingat les otomatis** 3 jam sebelum kelas dimulai: jam, mapel, ruang, trainer, dan catatan pertemuan
 
 **Trainer**
 - Unggah materi (file/tautan/teks) untuk kelas yang diampu, simpan sebagai draf atau terbitkan. **Ubah materi** kapan saja di halaman penyunting tersendiri, salin ke kelas lain, dan beri tahu siswa lewat notifikasi (lihat [Mengelola materi](#mengelola-materi-trainer--admin))
@@ -47,6 +48,7 @@ LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Goo
 - Tombol **Isi data awal Nura** untuk mengisi trainer, ruang, dan pengampu Nura Education sekali klik
 - **Pengingat jadwal tatap muka ke grup WhatsApp kelas** — otomatis & manual (lihat di bawah)
 - **Notifikasi** ke semua pengguna, per peran (semua siswa/trainer/admin), per kelas, atau ke orang tertentu
+- **Pengingat les otomatis** (**Notifikasi → ⏰ Pengingat les**): aktif/nonaktif, berapa jam sebelum kelas, trainer ikut atau tidak, serta daftar pengingat 2 hari ke depan beserta statusnya
 - Pengaturan (termasuk batas ukuran file dan daftar ekstensi yang diblokir), pemicu otomatis (mingguan & harian), dan log aktivitas
 
 ## Jadwal & rotasi ruang: otomatis + manual
@@ -163,7 +165,7 @@ WhatsApp resmi (Cloud API Meta) **tidak dapat mengirim ke grup**, sehingga aplik
 3. Salin **token** perangkat dari dashboard Fonnte.
 4. Di aplikasi: **WhatsApp → Koneksi & jadwal** → tempel token → **Simpan**.
 5. **Grup WhatsApp per kelas → Ambil daftar grup**, lalu pilih ID grup (berakhiran `@g.us`) untuk setiap kelas → **Simpan** → **Uji**. Pastikan pesan uji masuk ke grup.
-6. Centang **Kirim pengingat otomatis**, atur jam H-1 dan waktu hari-H, lalu **Simpan**. Pemicu 10 menit terpasang otomatis.
+6. Centang **Kirim pengingat otomatis**, atur jam H-1 dan waktu hari-H, lalu **Simpan**. Pemicu 10 menit (`otomasiPengingat`, dipakai bersama pengingat les di aplikasi) terpasang otomatis.
 
 > Integrasi Fonnte dibuat berdasarkan format API Fonnte (`POST https://api.fonnte.com/send` dengan header `Authorization: <token>`). Bila Fonnte mengubah API-nya, gunakan tombol **Uji kirim** untuk memeriksa. Pesan galat dari Fonnte ditampilkan apa adanya di riwayat.
 
@@ -323,12 +325,34 @@ Tab **Terkirim** menampilkan jumlah penerima yang sudah melihat (*Dilihat 12/30*
 | Siswa mengajukan PTS | semua admin |
 | Admin menjadwalkan, mengubah, menolak, atau membatalkan PTS | siswa yang meminta dan trainer PTS (termasuk trainer lama bila diganti) |
 
+| Pertemuan kelas/PTS akan dimulai dalam 3 jam ([pengingat les](#pengingat-les-otomatis-3-jam-sebelum-kelas)) | siswa kelas itu (atau siswa PTS) & trainer pengajarnya |
+
 Bagi pengguna baru, notifikasi yang dikirim sebelum akunnya dibuat tidak dihitung sebagai pesan baru. Notifikasi dihapus otomatis setelah 90 hari (dapat diubah menjadi 30–365 hari di **Pengaturan & Otomasi → Notifikasi**).
+
+### Pengingat les otomatis (3 jam sebelum kelas)
+
+Sejak versi 1.10, setiap pertemuan diingatkan otomatis lewat notifikasi aplikasi **3 jam sebelum dimulai**. Contoh yang diterima siswa:
+
+> ⏰ **Pengingat les hari ini pukul 16:00 — X IPA 1**
+> Kelas X IPA 1 dimulai 3 jam lagi (hari ini, pukul 16:00).
+> • 16:00–17:30 · Matematika
+>    📍 Ruang 1 (Lantai 2) · 👤 Mr. Miswar
+>    📝 Bawa kalkulator
+>
+> Mohon hadir tepat waktu dan membawa perlengkapan belajar.
+
+- **Penerima:** siswa aktif di kelas itu dan trainer pengajar pertemuan tersebut. Sesi PTS diingatkan ke siswa & trainer PTS saja. Admin tidak ikut menerima.
+- **Cara kerja:** pemicu Apps Script `otomasiPengingat` memeriksa jadwal **setiap 10 menit**, jadi pengingat tiba antara 3 jam dan 2 jam 50 menit sebelum kelas. Di aplikasi Android, pengingat juga muncul di bilah notifikasi HP (diperiksa sekitar setiap 15 menit).
+- **Tidak dobel & mengikuti perubahan:** setiap pertemuan hanya diingatkan sekali. Pertemuan yang **dibatalkan** tidak diingatkan. Pertemuan yang **dipindah** diingatkan lagi sesuai waktu barunya. Pertemuan kelas yang sama yang berurutan (jeda paling lama 30 menit) digabung dalam satu pengingat.
+- **Pengaturan (admin):** buka **Notifikasi → ⏰ Pengingat les**. Di sana admin dapat menyalakan/mematikan pengingat, memilih waktunya (30 menit sampai 24 jam sebelum kelas; bawaan 3 jam), dan memilih apakah trainer ikut menerima. Halaman yang sama menampilkan **Jadwal pengingat** 2 hari ke depan (*Terjadwal*, *Terkirim* beserta jumlah yang sudah melihat, *Sudah dimulai*). Tombol **Periksa & kirim sekarang** mengirim pengingat yang sudah jatuh tempo tanpa menunggu 10 menit.
+- **Pemicu terpasang otomatis:** setelah kode versi 1.10 diterapkan, pemicu dipasang saat admin membuka **Beranda** atau **Notifikasi → ⏰ Pengingat les**, atau saat `setup` dijalankan. Bila kotak hijau *"Berjalan otomatis setiap 10 menit"* belum tampil, klik **Simpan** sekali di halaman itu dan berikan izin bila Google memintanya.
+- Pengingat ke **grup WhatsApp** kelas tetap diatur terpisah di menu [WhatsApp](#pengingat-jadwal-ke-grup-whatsapp). Keduanya memakai pemicu 10 menit yang sama.
 
 ### Notifikasi di HP
 
 - **Aplikasi Android (versi terbaru):** pesan baru muncul di bilah notifikasi HP walau aplikasi ditutup. Mengetuk notifikasi membuka menu Notifikasi. Android memeriksa pesan baru **sekitar setiap 15 menit** (aturan hemat baterai Android). Pada mode hemat baterai atau HP yang lama tidak dipakai, jedanya bisa lebih lama. Saat pertama dibuka, Android 13 ke atas meminta izin **Izinkan notifikasi**. Bila izin ditolak, menu Notifikasi menampilkan cara mengaktifkannya kembali. Notifikasi HP berhenti saat pengguna keluar (logout).
-- **iPhone & browser:** notifikasi tampil saat LMS dibuka (lencana, pita, kotak kecil). Notifikasi di layar kunci iPhone belum tersedia, karena pengiriman *push* Apple membutuhkan server khusus yang tidak tersedia di Apps Script. Untuk kabar yang harus segera diterima, centang **Teruskan juga ke grup WhatsApp kelas**.
+- **Browser komputer/laptop & aplikasi yang dipasang dari GitHub Pages:** di menu Notifikasi, klik **Aktifkan** pada *"Tampilkan pesan baru & pengingat les sebagai notifikasi di perangkat ini?"*. Selama tab LMS terbuka (walau sedang membuka tab atau aplikasi lain), pesan baru dan pengingat les muncul sebagai notifikasi sistem, diperiksa sekitar setiap 3 menit. Tampilan dari alamat `script.google.com` tidak dapat meminta izin ini; gunakan alamat GitHub Pages.
+- **iPhone:** notifikasi tampil saat LMS dibuka (lencana, pita, kotak kecil). Notifikasi di layar kunci iPhone belum tersedia, karena pengiriman *push* Apple membutuhkan server khusus yang tidak tersedia di Apps Script. Untuk kabar yang harus segera diterima, centang **Teruskan juga ke grup WhatsApp kelas**.
 
 ---
 
@@ -391,6 +415,8 @@ Tempel ulang [`google-apps-script/dist/Kode.gs`](dist/Kode.gs) dan [`google-apps
 1. Klik **Isi data awal Nura**. Bila ruang/trainer Nura sudah dibuat manual, data itu dipakai, tidak digandakan, dan Ruang 2 ditandai cadangan.
 2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
 3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
+
+**Versi 1.10** menambah [pengingat les otomatis](#pengingat-les-otomatis-3-jam-sebelum-kelas): siswa dan trainer pengajar menerima notifikasi **3 jam sebelum setiap kelas dimulai**, diatur admin di **Notifikasi → ⏰ Pengingat les**. Browser di komputer juga dapat menampilkan notifikasi perangkat. **Tempel ulang `Kode.gs` dan `Index.html`, lalu terapkan versi baru** (edit penerapan yang sudah ada, pilih *Versi baru*). Setelah itu buka LMS sebagai admin: pemicu 10 menit dipasang otomatis. Tidak ada izin baru; kolom `kunci` di tab *Notifikasi* dan pengaturan baru ditambahkan otomatis. Pemicu lama `otomasiWhatsApp` (bila ada) diganti otomatis menjadi `otomasiPengingat`.
 
 **Versi 1.9.2**: bila tampilan (GitHub Pages/aplikasi HP) lebih baru daripada server Apps Script, admin & trainer melihat peringatan berisi versi server, fitur yang belum berfungsi, dan langkah memperbaruinya. Soal isian singkat, PG kompleks, benar/salah, dan Ujian CBT tidak lagi gagal dengan pesan *"tipe tidak valid"* tanpa penjelasan; soal tetap ada di halaman sampai server diperbarui. Server juga menerima nama tipe soal lain (mis. *pilihan ganda*, *isian singkat*, *essay*, *uraian*, *benar/salah*). **Tempel ulang `Kode.gs` dan `Index.html`, lalu terapkan versi baru.**
 
@@ -594,7 +620,7 @@ src/
   11_WhatsApp.js    antrean pesan, pengingat H-1/hari-H, kabar perubahan, gateway Fonnte/webhook
   12_DataAwal.js    data awal Nura Education (trainer, ruang utama/cadangan, pengampu)
   13_Pts.js         request Private Tutoring Session (siswa mengajukan, admin menjadwalkan/menolak)
-  14_Notifikasi.js  notifikasi: kirim/jadwalkan/tarik, penerima & hak akses, isian jadwal, pemberitahuan otomatis
+  14_Notifikasi.js  notifikasi: kirim/jadwalkan/tarik, penerima & hak akses, isian jadwal, pemberitahuan otomatis, pengingat les
   15_Cbt.js         ujian CBT: token, simpan otomatis (cache + Sheets), perangkat, pelanggaran, bagian berwaktu, pantau pengawas
   16_ImporSoal.js   konversi PDF/DOC/foto soal menjadi .docx lewat Google Drive (file sementara langsung dihapus)
   17_UnggahBertahap.js unggahan file tanpa batas ukuran: potongan 8 MB langsung ke Google Drive (resumable upload)
@@ -636,7 +662,7 @@ Pratinjau lokal menjalankan kode server yang sama di atas tiruan Google Sheets/D
 - **Jenis & ukuran file**: semua jenis file boleh diunggah, tanpa batas ukuran dan jumlah. Admin dapat memblokir ekstensi tertentu (mis. `exe, bat, apk`) di **Pengaturan & Otomasi**. File di atas 10 MB dikirim bertahap dan membutuhkan layanan **Drive API** (sekali tambah). Batas yang tersisa berasal dari Google: sisa **kuota penyimpanan Google Drive** akun pemasang (15 GB untuk akun gratis, dipakai bersama Gmail & Foto) dan batas 6 menit per eksekusi (tiap potongan 8 MB jauh di bawahnya). Mengunggah file ratusan MB lewat sinyal HP lambat memang lama; untuk video yang sangat besar, YouTube tetap pilihan paling hemat kuota.
 - **Teks panjang**: tidak ada batas karakter untuk soal, pilihan, pembahasan, jawaban, materi, dan umpan balik. Teks di atas 45.000 karakter disimpan terpecah di tab *TeksPanjang* (batas Google Sheets 50.000 karakter per sel). Saat **diekspor ke Google Sheets**, teks yang melebihi batas sel dipotong dengan keterangan; isi lengkapnya tetap ada di aplikasi.
 - **File materi & tugas** di Google Drive dibagikan "siapa saja yang memiliki tautan" agar siswa tanpa akun Google bisa membukanya. Tautan hanya ditampilkan ke siswa di kelas terkait, tetapi siapa pun yang memegang tautan tetap dapat membuka file. Jangan unggah dokumen rahasia. Pada akun Google Workspace yang melarang berbagi publik, file tetap tersimpan, tetapi siswa perlu login Google untuk membukanya.
-- **Kuota Google (akun gratis)**: sekitar 30 eksekusi bersamaan per pemilik skrip, waktu pemicu total ±90 menit/hari (pemicu WhatsApp 10 menit memakai sebagian kecil kuota ini), dan ±20.000 panggilan layanan eksternal per hari. Cocok untuk lembaga hingga ratusan siswa. Bila pada jam sibuk muncul pesan "Server sedang sibuk", minta pengguna mencoba lagi beberapa detik kemudian. Untuk ribuan pengguna aktif bersamaan, gunakan versi Next.js di root repositori.
+- **Kuota Google (akun gratis)**: sekitar 30 eksekusi bersamaan per pemilik skrip, waktu pemicu total ±90 menit/hari (pemicu pengingat les & WhatsApp 10 menit memakai sebagian kecil kuota ini), dan ±20.000 panggilan layanan eksternal per hari. Cocok untuk lembaga hingga ratusan siswa. Bila pada jam sibuk muncul pesan "Server sedang sibuk", minta pengguna mencoba lagi beberapa detik kemudian. Untuk ribuan pengguna aktif bersamaan, gunakan versi Next.js di root repositori.
 - **Ujian CBT**: jawaban yang sedang dikerjakan disimpan sementara di *CacheService* (cepat, tanpa antre kunci Spreadsheet) dan ditulis ke tab *Jawaban* setiap ±4 menit, saat pelanggaran, saat pindah bagian, dan saat selesai. Waktu dihitung oleh server, sehingga mengubah jam HP tidak menambah waktu. Kunci jawaban tidak dikirim ke HP siswa sebelum ujian selesai (dan hanya bila diizinkan). Untuk ujian serentak besar (di atas ±100 siswa sekaligus), bagi menjadi beberapa sesi dengan **Dibuka mulai** berbeda agar kuota eksekusi Google tidak penuh.
 - **Impor soal dari file**: Word dan Excel dibaca seluruhnya di browser, jadi isi file tidak dikirim ke server. PDF, `.doc`, dan foto dikirim ke Google Drive akun pemasang untuk dikonversi, lalu dokumen sementaranya langsung dihapus. Hanya gambar soal yang disimpan, sebagai lampiran soal. Pembacaan otomatis sangat akurat untuk dokumen yang rapi, tetapi tetap periksa ringkasan dan soal bertanda kuning sebelum menyimpan, terutama untuk hasil OCR dari foto atau scan.
 - **Notifikasi** disimpan di tab *Notifikasi* (satu baris per pesan) dan *NotifDibaca* (kapan terakhir tiap pengguna membuka menu Notifikasi). Penerima ditentukan saat pesan dibaca, jadi siswa yang pindah kelas langsung mengikuti notifikasi kelas barunya. Aplikasi Android menyimpan token sesi di penyimpanan pribadi aplikasi untuk memeriksa pesan baru dan menghapusnya saat pengguna keluar. Isi notifikasi tampil di layar kunci HP sesuai setelan HP masing-masing, jadi jangan kirim data rahasia lewat notifikasi.

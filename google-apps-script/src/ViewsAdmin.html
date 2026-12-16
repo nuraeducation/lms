@@ -742,6 +742,7 @@ VIEWS.pengaturan = {
         '<label class="check"><input type="checkbox" name="notifWaTrainer"' + (p.notif.waTrainer ? ' checked' : '') + '><span>Trainer boleh meneruskan notifikasi ke grup WhatsApp kelasnya<br><span class="muted small">Berlaku bila pengingat WhatsApp aktif. Admin selalu boleh.</span></span></label>' +
         '<label class="field"><span>Simpan notifikasi selama</span><select class="input" name="notifSimpanHari">' + [30, 60, 90, 180, 365].map(function (n) { return '<option value="' + n + '"' + (n === p.notif.simpanHari ? ' selected' : '') + '>' + n + ' hari</option>'; }).join('') +
         ([30, 60, 90, 180, 365].indexOf(p.notif.simpanHari) < 0 ? '<option value="' + p.notif.simpanHari + '" selected>' + p.notif.simpanHari + ' hari</option>' : '') + '</select><small>Notifikasi yang lebih lama dihapus oleh pemeliharaan harian.</small></label>' +
+        (p.notif.pengingat ? '<p class="small">⏰ Pengingat les otomatis: <b>' + (p.notif.pengingat.aktif ? labelMenit(p.notif.pengingat.menit) + ' sebelum kelas dimulai' : 'nonaktif') + '</b> · <button type="button" class="linkbtn" id="ke-pengingat">Atur di Notifikasi → Pengingat les</button></p>' : '') +
         '<div><button class="btn" type="submit">Simpan pengaturan</button></div></form></div></div>' +
         '<div class="stack"><div class="card"><div class="card-head"><h2>Otomasi terjadwal</h2></div><div class="card-body"><form class="form" id="form-oto">' +
         '<label class="check"><input type="checkbox" name="mingguan"' + (o.mingguan ? ' checked' : '') + '><span><b>Buat jadwal & rotasi ruang mingguan</b><br><span class="muted small">Menambah pertemuan untuk minggu-minggu ke depan sesuai pola.</span></span></label>' +
@@ -750,7 +751,9 @@ VIEWS.pengaturan = {
         '<label class="check"><input type="checkbox" name="harian"' + (o.harian ? ' checked' : '') + '><span><b>Pemeliharaan harian</b><br><span class="muted small">Menandai pertemuan selesai, menutup kuis yang waktunya habis, membersihkan sesi & log.</span></span></label>' +
         '<label class="field"><span>Jam (perkiraan)</span><select class="input" name="jamHarian">' + jamOpsi(o.jamHarian) + '</select></label>' +
         '<div class="actions"><button class="btn" type="submit">Simpan otomasi</button><button class="btn out" type="button" data-jalankan="mingguan">Jalankan jadwal sekarang</button><button class="btn out" type="button" data-jalankan="harian">Jalankan pemeliharaan</button></div>' +
-        '<p class="muted small">Terakhir berjalan — mingguan: ' + (o.terakhirMingguan ? fmtWaktu(o.terakhirMingguan) : '–') + ' · harian: ' + (o.terakhirHarian ? fmtWaktu(o.terakhirHarian) : '–') + '</p></form></div></div>' +
+        '<p class="muted small">Terakhir berjalan — mingguan: ' + (o.terakhirMingguan ? fmtWaktu(o.terakhirMingguan) : '–') + ' · harian: ' + (o.terakhirHarian ? fmtWaktu(o.terakhirHarian) : '–') + '</p>' +
+        (o.berkala !== undefined ? '<p class="muted small">Pengingat les & WhatsApp (setiap 10 menit): <b>' + (o.berkala ? 'aktif' : 'tidak aktif') + '</b>' + (o.terakhirBerkala ? ' · terakhir ' + fmtWaktu(o.terakhirBerkala) : '') + '</p>' : '') +
+        '</form></div></div>' +
         '<div class="card"><div class="card-head"><h2>Data awal Nura Education</h2></div><div class="card-body stack small">' +
         '<p>Membuat akun 7 trainer (Mr. Miswar, Mr. Asmar, Ms. Wahyuni, Mr. Yoga, Riana, Ms. Novita, Ms. Meylissa), ruang Ruang 1, Ruang 4, Teras Cafe (utama) & Ruang 2 (cadangan), serta pengampu tiap mapel. Aman dijalankan ulang.</p>' +
         '<div class="actions"><button class="btn sec sm" type="button" id="data-awal">Isi data awal Nura</button></div></div></div>' +
@@ -776,6 +779,7 @@ VIEWS.pengaturan = {
         });
       };
       $('#data-awal', el).onclick = isiDataAwalNura;
+      if ($('#ke-pengingat', el)) $('#ke-pengingat', el).onclick = function () { go('notifikasi', { tab: 'pengingat' }); };
       var fo = $('#form-oto', el);
       fo.onsubmit = function (e) {
         e.preventDefault();

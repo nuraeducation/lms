@@ -1,7 +1,7 @@
 /**
  * Pengingat jadwal tatap muka ke grup WhatsApp kelas.
  *
- * Alur otomatis (pemicu setiap 10 menit):
+ * Alur otomatis (pemicu berkala otomasiPengingat setiap 10 menit, bersama pengingat les di aplikasi):
  *   1. cari pertemuan yang pengingatnya jatuh tempo (H-1 & hari-H) → masukkan ke antrean (tab PesanWA)
  *   2. kirim antrean lewat gateway WhatsApp → catat status TERKIRIM / GAGAL (dicoba ulang otomatis)
  * Kendali manual oleh admin: uji kirim, kirim pengingat/pesan sekarang, kirim ulang, batalkan, jeda per kelas.
@@ -323,31 +323,14 @@ function waProsesAntrean_(opts) {
   };
 }
 
-/** Satu putaran otomasi WhatsApp. now dapat diisi untuk pengujian. */
+/** Satu putaran otomasi berkala (pengingat les di aplikasi + WhatsApp). Lihat jalankanBerkala_. */
 function jalankanWhatsApp_(user, now) {
-  var set = pengaturanSemua_();
-  var dibuat = [];
-  if (set.wa.aktif) {
-    dibuat = waDalamKunci_(function () { return waBuatPengingat_(set, now); });
-  }
-  var kirim = waProsesAntrean_({});
-  PropertiesService.getScriptProperties().setProperty(WA.PROP_TERAKHIR, sekarangIso_());
-  if (dibuat.length || kirim.terkirim || kirim.gagal || user) {
-    waDalamKunci_(function () {
-      catatLog_(user || null, 'WA_OTOMASI', { pengingatDibuat: dibuat.length, terkirim: kirim.terkirim, gagal: kirim.gagal });
-    });
-  }
-  return { pengingatDibuat: dibuat.length, terkirim: kirim.terkirim, gagal: kirim.gagal, rincian: kirim.rincian };
+  return jalankanBerkala_(user, now);
 }
 
-/** Dipanggil pemicu waktu setiap 10 menit. */
+/** Nama pemicu lama (sebelum v1.10). Pemicu yang masih memakai nama ini tetap berjalan seperti otomasiPengingat. */
 function otomasiWhatsApp() {
-  dbReset_();
-  try {
-    return jalankanWhatsApp_(null);
-  } finally {
-    dbReset_();
-  }
+  return otomasiPengingat();
 }
 
 /** Hapus riwayat pesan lama (dipanggil pemeliharaan harian, di dalam kunci). */
@@ -360,18 +343,7 @@ function waPangkasRiwayat_() {
 }
 
 function waPemicuAktif_() {
-  try {
-    return ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === WA.PEMICU; });
-  } catch (e) {
-    return false;
-  }
-}
-
-function waAturPemicu_(aktif) {
-  ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (t.getHandlerFunction() === WA.PEMICU) ScriptApp.deleteTrigger(t);
-  });
-  if (aktif) ScriptApp.newTrigger(WA.PEMICU).timeBased().everyMinutes(WA.MENIT_PEMICU).create();
+  return pemicuBerkalaAktif_();
 }
 
 // ---------------------------------------------------------------------------
@@ -436,7 +408,7 @@ function adminWaSimpan_(ctx) {
     waTemplateHariH: templat(p.templatHariH, 'Templat hari-H'),
     waTemplatePerubahan: templat(p.templatPerubahan, 'Templat perubahan'),
   });
-  waAturPemicu_(aktif);
+  aturPemicuBerkala_(perluPemicuBerkala_());
   catatLog_(ctx.user, 'WA_PENGATURAN', { aktif: aktif, penyedia: penyedia });
   return adminWa_();
 }

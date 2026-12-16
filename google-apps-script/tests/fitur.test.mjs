@@ -153,7 +153,8 @@ describe("Pengingat jadwal ke grup WhatsApp", () => {
     assert.equal(r.tokenAkhir, "1234");
     assert.equal(JSON.stringify(r).includes("TOKENRAHASIA"), false);
     assert.equal(g.props.get("WA_TOKEN"), "TOKENRAHASIA1234");
-    const pemicu = g.triggers.find((t) => t.fn === "otomasiWhatsApp");
+    const pemicu = g.triggers.find((t) => t.fn === "otomasiPengingat");
+    assert.equal(g.triggers.filter((t) => t.fn === "otomasiPengingat" || t.fn === "otomasiWhatsApp").length, 1, "satu pemicu berkala");
     assert.equal(pemicu.everyMinutes, 10);
     // Menyimpan lagi tanpa token tidak menghapus token lama.
     ok(g.call("admin.wa.simpan", s.admin, atur));
@@ -275,9 +276,10 @@ describe("Pengingat jadwal ke grup WhatsApp", () => {
     err(g.call("admin.wa.tes", rina, { tujuan: "08123456789" }), /akses/);
   });
 
-  it("menonaktifkan WhatsApp melepas pemicu; pemeliharaan memangkas riwayat lama", () => {
+  it("menonaktifkan WhatsApp tidak mematikan pengingat les; pemeliharaan memangkas riwayat lama", () => {
     ok(g.call("admin.wa.simpan", s.admin, { aktif: false, penyedia: "FONNTE", h1Aktif: true, h1Jam: "19:00", hariHAktif: true, hariHMenit: 120 }));
-    assert.equal(g.triggers.some((t) => t.fn === "otomasiWhatsApp"), false);
+    // Pemicu berkala tetap ada karena pengingat les di aplikasi masih aktif.
+    assert.deepEqual(g.triggers.filter((t) => t.fn === "otomasiPengingat" || t.fn === "otomasiWhatsApp").map((t) => t.fn), ["otomasiPengingat"]);
     const sh = g.sheet("PesanWA");
     const jumlah = pesanWa().length;
     // Jadikan satu riwayat berumur 100 hari.

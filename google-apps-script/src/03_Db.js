@@ -482,6 +482,11 @@ function pengaturanSemua_() {
     notif: {
       waTrainer: String(out.notifWaTrainer).toUpperCase() !== 'FALSE',
       simpanHari: Math.min(365, Math.max(7, Number(out.notifSimpanHari) || 90)),
+      pengingat: {
+        aktif: String(out.notifPengingatAktif).toUpperCase() !== 'FALSE',
+        menit: Math.min(1440, Math.max(30, Math.round(Number(out.notifPengingatMenit)) || 180)),
+        trainer: String(out.notifPengingatTrainer).toUpperCase() !== 'FALSE',
+      },
     },
     otomasiTerakhirMingguan: out.otomasiTerakhirMingguan || '',
     otomasiTerakhirHarian: out.otomasiTerakhirHarian || '',

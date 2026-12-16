@@ -704,6 +704,71 @@ function logicDueReminders_(p) {
 }
 
 /**
+ * Pengingat les di aplikasi yang jatuh tempo: pertemuan yang mulai dalam `menit` menit ke depan dan belum
+ * pernah diingatkan. Pertemuan berikutnya dari kelas (atau siswa PTS) yang sama pada hari yang sama yang
+ * menyambung (mulai paling lambat `gabungMenit` setelah yang sebelumnya selesai) ikut dalam satu pengingat.
+ * p = {
+ *   meetings: [{id, kelasId, tanggal, mulai, selesai, status, jenis, siswaId}],
+ *   classes: {kelasId: {aktif}}, now: ms, toMs: function(tanggal, jam) -> ms,
+ *   menit: number, gabungMenit?: number (bawaan 30), sent: {kunci: true}
+ * }
+ * Hasil: [{kunci: [...], pertemuanIds: [...], kelasId, siswaId, pts, tanggal, mulaiMs}]
+ * Kunci memuat tanggal & jam sehingga pertemuan yang dipindah diingatkan lagi pada waktu barunya.
+ */
+function logicPengingatLes_(p) {
+  var sent = p.sent || {};
+  var gabung = (p.gabungMenit === undefined ? 30 : p.gabungMenit) * 60000;
+  var kunci = function (m) { return 'PL|' + m.id + '|' + m.tanggal + '|' + m.mulai; };
+  var grup = function (m) { return m.jenis === 'PTS' ? 'PTS|' + m.siswaId : 'K|' + m.kelasId; };
+  var aktif = p.meetings
+    .filter(function (m) {
+      if (m.status !== 'TERJADWAL' && m.status !== 'KONFLIK') return false;
+      if (!logicIsDate_(m.tanggal) || !logicIsTime_(m.mulai)) return false;
+      if (m.jenis === 'PTS') return !!m.siswaId;
+      var k = p.classes[m.kelasId];
+      return !!k && k.aktif !== false;
+    })
+    .sort(function (a, b) { return a.tanggal.localeCompare(b.tanggal) || a.mulai.localeCompare(b.mulai) || String(a.id).localeCompare(String(b.id)); });
+  var dipakai = {};
+  var out = [];
+  aktif.forEach(function (m, i) {
+    if (dipakai[m.id] || sent[kunci(m)]) return;
+    var mulai = p.toMs(m.tanggal, m.mulai);
+    if (!(p.now >= mulai - p.menit * 60000 && p.now < mulai)) return;
+    var isi = [m];
+    var akhir = p.toMs(m.tanggal, logicIsTime_(m.selesai) ? m.selesai : m.mulai);
+    for (var j = i + 1; j < aktif.length; j++) {
+      var x = aktif[j];
+      if (x.tanggal !== m.tanggal) break;
+      if (grup(x) !== grup(m) || dipakai[x.id] || sent[kunci(x)]) continue;
+      if (p.toMs(x.tanggal, x.mulai) > akhir + gabung) break;
+      isi.push(x);
+      akhir = Math.max(akhir, p.toMs(x.tanggal, logicIsTime_(x.selesai) ? x.selesai : x.mulai));
+    }
+    isi.forEach(function (x) { dipakai[x.id] = true; });
+    out.push({
+      kunci: isi.map(kunci),
+      pertemuanIds: isi.map(function (x) { return x.id; }),
+      kelasId: m.jenis === 'PTS' ? '' : m.kelasId,
+      siswaId: m.jenis === 'PTS' ? m.siswaId : '',
+      pts: m.jenis === 'PTS',
+      tanggal: m.tanggal,
+      mulaiMs: mulai,
+    });
+  });
+  return out;
+}
+
+/** Sisa waktu dalam kata-kata, dibulatkan ke 5 menit: "3 jam", "2 jam 50 menit", "45 menit". */
+function logicSisaWaktu_(ms) {
+  var menit = Math.max(0, Math.round(ms / 300000) * 5);
+  if (menit < 5) return 'sebentar lagi';
+  var jam = Math.floor(menit / 60);
+  var sisa = menit % 60;
+  return (jam ? jam + ' jam' : '') + (jam && sisa ? ' ' : '') + (sisa ? sisa + ' menit' : '') + ' lagi';
+}
+
+/**
  * Normalisasi tujuan WhatsApp: ID grup ("1203…@g.us") atau nomor ("0812…" -> "62812…").
  * Mengembalikan '' bila tidak valid.
  */

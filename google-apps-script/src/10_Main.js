@@ -137,6 +137,7 @@ function setup() {
   } else {
     pesan.push('Akun admin sudah ada. Lupa kata sandinya? Gunakan menu Nura LMS → Atur ulang sandi admin.');
   }
+  if (pastikanPemicuBerkala_(true)) pesan.push('Pengingat les otomatis aktif (diperiksa setiap 10 menit).');
   catatLog_(null, 'SETUP', 'Database disiapkan');
   dbReset_();
   var teks = pesan.join('\n');
@@ -212,7 +213,7 @@ function onOpen() {
       .addItem('Buat jadwal pertemuan sekarang', 'menuBuatJadwal')
       .addItem('Rotasi ulang ruang (jadwal mendatang)', 'menuRotasiUlang')
       .addItem('Jalankan pemeliharaan harian', 'menuPemeliharaan')
-      .addItem('Kirim pengingat WhatsApp sekarang', 'menuWhatsApp')
+      .addItem('Kirim pengingat les & WhatsApp sekarang', 'menuWhatsApp')
       .addSeparator()
       .addItem('Tampilkan tautan aplikasi', 'menuTautan')
       .addItem('Cek versi server', 'cekVersi')
@@ -285,9 +286,9 @@ function menuWhatsApp() {
   delete hasil.rincian;
   var teks = JSON.stringify(hasil, null, 2);
   try {
-    SpreadsheetApp.getUi().alert('Pengingat WhatsApp', teks, SpreadsheetApp.getUi().ButtonSet.OK);
+    SpreadsheetApp.getUi().alert('Pengingat les & WhatsApp', teks, SpreadsheetApp.getUi().ButtonSet.OK);
   } catch (e) {
-    console.log('Pengingat WhatsApp: ' + teks);
+    console.log('Pengingat les & WhatsApp: ' + teks);
   }
   return hasil;
 }
@@ -296,7 +297,7 @@ function menuWhatsApp() {
  * Versi kode di file ini. Sengaja ditulis terpisah dari APP.VERSI: bila proyek Apps Script masih berisi
  * kode LMS lama di file lain (mis. Code.gs), APP.VERSI ikut tertimpa versi lama, tetapi nilai ini tidak.
  */
-var VERSI_KODE_INI_ = '1.9.2';
+var VERSI_KODE_INI_ = '1.10.0';
 
 /**
  * Jalankan dari editor Apps Script (pilih fungsi "cekVersi" → Jalankan) atau menu Nura LMS → Cek versi server.
