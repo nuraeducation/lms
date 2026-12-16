@@ -1,0 +1,60 @@
+# Uji buka aplikasi Android: APK rilis terbaru dipasang & dibuka di emulator Android 8, 11, dan 15.
+# Bila aplikasi tertutup sendiri, pesan kerusakannya tampil sebagai anotasi di halaman alur kerja ini,
+# dan tangkapan layar + logcat tersedia di bagian Artifacts.
+# Berjalan otomatis setelah setiap rilis Android, atau manual lewat Actions → Uji buka aplikasi Android → Run workflow.
+name: Uji buka aplikasi Android
+
+on:
+  push:
+    paths:
+      - ".github/workflows/android-uji.yml"
+      - ".github/scripts/uji-buka-android.sh"
+  workflow_run:
+    workflows: ["Rilis aplikasi Android"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  uji:
+    name: Android ${{ matrix.nama }} (API ${{ matrix.api }})
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 26, arch: x86, nama: "8.0" }
+          - { api: 30, arch: x86_64, nama: "11" }
+          - { api: 35, arch: x86_64, nama: "15" }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unduh APK rilis terbaru
+        run: curl -fsSL -o nura-lms.apk "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/nura-lms.apk"
+
+      - name: Aktifkan akselerasi emulator (KVM)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Pasang & buka aplikasi di emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: ${{ matrix.arch }}
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
+          script: bash .github/scripts/uji-buka-android.sh nura-lms.apk ${{ matrix.api }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uji-android-api${{ matrix.api }}
+          path: uji-android/
+          if-no-files-found: ignore
