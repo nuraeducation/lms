@@ -35,12 +35,13 @@ periksa() { # $1 = nama langkah; gagal bila aplikasi tidak berjalan di depan
   adb logcat -d -v brief > "uji-android/logcat-$1.txt"
   depan=$(adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | head -n 2 | tr -d '\r')
   if [ -z "$pid" ] || [ -s "uji-android/crash-$1.txt" ] || ! grep -q "$PAKET" <<< "$depan"; then
-    isi="PID: ${pid:-tidak ada}
+    isi="Versi terpasang: $(adb shell dumpsys package "$PAKET" | grep -m1 -o 'versionName=[^ ]*' | tr -d '\r')
+PID: ${pid:-tidak ada}
 Aktivitas di depan: $depan
---- crash ---
-$(head -c 6000 "uji-android/crash-$1.txt")
---- logcat ---
-$(grep -E 'AndroidRuntime|FATAL|chromium|cr_|WebView|NuraLMS|ActivityManager: (Process|Force)' "uji-android/logcat-$1.txt" | tail -n 60 | cut -c1-300)"
+--- crash (penyebab & baris kode aplikasi) ---
+$(sed -E 's/^.*AndroidRuntime: //' "uji-android/crash-$1.txt" | grep -E 'FATAL|Process:|Exception|Error|Caused by|nuraeducation' | grep -vE '^\s+at (android|com\.android|java|dalvik)\.' | head -n 40 | cut -c1-400)
+--- logcat NuraLMS / WebView ---
+$(grep -E 'NuraLMS|WebViewFactory|MissingWebView|ActivityManager: (Process|Force)' "uji-android/logcat-$1.txt" | tail -n 25 | cut -c1-300)"
     anotasi error "Aplikasi tertutup sendiri: $1 (API $API)" "$isi"
     return 1
   fi
