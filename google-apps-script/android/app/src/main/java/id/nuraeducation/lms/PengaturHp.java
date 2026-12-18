@@ -12,6 +12,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ResolveInfo;
 import android.media.AudioManager;
+import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
@@ -62,6 +63,17 @@ final class PengaturHp {
             o.put("cekTutup", sp.getLong(LayananNotifikasi.K_CEK_TUTUP, 0));
             o.put("cekHasil", sp.getString(LayananNotifikasi.K_CEK_HASIL, ""));
             o.put("cekKet", sp.getString(LayananNotifikasi.K_CEK_KET, ""));
+            // Aplikasi 1.4+: alarm, Pemantau pesan, uji yang dijadwalkan/berjalan, penghemat data, dan identitas HP
+            // (agar tangkapan layar daftar periksa cukup untuk menelusuri masalah).
+            o.put("perangkat", Notifikasi.perangkat(Build.MANUFACTURER, Build.MODEL, Build.VERSION.SDK_INT, Build.VERSION.RELEASE));
+            o.put("alarmTepat", Boolean.TRUE.equals(aman(() -> Penjadwal.alarmTepat(c))));
+            o.put("pemantau", Penjadwal.pemantauDiminta(c));
+            o.put("pemantauJalan", PemantauPesan.berjalan);
+            o.put("dataDibatasi", Boolean.TRUE.equals(aman(() -> dataDibatasi(c))));
+            o.put("alarmBerikut", sp.getLong(Penjadwal.K_ALARM_BERIKUT, 0));
+            o.put("ujiJadwal", sp.getLong(LayananNotifikasi.K_UJI_JADWAL, 0));
+            o.put("ujiJalan", sp.getLong(LayananNotifikasi.K_UJI_JALAN, 0));
+            o.put("ujiHasil", sp.getString(LayananNotifikasi.K_UJI_HASIL, ""));
         } catch (JSONException e) {
             Log.w(TAG, "Status notifikasi HP tidak dapat disusun", e);
         }
@@ -112,6 +124,13 @@ final class PengaturHp {
         return am != null && am.isBackgroundRestricted();
     }
 
+    /** Penghemat Data aktif dan Nura LMS tidak dikecualikan: pemeriksaan pesan saat ditutup tidak mendapat internet seluler. */
+    static boolean dataDibatasi(Context c) {
+        if (Build.VERSION.SDK_INT < 24) return false;
+        ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
+        return cm != null && cm.getRestrictBackgroundStatus() == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED;
+    }
+
     /** HP dalam mode getar atau senyap: notifikasi tampil tanpa bunyi. */
     static boolean senyap(Context c) {
         AudioManager a = c.getSystemService(AudioManager.class);
@@ -142,9 +161,27 @@ final class PengaturHp {
 
     // ------------------------------------------------------------------ Aksi
 
-    /** Jalankan aksi nurahp:// (selain "izin" & "coba", yang ditangani MainActivity). */
+    /** Jalankan aksi nurahp:// (selain "izin", "coba" & "uji", yang ditangani MainActivity). */
     static void jalankan(Activity a, String aksi) {
         switch (aksi) {
+            case "pantau-nyala":
+                Penjadwal.aturPemantau(a, true);
+                Toast.makeText(a, R.string.pemantau_nyala, Toast.LENGTH_SHORT).show();
+                break;
+            case "pantau-mati":
+                Penjadwal.aturPemantau(a, false);
+                Toast.makeText(a, R.string.pemantau_mati, Toast.LENGTH_LONG).show();
+                break;
+            case "alarm":
+                if (Build.VERSION.SDK_INT < 31 || !buka(a, new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + a.getPackageName())))) {
+                    bukaRincianAplikasi(a);
+                }
+                break;
+            case "data":
+                if (Build.VERSION.SDK_INT < 24 || !buka(a, new Intent(Settings.ACTION_IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS, Uri.parse("package:" + a.getPackageName())))) {
+                    bukaRincianAplikasi(a);
+                }
+                break;
             case "izin":
                 bukaSetelanNotifikasi(a, null);
                 break;

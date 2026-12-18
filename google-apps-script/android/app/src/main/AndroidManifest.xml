@@ -13,6 +13,22 @@
     <uses-permission
         android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
         tools:ignore="BatteryLife" />
+    <!-- Pemeriksaan pesan saat aplikasi ditutup (Penjadwal): alarm tepat waktu ±10 menit yang tetap berbunyi saat HP
+         tidur (Doze). Aplikasi tidak dibagikan lewat Play Store; tanpa push Firebase, alarm inilah satu-satunya cara
+         agar pesan & pengingat les datang tepat waktu. Android 13+: USE_EXACT_ALARM (otomatis diberikan);
+         Android 12–12L: SCHEDULE_EXACT_ALARM. -->
+    <uses-permission
+        android:name="android.permission.USE_EXACT_ALARM"
+        tools:ignore="ExactAlarm" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- "Pemantau pesan" (PemantauPesan): layanan latar depan bernotifikasi senyap yang menjaga aplikasi tidak
+         dihentikan HP saat ditutup. Dapat dimatikan pengguna di menu Notifikasi LMS. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <!-- Android 11+: aplikasi lain yang boleh dipanggil (kamera untuk unggah foto, browser untuk tautan luar). -->
     <queries>
@@ -67,5 +83,31 @@
             android:name=".LayananNotifikasi"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <service
+            android:name=".PemantauPesan"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Memeriksa pesan baru dan pengingat jadwal les dari server LMS sekolah (Google Apps Script, tanpa push Firebase) saat aplikasi ditutup, agar notifikasinya muncul dan berbunyi tepat waktu." />
+        </service>
+
+        <!-- Alarm pemeriksaan pesan & uji "saat aplikasi ditutup" (Penjadwal → PemicuPeriksa). -->
+        <receiver
+            android:name=".PemicuPeriksa"
+            android:exported="false" />
+
+        <!-- Pasang ulang alarm & pemantau setelah HP dinyalakan ulang, aplikasi diperbarui, atau izin alarm diubah. -->
+        <receiver
+            android:name=".PemicuSistem"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

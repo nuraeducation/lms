@@ -126,6 +126,45 @@ public class NotifikasiTest {
         assertEquals("", Notifikasi.namaMerek(null));
     }
 
+    @Test
+    public void pemeriksaanBerkalaTidakBerulangDalamJeda() {
+        long menit = 60_000L;
+        long kini = 1_000 * menit;
+        assertTrue(Notifikasi.perluPeriksa(kini, 0, 4 * menit)); // belum pernah
+        assertFalse(Notifikasi.perluPeriksa(kini, kini - menit, 4 * menit)); // alarm & JobScheduler berdekatan
+        assertTrue(Notifikasi.perluPeriksa(kini, kini - 4 * menit, 4 * menit));
+        assertTrue(Notifikasi.perluPeriksa(kini, kini - 10 * menit, 4 * menit));
+        assertTrue(Notifikasi.perluPeriksa(kini, kini + 5 * menit, 4 * menit)); // jam HP dimundurkan
+    }
+
+    @Test
+    public void identitasHpUntukDaftarPeriksa() {
+        assertEquals("Xiaomi Redmi Note 12 · Android 14 (API 34)", Notifikasi.perangkat("Xiaomi", "Redmi Note 12", 34, "14"));
+        assertEquals("Samsung SM-A145F · Android 13 (API 33)", Notifikasi.perangkat("samsung", "SM-A145F", 33, "13"));
+        assertEquals("Google Pixel 7 · Android 15 (API 35)", Notifikasi.perangkat("Google", "Google Pixel 7", 35, "15"));
+        assertEquals("Infinix X6833B · Android 13 (API 33)", Notifikasi.perangkat("INFINIX", "Infinix X6833B", 33, "13"));
+        assertEquals("HP Android · Android ? (API 26)", Notifikasi.perangkat(null, null, 26, null));
+    }
+
+    /** Alarm, Pemantau pesan & pemasangan ulang setelah HP dinyalakan ulang harus terdaftar di manifest. */
+    @Test
+    public void pemeriksaanLatarBelakangTerdaftarDiManifest() throws IOException {
+        String manifest = new String(Files.readAllBytes(Paths.get("src/main/AndroidManifest.xml")), StandardCharsets.UTF_8);
+        for (String izin : new String[]{"USE_EXACT_ALARM", "SCHEDULE_EXACT_ALARM", "WAKE_LOCK", "FOREGROUND_SERVICE",
+                "FOREGROUND_SERVICE_SPECIAL_USE", "RECEIVE_BOOT_COMPLETED", "POST_NOTIFICATIONS"}) {
+            assertTrue(izin, manifest.contains("android:name=\"android.permission." + izin + "\""));
+        }
+        assertTrue(manifest.contains("android:name=\".PemicuPeriksa\""));
+        assertTrue(manifest.contains("android:name=\".PemicuSistem\""));
+        assertTrue(manifest.contains("android.intent.action.BOOT_COMPLETED"));
+        assertTrue(manifest.contains("android.intent.action.MY_PACKAGE_REPLACED"));
+        int layanan = manifest.indexOf("android:name=\".PemantauPesan\"");
+        assertTrue(layanan > 0);
+        String bagian = manifest.substring(layanan, manifest.indexOf("</service>", layanan));
+        assertTrue(bagian.contains("android:foregroundServiceType=\"specialUse\""));
+        assertTrue(bagian.contains("android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"));
+    }
+
     /** Android 11+: paket yang tidak tercantum di <queries> tidak terlihat, sehingga halamannya tidak pernah ditawarkan. */
     @Test
     public void semuaPaketMulaiOtomatisTercantumDiManifest() throws IOException {

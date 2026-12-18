@@ -305,6 +305,7 @@ public class MainActivity extends Activity {
             }
             if ("izin".equals(aksi) && mintaIzinNotifikasiLagi()) return;
             PengaturHp.jalankan(this, aksi);
+            if (aksi.startsWith("pantau-")) sinkronSesi(); // perbarui daftar periksa di halaman
         } catch (RuntimeException e) {
             Log.w(TAG, "Pengaturan HP tidak dapat dibuka", e);
             Toast.makeText(this, R.string.pengaturan_tidak_terbuka, Toast.LENGTH_LONG).show();

@@ -264,6 +264,73 @@ describe("Versi GitHub Pages (E2E lintas origin)", () => {
     situs.server.close();
   });
 
+  it("aplikasi Android versi lama: ajakan memperbarui; browser HP Android: notifikasi saat ditutup butuh aplikasi", async () => {
+    const APK = "https://github.com/contoh/lms/releases/latest/download/nura-lms.apk";
+    const dir = susunPages(api.url, true, { NURA_APK_URL: APK, NURA_APK_VERSI: "1.4.0" });
+    assert.ok(fs.readFileSync(path.join(dir, "index.html"), "utf8").includes(`window.NURA_CONFIG = {"apiUrl":"${api.url}","apkUrl":"${APK}","iosUrl":"","apkVersi":"1.4.0"}`));
+    for (const salah of ["1.4", "v1.4.0", "1.4.0-beta", "<b>1.4.0"]) {
+      assert.throws(() => susunPages(api.url, true, { NURA_APK_URL: APK, NURA_APK_VERSI: salah }), /NURA_APK_VERSI tidak valid/, salah);
+    }
+    const situs = await serverStatis(dir);
+    const ANDROID = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+    const buka = async (userAgent, hp) => {
+      const ctx = await browser.newContext({ userAgent, viewport: { width: 390, height: 844 }, deviceScaleFactor: SHOTS ? 2 : 1 });
+      if (hp) await ctx.addInitScript((x) => { window.NuraHP = x; }, hp);
+      const page = await ctx.newPage();
+      page.galat = [];
+      page.on("pageerror", (e) => page.galat.push(e.message));
+      page.on("console", (m) => m.type() === "error" && page.galat.push(m.text()));
+      await page.goto(situs.url);
+      await masuk(page, "ahmad", "siswa123");
+      return { ctx, page };
+    };
+    const keBeranda = async (page) => {
+      await page.evaluate(() => go("beranda", {}));
+      await page.waitForFunction(() => S.route && S.route.name === "beranda" && !document.querySelector("#view .loading"));
+    };
+
+    // Aplikasi 1.1.0 (belum mengirim NuraHP.versi): versinya dibaca dari user agent.
+    let { ctx, page } = await buka(ANDROID + " NuraLMS-Android/1.1.0");
+    const banner = page.locator("#banner-apk");
+    await banner.waitFor();
+    assert.match(await banner.innerText(), /Aplikasi Android versi 1\.4\.0 tersedia[\s\S]*versi 1\.1\.0/);
+    assert.equal(await banner.locator("a").getAttribute("href"), APK);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "perbarui-apk.png") });
+    await page.locator("#btn-notif").click();
+    await page.locator("#banner-apk").waitFor(); // tetap tampil di halaman lain
+    await page.locator("[data-tutup-apk]").click();
+    assert.equal(await page.locator("#banner-apk").count(), 0);
+    await keBeranda(page);
+    assert.equal(await page.locator("#banner-apk").count(), 0, "Nanti: tidak muncul lagi sampai aplikasi dibuka ulang");
+    assert.deepEqual(page.galat, []);
+    await ctx.close();
+
+    // Aplikasi 1.4.0 (versi dari NuraHP): sudah terbaru, tanpa ajakan.
+    ({ ctx, page } = await buka(ANDROID + " NuraLMS-Android/1.4.0", { notifikasi: true, versi: "1.4.0", izin: true, bunyi: true, latar: true, otomatis: false }));
+    await keBeranda(page);
+    assert.equal(await page.locator("#banner-apk").count(), 0);
+    await ctx.close();
+
+    // Browser HP Android (bukan aplikasi): tanpa ajakan memperbarui, tetapi halaman Notifikasi menawarkan aplikasinya.
+    ({ ctx, page } = await buka(ANDROID));
+    assert.equal(await page.locator("#banner-apk").count(), 0);
+    await page.locator("#btn-notif").click();
+    const info = page.locator("#info-unduh-hp");
+    await info.waitFor();
+    assert.match(await info.innerText(), /pakai aplikasi Android Nura LMS/);
+    assert.equal(await info.locator("a").getAttribute("href"), APK);
+    assert.deepEqual(page.galat, []);
+    await ctx.close();
+
+    // Komputer: tidak ada keduanya.
+    ({ ctx, page } = await buka(undefined));
+    await page.locator("#btn-notif").click();
+    await page.locator(".notif-list, .empty").first().waitFor();
+    assert.equal(await page.locator("#info-unduh-hp, #banner-apk").count(), 0);
+    await ctx.close();
+    situs.server.close();
+  });
+
   it("iPhone: tombol Pasang di iPhone (panduan layar utama) atau tautan App Store; tidak di dalam aplikasi", async () => {
     const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1";
     const IPAD = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15";

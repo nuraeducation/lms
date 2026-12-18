@@ -25,6 +25,8 @@ final class Notifikasi {
     static final String KANAL_PESAN = "pesan_berbunyi";
     static final String KANAL_PENGINGAT = "pengingat_les";
     static final String KANAL_LAMA = "pesan";
+    /** Kanal senyap untuk notifikasi kecil layanan "Pemantau pesan" (PemantauPesan). */
+    static final String KANAL_PEMANTAU = "pemantau";
     /** Pola getar: jeda, getar, jeda, getar (milidetik). Pengingat les sedikit lebih panjang. */
     static final long[] GETAR_PESAN = {0, 200, 120, 200};
     static final long[] GETAR_PENGINGAT = {0, 300, 150, 300, 150, 500};
@@ -94,9 +96,11 @@ final class Notifikasi {
 
     /**
      * Aksi yang boleh diminta halaman LMS lewat tautan nurahp://&lt;aksi&gt;: izin notifikasi, nada kanal, bebas
-     * pembatasan baterai, "Mulai otomatis" (HP merek tertentu), notifikasi percobaan, dan uji saat aplikasi ditutup.
+     * pembatasan baterai, "Mulai otomatis" (HP merek tertentu), notifikasi percobaan, uji saat aplikasi ditutup,
+     * pemantau pesan (nyala/mati), izin alarm tepat waktu, dan data latar belakang.
      */
-    static final List<String> AKSI_HP = Arrays.asList("izin", "bunyi", "latar", "otomatis", "coba", "uji");
+    static final List<String> AKSI_HP = Arrays.asList("izin", "bunyi", "latar", "otomatis", "coba", "uji",
+            "pantau-nyala", "pantau-mati", "alarm", "data");
     private static final String SKEMA_HP = "nurahp://";
 
     /** "nurahp://latar" → "latar"; tautan lain atau aksi tak dikenal → null. */
@@ -181,6 +185,23 @@ final class Notifikasi {
             default:
                 return Character.toUpperCase(p.charAt(0)) + p.substring(1);
         }
+    }
+
+    /**
+     * Pemicu pemeriksaan (alarm ±10 menit & JobScheduler ±15 menit) dapat berbunyi berdekatan: cukup satu pemeriksaan
+     * dalam jeda ini. Jam HP yang dimundurkan (kini &lt; lalu) dianggap perlu diperiksa.
+     */
+    static boolean perluPeriksa(long kini, long lalu, long jedaMin) {
+        return lalu <= 0 || kini < lalu || kini - lalu >= jedaMin;
+    }
+
+    /** "Xiaomi", "Redmi Note 12", 34, "14" → "Xiaomi Redmi Note 12 · Android 14 (API 34)". */
+    static String perangkat(String merek, String model, int api, String rilis) {
+        String m = merek == null ? "" : merek.trim();
+        String t = model == null ? "" : model.trim();
+        String nama = namaMerek(m);
+        String hp = t.toLowerCase(Locale.ROOT).startsWith(m.toLowerCase(Locale.ROOT)) && !m.isEmpty() ? t : (nama + " " + t).trim();
+        return (hp.isEmpty() ? "HP Android" : hp) + " · Android " + (rilis == null || rilis.isEmpty() ? "?" : rilis) + " (API " + api + ")";
     }
 
     /** Waktu ISO dari server dalam milidetik; 0 bila tidak terbaca. */

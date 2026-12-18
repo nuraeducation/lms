@@ -18,6 +18,7 @@ import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -36,11 +37,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 /**
- * Notifikasi HP: memeriksa notifikasi baru di server kira-kira setiap 15 menit (hanya saat ada internet),
- * termasuk ketika aplikasi ditutup, lalu menampilkannya di bilah notifikasi.
- *
- * Memakai JobScheduler bawaan Android, tanpa Firebase/Google Play Services: server Apps Script tidak dapat
- * "mendorong" pesan ke HP, jadi aplikasi yang bertanya (aksi notif.ringkas, sama dengan tampilan web).
+ * Notifikasi HP: memeriksa notifikasi baru di server, termasuk ketika aplikasi ditutup, lalu menampilkannya di bilah
+ * notifikasi. Tanpa Firebase/Google Play Services: server Apps Script tidak dapat "mendorong" pesan ke HP, jadi
+ * aplikasi yang bertanya (aksi notif.ringkas, sama dengan tampilan web). Pemicunya alarm ±10 menit & Pemantau pesan
+ * ({@link Penjadwal}), dengan JobScheduler ±15 menit (kelas ini) sebagai cadangan.
  * Token sesi dan alamat server dibaca dari halaman LMS di WebView (MainActivity#sinkronSesi) dan disimpan
  * di penyimpanan pribadi aplikasi. Keluar dari LMS atau sesi berakhir menghentikan pemeriksaan.
  */
@@ -48,9 +48,11 @@ public class LayananNotifikasi extends JobService {
 
     private static final int JOB_BERKALA = 1001;
     private static final int JOB_AWAL = 1002;
-    private static final int JOB_UJI = 1003;
-    private static final long JEDA_UJI_MS = 60 * 1000L;
+    private static final int JOB_UJI = 1003; // dipakai 1.3.0; kini uji lewat alarm (Penjadwal), tetap dibatalkan
     private static final String ID_UJI_LATAR = "uji-latar-belakang";
+    /** Alarm & JobScheduler dapat berbunyi berdekatan: pemeriksaan berkala cukup sekali dalam jeda ini. */
+    private static final long JEDA_MIN_MS = 4 * 60 * 1000L;
+    private static final String TAG = "NuraLMS";
     private static final long JEDA_MS = 15 * 60 * 1000L; // batas terkecil yang diizinkan Android
     private static final long KELONGGARAN_MS = 5 * 60 * 1000L;
     private static final int MAKS_JAWABAN = 512 * 1024;
@@ -67,6 +69,15 @@ public class LayananNotifikasi extends JobService {
     static final String K_CEK_TUTUP = "cekTutup"; // pemeriksaan terakhir yang berjalan saat aplikasi ditutup
     static final String K_CEK_HASIL = "cekHasil";
     static final String K_CEK_KET = "cekKet";
+    static final String K_UJI_JADWAL = "ujiJadwal"; // waktu uji "saat aplikasi ditutup" dijadwalkan berbunyi
+    static final String K_UJI_JALAN = "ujiJalan"; // waktu uji itu benar-benar berjalan
+    static final String K_UJI_HASIL = "ujiHasil";
+    /** Asal pemeriksaan untuk {@link #jalankanPeriksa}. */
+    static final int SUMBER_JOB = 0;
+    static final int SUMBER_AWAL = 1;
+    static final int SUMBER_ALARM = 2;
+    static final int SUMBER_UJI = 3;
+    private static final Object KUNCI = new Object();
     /** Hasil {@link #periksa}: belum login / sesi berakhir (selain itu = jumlah notifikasi yang ditampilkan). */
     static final int TANPA_SESI = -1;
     static final int SESI_BERAKHIR = -2;
@@ -78,31 +89,55 @@ public class LayananNotifikasi extends JobService {
 
     @Override
     public boolean onStartJob(JobParameters p) {
+        if (p.getJobId() == JOB_UJI) return false; // sisa jadwal uji versi 1.3.0
+        boolean awal = p.getJobId() == JOB_AWAL;
         kerja = new Thread(() -> {
             boolean ulang = false;
             try {
                 Context c = getApplicationContext();
-                boolean tertutup = !aplikasiTerbuka;
-                String sebab;
-                try {
-                    int hasil = periksa(c);
-                    sebab = hasil == TANPA_SESI ? c.getString(R.string.cek_tanpa_sesi)
-                            : hasil == SESI_BERAKHIR ? c.getString(R.string.cek_sesi_berakhir) : null;
-                } catch (IOException | RuntimeException | LinkageError e) {
-                    // LinkageError: API yang berbeda di sebagian ROM HP; pemeriksaan tidak boleh menutup aplikasi.
-                    sebab = sebabGalat(c, e);
-                    ulang = p.getJobId() == JOB_AWAL; // pemeriksaan berkala cukup menunggu putaran berikutnya
-                }
-                catat(c, tertutup, sebab);
-                if (p.getJobId() == JOB_UJI) tampilkanHasilUji(c, sebab);
+                if (adaSesi(c)) Penjadwal.pastikanAlarm(c); // pasang ulang alarm yang hilang
+                String sebab = jalankanPeriksa(c, awal ? SUMBER_AWAL : SUMBER_JOB, 0);
+                ulang = awal && sebab != null && adaSesi(c); // pemeriksaan berkala cukup menunggu putaran berikutnya
             } catch (RuntimeException | LinkageError e) {
-                // catatan & hasil uji hanya keterangan tambahan
+                Log.w(TAG, "Pemeriksaan terjadwal gagal", e);
             } finally {
                 jobFinished(p, ulang);
             }
         }, "nura-notifikasi");
         kerja.start();
         return true;
+    }
+
+    /**
+     * Satu pemeriksaan pesan dari pemicu mana pun (alarm, JobScheduler, uji), satu per satu. Hasilnya dicatat untuk
+     * daftar periksa di halaman Notifikasi; uji juga menampilkan hasilnya sebagai notifikasi berbunyi.
+     * @param batasMs batas waktu seluruh permintaan (0 = batas bawaan)
+     * @return null bila berhasil (atau dilewati karena baru saja diperiksa), selain itu sebab gagalnya
+     */
+    static String jalankanPeriksa(Context c, int sumber, long batasMs) {
+        synchronized (KUNCI) {
+            SharedPreferences sp = simpanan(c);
+            long kini = System.currentTimeMillis();
+            boolean tertutup = !aplikasiTerbuka;
+            if ((sumber == SUMBER_ALARM || sumber == SUMBER_JOB)
+                    && !Notifikasi.perluPeriksa(kini, sp.getLong(K_CEK_WAKTU, 0), JEDA_MIN_MS)
+                    && "ok".equals(sp.getString(K_CEK_HASIL, ""))) {
+                return null;
+            }
+            String sebab;
+            try {
+                int hasil = periksa(c, batasMs);
+                sebab = hasil == TANPA_SESI ? c.getString(R.string.cek_tanpa_sesi)
+                        : hasil == SESI_BERAKHIR ? c.getString(R.string.cek_sesi_berakhir) : null;
+            } catch (IOException | RuntimeException | LinkageError e) {
+                // LinkageError: API yang berbeda di sebagian ROM HP; pemeriksaan tidak boleh menutup aplikasi.
+                sebab = sebabGalat(c, e);
+            }
+            catat(c, tertutup, sebab);
+            if (sumber == SUMBER_UJI) tampilkanHasilUji(c, sebab);
+            Log.i(TAG, "periksa (sumber " + sumber + (tertutup ? ", aplikasi ditutup" : "") + "): " + (sebab == null ? "berhasil" : sebab));
+            return sebab;
+        }
     }
 
     /** Catat waktu & hasil pemeriksaan (galat = null bila berhasil) untuk daftar periksa di halaman Notifikasi. */
@@ -142,7 +177,7 @@ public class LayananNotifikasi extends JobService {
     }
 
     /** @return jumlah notifikasi yang ditampilkan, atau {@link #TANPA_SESI} / {@link #SESI_BERAKHIR} */
-    static int periksa(Context c) throws IOException {
+    static int periksa(Context c, long batasMs) throws IOException {
         SharedPreferences sp = simpanan(c);
         String token = sp.getString(K_TOKEN, "");
         String api = sp.getString(K_API, "");
@@ -154,7 +189,7 @@ public class LayananNotifikasi extends JobService {
         }
         JSONObject jawaban;
         try {
-            jawaban = new JSONObject(minta(api, Notifikasi.badanPermintaan(token, terakhir)));
+            jawaban = new JSONObject(minta(api, Notifikasi.badanPermintaan(token, terakhir), batasMs));
         } catch (JSONException e) {
             throw new IOException("Jawaban server tidak terbaca", e);
         }
@@ -183,9 +218,13 @@ public class LayananNotifikasi extends JobService {
         return tampil;
     }
 
-    /** POST ke /exec Apps Script, lalu ikuti pengalihan ke script.googleusercontent.com untuk mengambil jawaban. */
-    private static String minta(String api, String badan) throws IOException {
-        HttpURLConnection k = buka(api);
+    /**
+     * POST ke /exec Apps Script, lalu ikuti pengalihan ke script.googleusercontent.com untuk mengambil jawaban.
+     * @param batasMs batas waktu seluruh permintaan termasuk pengalihan (0 = bawaan: 15 dtk sambung, 30 dtk baca)
+     */
+    private static String minta(String api, String badan, long batasMs) throws IOException {
+        long akhir = batasMs > 0 ? System.currentTimeMillis() + batasMs : 0;
+        HttpURLConnection k = buka(api, akhir);
         k.setRequestMethod("POST");
         k.setDoOutput(true);
         k.setRequestProperty("Content-Type", "text/plain;charset=utf-8");
@@ -199,7 +238,7 @@ public class LayananNotifikasi extends JobService {
             String tujuan = k.getHeaderField("Location");
             k.disconnect();
             if (!Notifikasi.alihanSah(tujuan)) throw new IOException("Pengalihan tidak dikenal");
-            k = buka(tujuan);
+            k = buka(tujuan, akhir);
             kode = k.getResponseCode();
         }
         try {
@@ -210,11 +249,19 @@ public class LayananNotifikasi extends JobService {
         }
     }
 
-    private static HttpURLConnection buka(String alamat) throws IOException {
+    private static HttpURLConnection buka(String alamat, long akhir) throws IOException {
+        int sambung = 15000;
+        int baca = 30000;
+        if (akhir > 0) {
+            long sisa = akhir - System.currentTimeMillis();
+            if (sisa < 2000) throw new SocketTimeoutException("Batas waktu pemeriksaan habis");
+            sambung = (int) Math.min(sambung, sisa / 2);
+            baca = (int) Math.min(baca, sisa);
+        }
         HttpURLConnection k = (HttpURLConnection) new URL(alamat).openConnection();
         k.setInstanceFollowRedirects(false);
-        k.setConnectTimeout(15000);
-        k.setReadTimeout(30000);
+        k.setConnectTimeout(sambung);
+        k.setReadTimeout(baca);
         k.setUseCaches(false);
         return k;
     }
@@ -264,7 +311,12 @@ public class LayananNotifikasi extends JobService {
             k.setLightColor(c.getColor(R.color.merek));
             k.setShowBadge(true);
         }
-        nm.createNotificationChannels(Arrays.asList(pesan, pengingat));
+        NotificationChannel pemantau = new NotificationChannel(Notifikasi.KANAL_PEMANTAU, c.getString(R.string.kanal_pemantau), NotificationManager.IMPORTANCE_MIN);
+        pemantau.setDescription(c.getString(R.string.kanal_pemantau_ket));
+        pemantau.setSound(null, null);
+        pemantau.enableVibration(false);
+        pemantau.setShowBadge(false);
+        nm.createNotificationChannels(Arrays.asList(pesan, pengingat, pemantau));
         if (nm.getNotificationChannel(Notifikasi.KANAL_LAMA) != null) nm.deleteNotificationChannel(Notifikasi.KANAL_LAMA);
     }
 
@@ -347,6 +399,8 @@ public class LayananNotifikasi extends JobService {
         if (periksaSekarang || !simpanan(c).getBoolean(K_SIAP, false)) {
             js.schedule(new JobInfo.Builder(JOB_AWAL, layanan).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build());
         }
+        Penjadwal.pastikanAlarm(c);
+        Penjadwal.pastikanPemantau(c);
     }
 
     private static boolean adaJob(JobScheduler js, int id) {
@@ -357,16 +411,23 @@ public class LayananNotifikasi extends JobService {
 
     private static void hentikan(Context c) {
         JobScheduler js = c.getSystemService(JobScheduler.class);
-        if (js == null) return;
+        if (js == null) {
+            Penjadwal.batalkan(c);
+            Penjadwal.hentikanPemantau(c);
+            return;
+        }
         js.cancel(JOB_BERKALA);
         js.cancel(JOB_AWAL);
         js.cancel(JOB_UJI);
+        Penjadwal.batalkan(c);
+        Penjadwal.hentikanPemantau(c);
     }
 
     /** Keluar dari LMS / sesi berakhir: hapus token, hentikan pemeriksaan, bersihkan notifikasi yang tampil. */
     private static void lupakanSesi(Context c) {
         simpanan(c).edit().remove(K_TOKEN).remove(K_API).remove(K_TERAKHIR).remove(K_SIAP)
-                .remove(K_CEK_WAKTU).remove(K_CEK_TUTUP).remove(K_CEK_HASIL).remove(K_CEK_KET).apply();
+                .remove(K_CEK_WAKTU).remove(K_CEK_TUTUP).remove(K_CEK_HASIL).remove(K_CEK_KET)
+                .remove(K_UJI_JADWAL).remove(K_UJI_JALAN).remove(K_UJI_HASIL).apply();
         hentikan(c);
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm != null) nm.cancelAll();
@@ -395,25 +456,29 @@ public class LayananNotifikasi extends JobService {
     }
 
     /**
-     * Uji jalur latar belakang yang sebenarnya (tombol "Uji saat aplikasi ditutup"): sekitar 1 menit lagi Android
-     * menjalankan pemeriksaan ke server seperti biasa, lalu hasilnya tampil sebagai notifikasi berbunyi. Bila HP
-     * menghentikan Nura LMS di latar belakang, notifikasi uji tidak muncul: tanda pengaturan HP perlu diubah.
-     * @return false bila penjadwal Android tidak tersedia
+     * Uji jalur latar belakang yang sebenarnya (tombol "Uji saat aplikasi ditutup"): sekitar 1 menit lagi alarm yang
+     * sama dengan pemeriksaan berkala berbunyi, aplikasi memeriksa server (tanpa menunggu internet), lalu hasilnya
+     * tampil sebagai notifikasi berbunyi. Bila HP menghentikan Nura LMS saat ditutup, notifikasi uji tidak muncul, dan
+     * halaman Notifikasi menandai uji yang tidak berjalan.
+     * @return false bila alarm tidak dapat dipasang
      */
     static boolean mulaiUji(Context c) {
-        JobScheduler js = c.getSystemService(JobScheduler.class);
         NotificationManager nm = c.getSystemService(NotificationManager.class);
-        if (js == null) return false;
         if (nm != null) nm.cancel(Notifikasi.idTampil(ID_UJI_LATAR));
-        js.schedule(new JobInfo.Builder(JOB_UJI, new ComponentName(c, LayananNotifikasi.class))
-                .setMinimumLatency(JEDA_UJI_MS)
-                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                .build());
-        aktifkan(c, false); // pastikan pemeriksaan berkala juga terjadwal
+        aktifkan(c, false); // pastikan pemeriksaan berkala & Pemantau pesan juga berjalan
+        long waktu;
+        try {
+            waktu = Penjadwal.jadwalkanUji(c);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Alarm uji tidak dapat dipasang", e);
+            return false;
+        }
+        simpanan(c).edit().putLong(K_UJI_JADWAL, waktu).remove(K_UJI_JALAN).remove(K_UJI_HASIL).apply();
         return true;
     }
 
     private static void tampilkanHasilUji(Context c, String galat) {
+        simpanan(c).edit().putLong(K_UJI_JALAN, System.currentTimeMillis()).putString(K_UJI_HASIL, galat == null ? "ok" : galat).apply();
         JSONObject n = new JSONObject();
         try {
             n.put("id", ID_UJI_LATAR);
@@ -423,7 +488,8 @@ public class LayananNotifikasi extends JobService {
         } catch (JSONException e) {
             return;
         }
-        tampilkan(c, n);
+        boolean tampil = tampilkan(c, n);
+        Log.i(TAG, "uji-latar: " + (tampil ? "notifikasi tampil" : "notifikasi tidak dapat tampil") + " (" + (galat == null ? "berhasil" : galat) + ")");
     }
 
     /**

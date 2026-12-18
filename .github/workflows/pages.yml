@@ -53,8 +53,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Rilis terbaru yang memuat nura-lms.apk (dibuat oleh alur kerja android.yml); kosong bila belum ada.
+          # Versinya (tag android-<versi>-<build>) dipakai untuk mengajak pengguna aplikasi lama memperbarui.
           if gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.assets[].name' 2>/dev/null | grep -qx 'nura-lms.apk'; then
             echo "apk=https://github.com/$GITHUB_REPOSITORY/releases/latest/download/nura-lms.apk" >> "$GITHUB_OUTPUT"
+            VERSI=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name' | sed -nE 's/^android-([0-9]+\.[0-9]+\.[0-9]+)-[0-9]+$/\1/p')
+            echo "Aplikasi Android terbaru: ${VERSI:-versi tidak terbaca}"
+            echo "versi=$VERSI" >> "$GITHUB_OUTPUT"
           else
             echo "Belum ada rilis aplikasi Android; tombol unduh tidak ditampilkan."
           fi
@@ -63,6 +67,7 @@ jobs:
         env:
           NURA_API_URL: ${{ vars.NURA_API_URL }}
           NURA_APK_URL: ${{ steps.android.outputs.apk }}
+          NURA_APK_VERSI: ${{ steps.android.outputs.versi }}
           NURA_IOS_URL: ${{ vars.NURA_IOS_URL }}
         run: node tools/build-pages.mjs
       - uses: actions/configure-pages@v5

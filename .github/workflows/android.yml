@@ -1,6 +1,8 @@
 # Menyusun aplikasi Android Nura LMS (google-apps-script/android) dan menerbitkannya sebagai GitHub Release:
 # nura-lms.apk (dipasang langsung di HP) dan nura-lms.aab (untuk Google Play bila kelak diperlukan).
 # Setelah rilis, halaman GitHub Pages diterbitkan ulang agar tombol "Unduh aplikasi Android" mengarah ke rilis terbaru.
+# Rilis hanya dibuat bila uji emulator "notifikasi saat aplikasi ditutup" (Android 8, 11, 15) berhasil: HP tidur (Doze),
+# aplikasi ditutup dengan Pemantau pesan, dan proses aplikasi dihentikan (.github/scripts/uji-latar-android.sh).
 #
 # Butuh dua secret (Settings → Secrets and variables → Actions → Secrets):
 #   ANDROID_KEYSTORE_BASE64    isi file kunci tanda tangan (.p12) dalam bentuk base64
@@ -15,6 +17,7 @@ on:
     paths:
       - "google-apps-script/android/**"
       - ".github/workflows/android.yml"
+      - ".github/scripts/uji-latar-android.sh"
   workflow_dispatch:
 
 permissions:
@@ -26,8 +29,59 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  uji-latar:
+    name: Notifikasi saat ditutup — Android ${{ matrix.nama }} (API ${{ matrix.api }})
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: 26, arch: x86, nama: "8.0" }
+          - { api: 30, arch: x86_64, nama: "11" }
+          - { api: 35, arch: x86_64, nama: "15" }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Build debug = kode yang sama dengan rilis, ditambah pintu uji .UjiDebug (src/debug, tidak ada di APK rilis).
+      - name: Susun APK debug
+        working-directory: google-apps-script/android
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Aktifkan akselerasi emulator (KVM)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Uji notifikasi saat aplikasi ditutup
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: ${{ matrix.arch }}
+          target: google_apis
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
+          script: bash .github/scripts/uji-latar-android.sh google-apps-script/android/app/build/outputs/apk/debug/app-debug.apk ${{ matrix.api }}
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uji-latar-api${{ matrix.api }}
+          path: uji-latar/
+          if-no-files-found: ignore
+
   rilis:
     name: Tes, susun & rilis APK
+    needs: uji-latar
     # Hanya cabang utama repositori yang dirilis.
     if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest

@@ -261,6 +261,66 @@ describe("UI notifikasi (E2E)", () => {
     await page.close();
   });
 
+  it("aplikasi Android 1.4+: alarm, Penghemat Data, Pemantau pesan, hasil uji, dan identitas HP", async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.errors = [];
+    page.on("pageerror", (e) => page.errors.push(e.message));
+    await page.addInitScript(() => {
+      const kini = Date.now();
+      window.NuraHP = { notifikasi: true, versi: "1.4.0", perangkat: "Xiaomi Redmi Note 12 · Android 14 (API 34)", izin: true, bunyi: true, latar: true,
+        otomatis: false, senyap: false, janganGanggu: false, uji: true, sesi: true, cekWaktu: kini - 12 * 60000, cekTutup: 0, cekHasil: "ok", cekKet: "",
+        alarmTepat: false, dataDibatasi: true, pemantau: true, pemantauJalan: false, alarmBerikut: kini + 5 * 60000,
+        ujiJadwal: kini - 10 * 60000, ujiJalan: 0, ujiHasil: "" };
+    });
+    await page.goto(srv.url);
+    await masuk(page, "ahmad", "siswa123");
+    await page.locator("#btn-notif").click();
+    const kartu = page.locator("#info-hp");
+    await kartu.waitFor();
+    const isi = await kartu.innerText();
+    assert.match(await kartu.locator("summary").innerText(), /Atur HP/);
+    assert.match(isi, /Alarm & pengingat/);
+    assert.match(isi, /Penghemat Data/);
+    assert.match(isi, /Pemantau pesan belum berjalan/);
+    assert.match(isi, /Uji saat aplikasi ditutup tidak berjalan[\s\S]*pukul \d\d\.\d\d tidak muncul/);
+    assert.match(isi, /kira-kira setiap 10 menit/);
+    assert.match(isi, /Aplikasi Android 1\.4\.0 · Xiaomi Redmi Note 12 · Android 14 \(API 34\)/);
+    assert.deepEqual(await kartu.locator("a").evaluateAll((a) => a.map((x) => x.getAttribute("href"))),
+      ["nurahp://bunyi", "nurahp://alarm", "nurahp://data", "nurahp://pantau-nyala", "nurahp://uji", "nurahp://coba"]);
+
+    // Semua beres & uji berhasil: kartu siap, Pemantau pesan berjalan (dapat dimatikan).
+    await page.evaluate(() => {
+      const kini = Date.now();
+      window.NuraHP = Object.assign({}, window.NuraHP, { alarmTepat: true, dataDibatasi: false, pemantauJalan: true,
+        ujiJadwal: kini - 3 * 60000, ujiJalan: kini - 2 * 60000, ujiHasil: "ok", cekTutup: kini - 2 * 60000, cekWaktu: kini - 2 * 60000 });
+      window.dispatchEvent(new Event("nurahp"));
+    });
+    await page.waitForFunction(() => /Notifikasi HP siap/.test(document.querySelector("#info-hp summary").innerText));
+    assert.match(await page.locator("#info-hp").innerText(), /Uji berhasil 2 menit lalu; pemeriksaan terakhir saat ditutup 2 menit lalu/);
+    assert.match(await page.locator("#info-hp").innerText(), /Nura LMS memantau pesan baru/);
+    assert.deepEqual(await page.locator("#info-hp a").evaluateAll((a) => a.map((x) => x.getAttribute("href"))), ["nurahp://bunyi", "nurahp://pantau-mati", "nurahp://uji", "nurahp://coba"]);
+
+    // Uji baru saja ditekan: menunggu (bukan galat), tanpa tombol uji.
+    await page.evaluate(() => {
+      window.NuraHP = Object.assign({}, window.NuraHP, { ujiJadwal: Date.now() + 40000, ujiJalan: 0, ujiHasil: "" });
+      window.dispatchEvent(new Event("nurahp"));
+    });
+    await page.waitForFunction(() => /Uji sedang berjalan/.test(document.querySelector("#info-hp").innerText));
+    assert.match(await page.locator("#info-hp summary").innerText(), /Notifikasi HP siap/);
+    assert.deepEqual(await page.locator("#info-hp a").evaluateAll((a) => a.map((x) => x.getAttribute("href"))), ["nurahp://bunyi", "nurahp://pantau-mati", "nurahp://coba"]);
+
+    // Pemantau pesan dimatikan pengguna: saran (ℹ️), bukan galat.
+    await page.evaluate(() => {
+      window.NuraHP = Object.assign({}, window.NuraHP, { pemantau: false, pemantauJalan: false, ujiJadwal: Date.now() - 20 * 60000, ujiJalan: Date.now() - 19 * 60000, ujiHasil: "ok" });
+      window.dispatchEvent(new Event("nurahp"));
+    });
+    await page.waitForFunction(() => /Pemantau pesan mati/.test(document.querySelector("#info-hp").innerText));
+    assert.match(await page.locator("#info-hp summary").innerText(), /Notifikasi HP siap/);
+    assert.ok((await page.locator("#info-hp a").evaluateAll((a) => a.map((x) => x.getAttribute("href")))).includes("nurahp://pantau-nyala"));
+    assert.deepEqual(page.errors, []);
+    await page.close();
+  });
+
   it("tampilan GitHub Pages yang lebih baru dari server Apps Script (< 1.6): pesan jelas, tanpa galat", async () => {
     for (const [user, sandi, re] of [["admin", "admin123", /Perbarui kode Apps Script ke versi 1\.6/], ["ahmad", "siswa123", /sedang disiapkan admin/]]) {
       const page = await halaman();

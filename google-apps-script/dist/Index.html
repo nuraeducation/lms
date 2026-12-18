@@ -292,7 +292,6 @@
   .notif-judul { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .notif-pesan { margin: 4px 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .notif .linkbtn { margin-top: 6px; }
-  .notif-izin { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
   .hp-notif { margin-bottom: 12px; padding: 10px 14px; border: 1px solid #a7e3d3; border-radius: 10px; background: var(--brand-soft); }
   .hp-notif.perlu { border-color: #f5c46b; background: #fffaf0; }
   .hp-notif summary { cursor: pointer; font-weight: 600; }
@@ -301,6 +300,9 @@
   .hp-cek .grow { flex: 1; min-width: 180px; }
   .hp-tanda { flex-shrink: 0; width: 22px; text-align: center; }
   .hp-coba { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--line, #e2e8f0); }
+  .hp-perangkat { margin-top: 8px; }
+  .banner-apk, .notif-izin { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .banner-apk .grow, .notif-izin .grow { flex: 1; min-width: 200px; }
   .hp-coba .muted { flex: 1; min-width: 180px; }
   .bunyi-notif { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; padding: 10px 14px; border: 1px solid var(--line, #e2e8f0); border-radius: 10px; background: #fff; }
   .banner-notif { display: flex; width: 100%; align-items: center; gap: 12px; margin-bottom: 16px; padding: 12px 14px; border: 1px solid #a7e3d3; border-radius: var(--radius); background: var(--brand-soft); color: var(--brand-dark); font: inherit; text-align: left; cursor: pointer; }
@@ -552,7 +554,7 @@ function rpc(action, payload) {
  * Apps Script baru ikut berubah setelah admin menempel kode baru DAN menerapkan versi baru.
  * Nilai ini harus sama dengan package.json & APP.VERSI (diperiksa tes bundel).
  */
-var VERSI_TAMPILAN = '1.10.4';
+var VERSI_TAMPILAN = '1.10.5';
 
 /** Bandingkan dua versi "1.8.0": hasil -1, 0, atau 1. */
 function bandingVersi(a, b) {
@@ -611,6 +613,26 @@ function bannerServerLama() {
     (fitur.length ? 'Belum dapat dipakai sampai server diperbarui: ' + esc(fitur.join('; ')) + '. ' : '') +
     (S.user.peran === 'ADMIN' ? '' : 'Minta admin (pengelola Apps Script) memperbarui server. ') +
     '<button type="button" class="linkbtn" data-cara-server>Cara memperbarui server</button>', 'warn');
+}
+/** Versi aplikasi Android yang membuka halaman ini ('' di browser). Aplikasi lama tanpa NuraHP.versi: dari user agent. */
+function versiAplikasiAndroid() {
+  var hp = window.NuraHP;
+  if (hp && hp.versi) return String(hp.versi);
+  var m = /NuraLMS-Android\/(\d+\.\d+\.\d+)/.exec(navigator.userAgent || '');
+  return m ? m[1] : '';
+}
+var BANNER_APK = { tutup: false };
+/**
+ * Ajakan memperbarui aplikasi Android (semua peran): aplikasi tidak memperbarui dirinya sendiri, sedangkan rilis
+ * terbaru di GitHub (NURA_CONFIG.apkVersi, diisi saat halaman GitHub Pages disusun) membawa perbaikan notifikasi.
+ */
+function bannerPerbaruiApk() {
+  var cfg = window.NURA_CONFIG || {};
+  var kini = versiAplikasiAndroid();
+  if (BANNER_APK.tutup || !kini || !cfg.apkUrl || !/^\d+\.\d+\.\d+$/.test(cfg.apkVersi || '') || bandingVersi(cfg.apkVersi, kini) <= 0) return '';
+  return '<div class="alert info banner-apk" id="banner-apk"><span class="grow">📲 <b>Aplikasi Android versi ' + esc(cfg.apkVersi) + ' tersedia</b> (HP ini memakai versi ' + esc(kini) + '). ' +
+    'Pesan baru &amp; pengingat les saat aplikasi ditutup lebih andal di versi baru. Pasang di atas aplikasi lama: login &amp; data tetap.</span>' +
+    '<a class="btn sm" href="' + esc(cfg.apkUrl) + '" rel="noopener">Unduh &amp; pasang</a><button type="button" class="linkbtn" data-tutup-apk>Nanti</button></div>';
 }
 function infoServerLama(pesan) {
   modal({
@@ -1252,9 +1274,17 @@ function renderView() {
   // respons lama hanya mengisi wadah yang sudah dilepas dan tidak menimpa halaman baru.
   var wadah = $('#view');
   var el = document.createElement('div');
-  wadah.innerHTML = bannerServerLama();
+  var serverLama = bannerServerLama();
+  wadah.innerHTML = serverLama + bannerPerbaruiApk();
   if ($('[data-cara-server]', wadah)) $('[data-cara-server]', wadah).onclick = function () { infoServerLama(''); };
-  if (wadah.firstChild) wadah.firstChild.id = 'banner-server';
+  if (serverLama && wadah.firstChild) wadah.firstChild.id = 'banner-server';
+  if ($('[data-tutup-apk]', wadah)) {
+    $('[data-tutup-apk]', wadah).onclick = function () {
+      BANNER_APK.tutup = true;
+      var b = $('#banner-apk');
+      if (b) b.parentNode.removeChild(b);
+    };
+  }
   wadah.appendChild(el);
   el.innerHTML = loadingHtml();
   window.scrollTo(0, 0);
@@ -1742,7 +1772,7 @@ function itemNotifHtml(n) {
  */
 function infoNotifHp() {
   var hp = window.NuraHP;
-  if (!hp || !hp.notifikasi) return '';
+  if (!hp || !hp.notifikasi) return infoAplikasiAndroid();
   if (typeof hp.latar !== 'boolean') {
     if (hp.izin === false) return '<div id="info-hp">' + alertHtml('🔕 Notifikasi HP untuk Nura LMS sedang dimatikan. Aktifkan di <b>Setelan HP → Aplikasi → Nura LMS → Notifikasi</b> agar pesan baru muncul walau aplikasi ditutup.', 'warn') + '<div style="height:12px"></div></div>';
     return '<p class="muted small" id="info-hp" style="margin:-6px 0 12px">🔔 Pesan baru juga muncul sebagai notifikasi di HP ini walau aplikasi ditutup (diperiksa kira-kira setiap 15 menit). Perbarui aplikasi Android ke versi terbaru agar dapat memeriksa pengaturan bunyinya.</p>';
@@ -1752,29 +1782,65 @@ function infoNotifHp() {
       '<div class="grow"><b>' + judul + '</b><div class="muted small">' + ket + '</div></div>' +
       (aksi ? '<a class="btn sm ' + (ok === false ? '' : 'out') + '" href="nurahp://' + aksi + '">' + tombol + '</a>' : '') + '</li>';
   };
+  // Aplikasi 1.4+: pemeriksaan lewat alarm ±10 menit, Pemantau pesan, dan uji yang tercatat.
+  var baru = typeof hp.pemantau === 'boolean';
   var gagalCek = hp.uji && hp.cekHasil === 'galat';
-  var siap = hp.izin && hp.bunyi && hp.latar && !gagalCek;
+  var ujiTertunda = baru && hp.ujiJadwal > 0 && !hp.ujiJalan;
+  var ujiTidakJalan = ujiTertunda && Date.now() > hp.ujiJadwal + 5 * 60000;
+  var pemantauMacet = baru && hp.pemantau && !hp.pemantauJalan && hp.izin;
+  var siap = hp.izin && hp.bunyi && hp.latar && !gagalCek && hp.alarmTepat !== false && !hp.dataDibatasi && !ujiTidakJalan && !pemantauMacet;
   var isi = [
     baris(hp.izin, 'Izin notifikasi', hp.izin ? 'Notifikasi Nura LMS boleh tampil di HP ini.' : 'Notifikasi Nura LMS sedang dimatikan, jadi pesan baru tidak muncul.', hp.izin ? '' : 'izin', 'Aktifkan'),
     baris(hp.bunyi, 'Bunyi notifikasi', hp.bunyi ? 'Pesan baru & pengingat les berbunyi dengan nada notifikasi HP.' : 'Nada notifikasi Nura LMS dimatikan atau dibisukan di Setelan HP.', 'bunyi', hp.bunyi ? 'Ganti nada' : 'Nyalakan bunyi'),
-    baris(hp.latar, 'Berjalan di latar belakang', hp.latar ? 'Nura LMS boleh memeriksa pesan baru walau aplikasi ditutup.' : 'Penghemat baterai HP menunda atau menghentikan pemeriksaan pesan saat aplikasi ditutup.', hp.latar ? '' : 'latar', 'Izinkan')
+    baris(hp.latar, 'Berjalan di latar belakang', hp.latar ? 'Nura LMS boleh memeriksa pesan baru walau aplikasi ditutup.' : 'Penghemat baterai HP menunda atau menghentikan pemeriksaan pesan saat aplikasi ditutup. Pilih <b>Izinkan</b> / <b>Tidak dibatasi</b>.', hp.latar ? '' : 'latar', 'Izinkan')
   ];
   if (hp.otomatis) isi.push(baris(null, 'Mulai otomatis (HP ' + esc(hp.otomatis) + ')', 'HP ' + esc(hp.otomatis) + ' menghentikan aplikasi yang ditutup. Pastikan Nura LMS aktif di daftar <b>Mulai otomatis / Autostart</b>.', 'otomatis', 'Buka pengaturan'));
+  if (hp.alarmTepat === false) isi.push(baris(false, 'Alarm & pengingat', 'Izin <b>Alarm &amp; pengingat</b> untuk Nura LMS dimatikan, sehingga pemeriksaan pesan saat HP tidur bisa terlambat.', 'alarm', 'Izinkan'));
+  if (hp.dataDibatasi) isi.push(baris(false, 'Penghemat Data', 'Penghemat Data menghalangi Nura LMS memeriksa pesan lewat data seluler saat aplikasi ditutup. Izinkan <b>Data tanpa batas</b> untuk Nura LMS.', 'data', 'Buka pengaturan'));
+  if (baru) {
+    isi.push(!hp.pemantau
+      ? baris(null, 'Pemantau pesan mati', 'Tanpa Pemantau pesan, di sebagian HP (Xiaomi, OPPO, vivo, Infinix, dll.) notifikasi saat aplikasi ditutup bisa terlambat atau tidak datang.', 'pantau-nyala', 'Nyalakan')
+      : hp.pemantauJalan
+        ? baris(true, 'Pemantau pesan', 'Notifikasi kecil “Nura LMS memantau pesan baru” menjaga aplikasi tetap memeriksa pesan saat ditutup. Notifikasi itu tidak berbunyi.', 'pantau-mati', 'Matikan')
+        : baris(hp.izin ? false : null, 'Pemantau pesan belum berjalan', hp.izin ? 'Ketuk <b>Nyalakan</b>. Bila tetap belum berjalan, izinkan Nura LMS berjalan di latar belakang.' : 'Aktifkan izin notifikasi lebih dulu.', hp.izin ? 'pantau-nyala' : '', 'Nyalakan'));
+  }
   if (hp.uji) {
-    isi.push(gagalCek
-      ? baris(false, 'Pemeriksaan pesan di latar belakang', 'Pemeriksaan terakhir (' + waktuLaluHp(hp.cekWaktu) + ') gagal: ' + esc(hp.cekKet), 'uji', '⏱ Uji lagi')
-      : hp.cekTutup
-        ? baris(true, 'Pemeriksaan saat aplikasi ditutup', 'Terakhir berjalan ' + waktuLaluHp(hp.cekTutup) + ' saat aplikasi ditutup.', 'uji', '⏱ Uji')
-        : baris(null, 'Pemeriksaan saat aplikasi ditutup', 'Belum tercatat. Ketuk <b>Uji sekarang</b>: aplikasi tertutup sendiri, lalu ±1 menit kemudian muncul notifikasi uji berbunyi.', 'uji', '⏱ Uji sekarang'));
+    var judulCek = 'Pemeriksaan saat aplikasi ditutup';
+    isi.push(ujiTidakJalan
+      ? baris(false, 'Uji saat aplikasi ditutup tidak berjalan', 'Notifikasi uji yang dijadwalkan pukul ' + jamHp(hp.ujiJadwal) + ' tidak muncul: HP menghentikan Nura LMS saat ditutup. Selesaikan langkah bertanda ⚠️ dan ℹ️ di atas, lalu uji lagi.', 'uji', '⏱ Uji lagi')
+      : ujiTertunda
+        ? baris(null, 'Uji sedang berjalan', 'Tutup aplikasi dengan tombol Beranda (jangan digeser dari daftar aplikasi terbaru), lalu tunggu notifikasi uji sekitar pukul ' + jamHp(hp.ujiJadwal) + '.', '', '')
+        : gagalCek
+          ? baris(false, 'Pemeriksaan pesan di latar belakang', 'Pemeriksaan terakhir (' + waktuLaluHp(hp.cekWaktu) + ') gagal: ' + esc(hp.cekKet), 'uji', '⏱ Uji lagi')
+          : baru && hp.ujiJalan && hp.ujiHasil === 'ok'
+            ? baris(true, judulCek, 'Uji berhasil ' + waktuLaluHp(hp.ujiJalan) + (hp.cekTutup ? '; pemeriksaan terakhir saat ditutup ' + waktuLaluHp(hp.cekTutup) : '') + '.', 'uji', '⏱ Uji lagi')
+            : hp.cekTutup
+              ? baris(true, judulCek, 'Terakhir berjalan ' + waktuLaluHp(hp.cekTutup) + ' saat aplikasi ditutup.', 'uji', '⏱ Uji')
+              : baris(null, judulCek, 'Belum tercatat. Ketuk <b>Uji sekarang</b>: aplikasi tertutup sendiri, lalu ±1 menit kemudian muncul notifikasi uji berbunyi.', 'uji', '⏱ Uji sekarang'));
   }
   if (hp.senyap || hp.janganGanggu) isi.push(baris(false, hp.janganGanggu ? 'Mode Jangan Ganggu aktif' : 'HP dalam mode getar/senyap', 'Notifikasi tetap muncul, tetapi tanpa bunyi sampai mode ini dimatikan.', '', ''));
-  var status = [hp.izin, hp.bunyi, hp.latar, hp.otomatis, hp.senyap, hp.janganGanggu, hp.cekWaktu, hp.cekTutup, hp.cekHasil].join(',');
+  var status = [hp.izin, hp.bunyi, hp.latar, hp.otomatis, hp.senyap, hp.janganGanggu, hp.cekWaktu, hp.cekTutup, hp.cekHasil,
+    hp.alarmTepat, hp.dataDibatasi, hp.pemantau, hp.pemantauJalan, hp.ujiJadwal, hp.ujiJalan, hp.ujiHasil, ujiTidakJalan].join(',');
   return '<details class="hp-notif' + (siap ? '' : ' perlu') + '" id="info-hp" data-status="' + esc(status) + '"' + (siap ? '' : ' open') + '>' +
     '<summary>' + (siap ? '🔔 Notifikasi HP siap: pesan baru & pengingat les tetap muncul dan berbunyi walau aplikasi ditutup.' : '⚠️ Atur HP agar notifikasi tetap berbunyi saat aplikasi ditutup') + '</summary>' +
     '<ul class="hp-cek">' + isi.join('') + '</ul>' +
     '<div class="hp-coba"><a class="btn sm" href="nurahp://coba">🔔 Coba notifikasi HP</a>' +
-    '<span class="muted small">Pesan baru diperiksa kira-kira setiap 15 menit, jadi notifikasi dapat tiba beberapa menit setelah dikirim. ' +
-    'Pengirim tidak menerima pesannya sendiri: untuk mencoba pesan sungguhan, kirim dari akun lain ke akun yang login di HP ini.</span></div></details>';
+    '<span class="muted small">Pesan baru diperiksa kira-kira setiap ' + (baru ? 10 : 15) + ' menit, jadi notifikasi dapat tiba beberapa menit setelah dikirim. ' +
+    'Pengirim tidak menerima pesannya sendiri: untuk mencoba pesan sungguhan, kirim dari akun lain ke akun yang login di HP ini.</span></div>' +
+    (hp.versi ? '<div class="muted small hp-perangkat">Aplikasi Android ' + esc(hp.versi) + (hp.perangkat ? ' · ' + esc(hp.perangkat) : '') + '</div>' : '') +
+    '</details>';
+}
+/** Di browser HP Android (bukan aplikasi): notifikasi saat LMS ditutup hanya tersedia di aplikasi Android. */
+function infoAplikasiAndroid() {
+  var cfg = window.NURA_CONFIG || {};
+  if (MODE_GAS || !cfg.apkUrl || !perangkat().android) return '';
+  return '<div class="alert info notif-izin" id="info-unduh-hp"><span class="grow">📱 Agar pesan baru &amp; pengingat les tetap muncul dan berbunyi walau LMS ditutup, pakai <b>aplikasi Android Nura LMS</b>. ' +
+    'Di browser, notifikasi hanya muncul selama halaman LMS terbuka.</span><a class="btn sm" href="' + esc(cfg.apkUrl) + '" rel="noopener">Unduh aplikasi</a></div>';
+}
+/** Jam "14.05" dari milidetik (zona waktu HP). */
+function jamHp(ms) {
+  var d = new Date(Number(ms || 0));
+  return ('0' + d.getHours()).slice(-2) + '.' + ('0' + d.getMinutes()).slice(-2);
 }
 function waktuLaluHp(ms) {
   var menit = Math.max(0, Date.now() - Number(ms || 0)) / 60000;

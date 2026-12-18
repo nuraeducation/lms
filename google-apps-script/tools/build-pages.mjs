@@ -7,6 +7,7 @@
  *
  * Opsional: NURA_APK_URL — alamat unduhan aplikasi Android (.apk). Alur kerja GitHub mengisinya otomatis dari
  * rilis terbaru (lihat .github/workflows/android.yml); bila kosong, tombol "Unduh aplikasi Android" tidak tampil.
+ * Opsional: NURA_APK_VERSI — versi rilis APK itu (mis. 1.4.0). Aplikasi Android yang lebih lama mendapat ajakan memperbarui.
  * Opsional: NURA_IOS_URL — tautan App Store (https://apps.apple.com/…) atau TestFlight (https://testflight.apple.com/join/…);
  * bila kosong, iPhone mendapat tombol "Pasang di iPhone" (Tambahkan ke Layar Utama).
  *
@@ -47,6 +48,8 @@ const apkUrl = String(process.env.NURA_APK_URL || "").trim();
 if (apkUrl && !/^https:\/\/[A-Za-z0-9.-]+\/[A-Za-z0-9._~%\/-]+\.apk$/.test(apkUrl)) {
   throw new Error("NURA_APK_URL tidak valid (harus https://… berakhiran .apk): " + apkUrl);
 }
+const apkVersi = apkUrl ? String(process.env.NURA_APK_VERSI || "").trim() : "";
+if (apkVersi && !/^\d+\.\d+\.\d+$/.test(apkVersi)) throw new Error("NURA_APK_VERSI tidak valid (contoh: 1.4.0): " + apkVersi);
 const iosUrl = String(process.env.NURA_IOS_URL || "").trim();
 if (iosUrl && !/^https:\/\/(apps\.apple\.com|testflight\.apple\.com)\/[A-Za-z0-9._~%\/?=&-]+$/.test(iosUrl)) {
   throw new Error("NURA_IOS_URL tidak valid (harus tautan https://apps.apple.com/… atau https://testflight.apple.com/join/…): " + iosUrl);
@@ -96,7 +99,7 @@ const kepala = [
   '<link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png">',
   '<link rel="icon" href="icon-192.png" sizes="192x192" type="image/png">',
   '<link rel="apple-touch-icon" href="apple-touch-icon.png">',
-  `<script>window.NURA_CONFIG = ${json({ apiUrl, apkUrl, iosUrl })};</script>`,
+  `<script>window.NURA_CONFIG = ${json(apkVersi ? { apiUrl, apkUrl, iosUrl, apkVersi } : { apiUrl, apkUrl, iosUrl })};</script>`,
   '<script>if ("serviceWorker" in navigator) addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });</script>',
 ].join("\n    ");
 const viewport = '<meta name="viewport" content="width=device-width, initial-scale=1">';
@@ -183,4 +186,4 @@ self.addEventListener("notificationclick", (e) => {
 `,
 );
 fs.writeFileSync(path.join(keluaran, ".nojekyll"), "");
-console.log(path.relative(process.cwd(), keluaran) + "/ (server: " + (apiUrl ? apiUrl + " dari " + sumberAlamat : "belum diatur") + (apkUrl ? "; aplikasi Android: " + apkUrl : "") + (iosUrl ? "; aplikasi iPhone: " + iosUrl : "") + ")");
+console.log(path.relative(process.cwd(), keluaran) + "/ (server: " + (apiUrl ? apiUrl + " dari " + sumberAlamat : "belum diatur") + (apkUrl ? "; aplikasi Android: " + apkUrl + (apkVersi ? " (versi " + apkVersi + ")" : "") : "") + (iosUrl ? "; aplikasi iPhone: " + iosUrl : "") + ")");
