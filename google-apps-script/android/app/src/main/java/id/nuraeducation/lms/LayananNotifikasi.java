@@ -27,7 +27,10 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.ConnectException;
 import java.net.HttpURLConnection;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
@@ -45,6 +48,9 @@ public class LayananNotifikasi extends JobService {
 
     private static final int JOB_BERKALA = 1001;
     private static final int JOB_AWAL = 1002;
+    private static final int JOB_UJI = 1003;
+    private static final long JEDA_UJI_MS = 60 * 1000L;
+    private static final String ID_UJI_LATAR = "uji-latar-belakang";
     private static final long JEDA_MS = 15 * 60 * 1000L; // batas terkecil yang diizinkan Android
     private static final long KELONGGARAN_MS = 5 * 60 * 1000L;
     private static final int MAKS_JAWABAN = 512 * 1024;
@@ -56,6 +62,14 @@ public class LayananNotifikasi extends JobService {
     private static final String K_SUDAH_TANYA = "sudahTanyaIzin";
     static final String K_SUDAH_TANYA_LATAR = "sudahTanyaLatar";
     static final String K_SUDAH_TANYA_OTOMATIS = "sudahTanyaOtomatis";
+    // Catatan pemeriksaan terakhir, ditampilkan di daftar periksa halaman Notifikasi (lihat PengaturHp#status).
+    static final String K_CEK_WAKTU = "cekWaktu";
+    static final String K_CEK_TUTUP = "cekTutup"; // pemeriksaan terakhir yang berjalan saat aplikasi ditutup
+    static final String K_CEK_HASIL = "cekHasil";
+    static final String K_CEK_KET = "cekKet";
+    /** Hasil {@link #periksa}: belum login / sesi berakhir (selain itu = jumlah notifikasi yang ditampilkan). */
+    static final int TANPA_SESI = -1;
+    static final int SESI_BERAKHIR = -2;
 
     /** true selama layar aplikasi terbuka: notifikasi sudah tampil di halaman, tidak perlu di bilah notifikasi. */
     static volatile boolean aplikasiTerbuka;
@@ -67,16 +81,52 @@ public class LayananNotifikasi extends JobService {
         kerja = new Thread(() -> {
             boolean ulang = false;
             try {
-                periksa(getApplicationContext());
-            } catch (IOException | RuntimeException | LinkageError e) {
-                // LinkageError: API yang berbeda di sebagian ROM HP; pemeriksaan tidak boleh menutup aplikasi.
-                ulang = p.getJobId() == JOB_AWAL; // pemeriksaan berkala cukup menunggu putaran berikutnya
+                Context c = getApplicationContext();
+                boolean tertutup = !aplikasiTerbuka;
+                String sebab;
+                try {
+                    int hasil = periksa(c);
+                    sebab = hasil == TANPA_SESI ? c.getString(R.string.cek_tanpa_sesi)
+                            : hasil == SESI_BERAKHIR ? c.getString(R.string.cek_sesi_berakhir) : null;
+                } catch (IOException | RuntimeException | LinkageError e) {
+                    // LinkageError: API yang berbeda di sebagian ROM HP; pemeriksaan tidak boleh menutup aplikasi.
+                    sebab = sebabGalat(c, e);
+                    ulang = p.getJobId() == JOB_AWAL; // pemeriksaan berkala cukup menunggu putaran berikutnya
+                }
+                catat(c, tertutup, sebab);
+                if (p.getJobId() == JOB_UJI) tampilkanHasilUji(c, sebab);
+            } catch (RuntimeException | LinkageError e) {
+                // catatan & hasil uji hanya keterangan tambahan
             } finally {
                 jobFinished(p, ulang);
             }
         }, "nura-notifikasi");
         kerja.start();
         return true;
+    }
+
+    /** Catat waktu & hasil pemeriksaan (galat = null bila berhasil) untuk daftar periksa di halaman Notifikasi. */
+    private static void catat(Context c, boolean tertutup, String galat) {
+        long kini = System.currentTimeMillis();
+        SharedPreferences.Editor e = simpanan(c).edit()
+                .putLong(K_CEK_WAKTU, kini)
+                .putString(K_CEK_HASIL, galat == null ? "ok" : "galat")
+                .putString(K_CEK_KET, galat == null ? "" : galat);
+        if (tertutup) e.putLong(K_CEK_TUTUP, kini);
+        e.apply();
+    }
+
+    static SharedPreferences catatan(Context c) {
+        return simpanan(c);
+    }
+
+    /** Keterangan singkat galat pemeriksaan untuk pengguna. */
+    private static String sebabGalat(Context c, Throwable e) {
+        if (e instanceof UnknownHostException || e instanceof ConnectException || e instanceof SocketTimeoutException) {
+            return c.getString(R.string.cek_tanpa_internet);
+        }
+        String pesan = e.getMessage();
+        return LaporanGalat.potong(pesan == null || pesan.isEmpty() ? e.getClass().getSimpleName() : pesan, 160);
     }
 
     @Override
@@ -91,7 +141,8 @@ public class LayananNotifikasi extends JobService {
         return c.getSharedPreferences(BERKAS, Context.MODE_PRIVATE);
     }
 
-    static void periksa(Context c) throws IOException {
+    /** @return jumlah notifikasi yang ditampilkan, atau {@link #TANPA_SESI} / {@link #SESI_BERAKHIR} */
+    static int periksa(Context c) throws IOException {
         SharedPreferences sp = simpanan(c);
         String token = sp.getString(K_TOKEN, "");
         String api = sp.getString(K_API, "");
@@ -99,7 +150,7 @@ public class LayananNotifikasi extends JobService {
         boolean siap = sp.getBoolean(K_SIAP, false);
         if (!Notifikasi.tokenSah(token) || !Notifikasi.alamatApiSah(api)) {
             hentikan(c);
-            return;
+            return TANPA_SESI;
         }
         JSONObject jawaban;
         try {
@@ -107,22 +158,29 @@ public class LayananNotifikasi extends JobService {
         } catch (JSONException e) {
             throw new IOException("Jawaban server tidak terbaca", e);
         }
-        if (!token.equals(simpanan(c).getString(K_TOKEN, ""))) return; // sesi berganti selama menunggu jawaban
+        if (!token.equals(simpanan(c).getString(K_TOKEN, ""))) return 0; // sesi berganti selama menunggu jawaban
         if (!jawaban.optBoolean("ok")) {
-            if ("AUTH".equals(jawaban.optString("kode"))) lupakanSesi(c); // sesi berakhir: berhenti sampai login lagi
-            return;
+            if ("AUTH".equals(jawaban.optString("kode"))) {
+                lupakanSesi(c); // sesi berakhir: berhenti sampai login lagi
+                return SESI_BERAKHIR;
+            }
+            throw new IOException(LaporanGalat.potong(jawaban.optString("error", "Server menolak permintaan"), 160));
         }
         JSONObject data = jawaban.optJSONObject("data");
-        if (data == null) return;
+        if (data == null) throw new IOException("Jawaban server tidak lengkap");
         JSONArray item = data.optJSONArray("item");
+        int tampil = 0;
         // Pemeriksaan pertama setelah login hanya mencatat titik awal: pesan lama sudah terlihat di aplikasi.
         if (siap && !aplikasiTerbuka && item != null && bolehTampil(c)) {
-            for (int i = item.length() - 1; i >= 0; i--) tampilkan(c, item.optJSONObject(i));
+            for (int i = item.length() - 1; i >= 0; i--) {
+                if (tampilkan(c, item.optJSONObject(i))) tampil++;
+            }
         }
         String baru = data.optString("terakhir", "");
         SharedPreferences.Editor e = simpanan(c).edit().putBoolean(K_SIAP, true);
         if (Notifikasi.waktuSah(baru)) e.putString(K_TERAKHIR, baru);
         e.apply();
+        return tampil;
     }
 
     /** POST ke /exec Apps Script, lalu ikuti pengalihan ke script.googleusercontent.com untuk mengambil jawaban. */
@@ -211,14 +269,14 @@ public class LayananNotifikasi extends JobService {
     }
 
     @SuppressWarnings("deprecation") // Notification.Builder tanpa kanal & prioritas: Android 6–7
-    private static void tampilkan(Context c, JSONObject n) {
-        if (n == null) return;
+    private static boolean tampilkan(Context c, JSONObject n) {
+        if (n == null) return false;
         String id = n.optString("id", "");
         String judul = n.optString("judul", "");
         String pesan = n.optString("pesan", "");
-        if (id.isEmpty() || judul.isEmpty()) return;
+        if (id.isEmpty() || judul.isEmpty()) return false;
         NotificationManager nm = c.getSystemService(NotificationManager.class);
-        if (nm == null) return;
+        if (nm == null) return false;
         siapkanKanal(c, nm);
         String jenis = n.optString("jenis", "");
         boolean pengingat = "PENGINGAT".equals(jenis);
@@ -246,6 +304,7 @@ public class LayananNotifikasi extends JobService {
                     .setVibrate(Notifikasi.getarUntuk(jenis));
         }
         nm.notify(Notifikasi.idTampil(id), b.build());
+        return true;
     }
 
     // ------------------------------------------------------------------ Sesi & jadwal
@@ -301,11 +360,13 @@ public class LayananNotifikasi extends JobService {
         if (js == null) return;
         js.cancel(JOB_BERKALA);
         js.cancel(JOB_AWAL);
+        js.cancel(JOB_UJI);
     }
 
     /** Keluar dari LMS / sesi berakhir: hapus token, hentikan pemeriksaan, bersihkan notifikasi yang tampil. */
     private static void lupakanSesi(Context c) {
-        simpanan(c).edit().remove(K_TOKEN).remove(K_API).remove(K_TERAKHIR).remove(K_SIAP).apply();
+        simpanan(c).edit().remove(K_TOKEN).remove(K_API).remove(K_TERAKHIR).remove(K_SIAP)
+                .remove(K_CEK_WAKTU).remove(K_CEK_TUTUP).remove(K_CEK_HASIL).remove(K_CEK_KET).apply();
         hentikan(c);
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm != null) nm.cancelAll();
@@ -331,6 +392,38 @@ public class LayananNotifikasi extends JobService {
     /** Ada sesi login yang notifikasinya diperiksa di latar belakang. */
     static boolean adaSesi(Context c) {
         return Notifikasi.tokenSah(simpanan(c).getString(K_TOKEN, ""));
+    }
+
+    /**
+     * Uji jalur latar belakang yang sebenarnya (tombol "Uji saat aplikasi ditutup"): sekitar 1 menit lagi Android
+     * menjalankan pemeriksaan ke server seperti biasa, lalu hasilnya tampil sebagai notifikasi berbunyi. Bila HP
+     * menghentikan Nura LMS di latar belakang, notifikasi uji tidak muncul: tanda pengaturan HP perlu diubah.
+     * @return false bila penjadwal Android tidak tersedia
+     */
+    static boolean mulaiUji(Context c) {
+        JobScheduler js = c.getSystemService(JobScheduler.class);
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (js == null) return false;
+        if (nm != null) nm.cancel(Notifikasi.idTampil(ID_UJI_LATAR));
+        js.schedule(new JobInfo.Builder(JOB_UJI, new ComponentName(c, LayananNotifikasi.class))
+                .setMinimumLatency(JEDA_UJI_MS)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .build());
+        aktifkan(c, false); // pastikan pemeriksaan berkala juga terjadwal
+        return true;
+    }
+
+    private static void tampilkanHasilUji(Context c, String galat) {
+        JSONObject n = new JSONObject();
+        try {
+            n.put("id", ID_UJI_LATAR);
+            n.put("judul", c.getString(galat == null ? R.string.uji_latar_berhasil : R.string.uji_latar_gagal));
+            n.put("pesan", galat == null ? c.getString(R.string.uji_latar_berhasil_ket) : c.getString(R.string.uji_latar_gagal_ket, galat));
+            n.put("pengirim", c.getString(R.string.app_name));
+        } catch (JSONException e) {
+            return;
+        }
+        tampilkan(c, n);
     }
 
     /**

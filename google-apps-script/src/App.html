@@ -82,7 +82,7 @@ function rpc(action, payload) {
  * Apps Script baru ikut berubah setelah admin menempel kode baru DAN menerapkan versi baru.
  * Nilai ini harus sama dengan package.json & APP.VERSI (diperiksa tes bundel).
  */
-var VERSI_TAMPILAN = '1.10.3';
+var VERSI_TAMPILAN = '1.10.4';
 
 /** Bandingkan dua versi "1.8.0": hasil -1, 0, atau 1. */
 function bandingVersi(a, b) {
@@ -1282,20 +1282,36 @@ function infoNotifHp() {
       '<div class="grow"><b>' + judul + '</b><div class="muted small">' + ket + '</div></div>' +
       (aksi ? '<a class="btn sm ' + (ok === false ? '' : 'out') + '" href="nurahp://' + aksi + '">' + tombol + '</a>' : '') + '</li>';
   };
-  var siap = hp.izin && hp.bunyi && hp.latar;
+  var gagalCek = hp.uji && hp.cekHasil === 'galat';
+  var siap = hp.izin && hp.bunyi && hp.latar && !gagalCek;
   var isi = [
     baris(hp.izin, 'Izin notifikasi', hp.izin ? 'Notifikasi Nura LMS boleh tampil di HP ini.' : 'Notifikasi Nura LMS sedang dimatikan, jadi pesan baru tidak muncul.', hp.izin ? '' : 'izin', 'Aktifkan'),
     baris(hp.bunyi, 'Bunyi notifikasi', hp.bunyi ? 'Pesan baru & pengingat les berbunyi dengan nada notifikasi HP.' : 'Nada notifikasi Nura LMS dimatikan atau dibisukan di Setelan HP.', 'bunyi', hp.bunyi ? 'Ganti nada' : 'Nyalakan bunyi'),
     baris(hp.latar, 'Berjalan di latar belakang', hp.latar ? 'Nura LMS boleh memeriksa pesan baru walau aplikasi ditutup.' : 'Penghemat baterai HP menunda atau menghentikan pemeriksaan pesan saat aplikasi ditutup.', hp.latar ? '' : 'latar', 'Izinkan')
   ];
   if (hp.otomatis) isi.push(baris(null, 'Mulai otomatis (HP ' + esc(hp.otomatis) + ')', 'HP ' + esc(hp.otomatis) + ' menghentikan aplikasi yang ditutup. Pastikan Nura LMS aktif di daftar <b>Mulai otomatis / Autostart</b>.', 'otomatis', 'Buka pengaturan'));
+  if (hp.uji) {
+    isi.push(gagalCek
+      ? baris(false, 'Pemeriksaan pesan di latar belakang', 'Pemeriksaan terakhir (' + waktuLaluHp(hp.cekWaktu) + ') gagal: ' + esc(hp.cekKet), 'uji', '⏱ Uji lagi')
+      : hp.cekTutup
+        ? baris(true, 'Pemeriksaan saat aplikasi ditutup', 'Terakhir berjalan ' + waktuLaluHp(hp.cekTutup) + ' saat aplikasi ditutup.', 'uji', '⏱ Uji')
+        : baris(null, 'Pemeriksaan saat aplikasi ditutup', 'Belum tercatat. Ketuk <b>Uji sekarang</b>: aplikasi tertutup sendiri, lalu ±1 menit kemudian muncul notifikasi uji berbunyi.', 'uji', '⏱ Uji sekarang'));
+  }
   if (hp.senyap || hp.janganGanggu) isi.push(baris(false, hp.janganGanggu ? 'Mode Jangan Ganggu aktif' : 'HP dalam mode getar/senyap', 'Notifikasi tetap muncul, tetapi tanpa bunyi sampai mode ini dimatikan.', '', ''));
-  var status = [hp.izin, hp.bunyi, hp.latar, hp.otomatis, hp.senyap, hp.janganGanggu].join(',');
+  var status = [hp.izin, hp.bunyi, hp.latar, hp.otomatis, hp.senyap, hp.janganGanggu, hp.cekWaktu, hp.cekTutup, hp.cekHasil].join(',');
   return '<details class="hp-notif' + (siap ? '' : ' perlu') + '" id="info-hp" data-status="' + esc(status) + '"' + (siap ? '' : ' open') + '>' +
     '<summary>' + (siap ? '🔔 Notifikasi HP siap: pesan baru & pengingat les tetap muncul dan berbunyi walau aplikasi ditutup.' : '⚠️ Atur HP agar notifikasi tetap berbunyi saat aplikasi ditutup') + '</summary>' +
     '<ul class="hp-cek">' + isi.join('') + '</ul>' +
     '<div class="hp-coba"><a class="btn sm" href="nurahp://coba">🔔 Coba notifikasi HP</a>' +
-    '<span class="muted small">Pesan baru diperiksa kira-kira setiap 15 menit, jadi notifikasi dapat tiba beberapa menit setelah dikirim.</span></div></details>';
+    '<span class="muted small">Pesan baru diperiksa kira-kira setiap 15 menit, jadi notifikasi dapat tiba beberapa menit setelah dikirim. ' +
+    'Pengirim tidak menerima pesannya sendiri: untuk mencoba pesan sungguhan, kirim dari akun lain ke akun yang login di HP ini.</span></div></details>';
+}
+function waktuLaluHp(ms) {
+  var menit = Math.max(0, Date.now() - Number(ms || 0)) / 60000;
+  if (menit < 1) return 'baru saja';
+  if (menit < 60) return Math.round(menit) + ' menit lalu';
+  if (menit < 48 * 60) return Math.round(menit / 60) + ' jam lalu';
+  return Math.round(menit / 1440) + ' hari lalu';
 }
 /** Aplikasi Android memicu event "nurahp" setiap memperbarui window.NuraHP (mis. kembali dari Setelan HP). */
 window.addEventListener('nurahp', function () {

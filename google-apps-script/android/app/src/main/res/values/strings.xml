@@ -32,4 +32,14 @@
     <string name="uji_judul">Notifikasi Nura LMS berfungsi ✅</string>
     <string name="uji_pesan">Seperti inilah bunyi dan tampilan pesan baru serta pengingat les saat aplikasi ditutup.</string>
     <string name="uji_tanpa_izin">Izin notifikasi untuk Nura LMS belum aktif.</string>
+    <string name="uji_latar_judul">Uji notifikasi saat aplikasi ditutup</string>
+    <string name="uji_latar_langkah">1. Ketuk \"Tutup aplikasi\" di bawah (atau tekan tombol Beranda). Jangan geser/hapus aplikasi dari daftar aplikasi terbaru.\n2. Tunggu 1–3 menit dengan internet menyala.\n3. Notifikasi \"Uji berhasil\" akan muncul dan berbunyi.\n\nBila dalam 5 menit tidak muncul, HP menghentikan Nura LMS saat ditutup. Buka lagi menu Notifikasi dan selesaikan langkah bertanda ⚠️ atau ℹ️.</string>
+    <string name="uji_latar_tutup">Tutup aplikasi</string>
+    <string name="uji_latar_berhasil">✅ Uji berhasil: notifikasi saat aplikasi ditutup berfungsi</string>
+    <string name="uji_latar_berhasil_ket">Nura LMS berhasil memeriksa pesan baru ke server walau aplikasi ditutup. Pesan dari akun lain akan muncul seperti ini dalam ±15 menit setelah dikirim.</string>
+    <string name="uji_latar_gagal">⚠️ Uji: pemeriksaan pesan gagal</string>
+    <string name="uji_latar_gagal_ket">Notifikasi dapat tampil, tetapi pemeriksaan ke server gagal: %1$s</string>
+    <string name="cek_tanpa_sesi">Belum login di aplikasi ini. Buka Nura LMS dan login dulu.</string>
+    <string name="cek_sesi_berakhir">Sesi login berakhir. Buka Nura LMS dan login lagi.</string>
+    <string name="cek_tanpa_internet">Tidak ada internet atau server tidak menjawab.</string>
 </resources>

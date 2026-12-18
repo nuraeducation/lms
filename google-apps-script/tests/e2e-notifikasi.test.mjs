@@ -201,7 +201,8 @@ describe("UI notifikasi (E2E)", () => {
     page.errors = [];
     page.on("pageerror", (e) => page.errors.push(e.message));
     await page.addInitScript(() => {
-      window.NuraHP = { notifikasi: true, versi: "1.2.0", izin: true, bunyi: false, latar: false, otomatis: "Xiaomi", senyap: true, janganGanggu: false };
+      window.NuraHP = { notifikasi: true, versi: "1.3.0", izin: true, bunyi: false, latar: false, otomatis: "Xiaomi", senyap: true, janganGanggu: false,
+        uji: true, sesi: true, cekWaktu: Date.now() - 5 * 60000, cekTutup: 0, cekHasil: "ok", cekKet: "" };
     });
     await page.goto(srv.url);
     await masuk(page, "ahmad", "siswa123");
@@ -216,18 +217,31 @@ describe("UI notifikasi (E2E)", () => {
     assert.match(isi, /Mulai otomatis \(HP Xiaomi\)/);
     assert.match(isi, /mode getar\/senyap/);
     assert.match(isi, /kira-kira setiap 15 menit/);
+    assert.match(isi, /Pemeriksaan saat aplikasi ditutup[\s\S]*Belum tercatat/);
+    assert.match(isi, /Pengirim tidak menerima pesannya sendiri/);
     const tautan = await kartu.locator("a").evaluateAll((a) => a.map((x) => x.getAttribute("href")));
-    assert.deepEqual(tautan, ["nurahp://bunyi", "nurahp://latar", "nurahp://otomatis", "nurahp://coba"]);
+    assert.deepEqual(tautan, ["nurahp://bunyi", "nurahp://latar", "nurahp://otomatis", "nurahp://uji", "nurahp://coba"]);
 
     // Pengguna mengizinkan di Setelan HP lalu kembali: aplikasi memperbarui window.NuraHP & memicu event "nurahp".
     await page.evaluate(() => {
-      window.NuraHP = { notifikasi: true, versi: "1.2.0", izin: true, bunyi: true, latar: true, otomatis: false, senyap: false, janganGanggu: false };
+      window.NuraHP = { notifikasi: true, versi: "1.3.0", izin: true, bunyi: true, latar: true, otomatis: false, senyap: false, janganGanggu: false,
+        uji: true, sesi: true, cekWaktu: Date.now() - 3 * 60000, cekTutup: Date.now() - 3 * 60000, cekHasil: "ok", cekKet: "" };
       window.dispatchEvent(new Event("nurahp"));
     });
     await page.waitForFunction(() => /Notifikasi HP siap/.test(document.querySelector("#info-hp").innerText));
     assert.equal(await page.locator("#info-hp").evaluate((el) => el.open), true, "kartu yang sedang terbuka tetap terbuka");
-    assert.deepEqual(await page.locator("#info-hp a").evaluateAll((a) => a.map((x) => x.getAttribute("href"))), ["nurahp://bunyi", "nurahp://coba"]);
+    assert.deepEqual(await page.locator("#info-hp a").evaluateAll((a) => a.map((x) => x.getAttribute("href"))), ["nurahp://bunyi", "nurahp://uji", "nurahp://coba"]);
+    assert.match(await page.locator("#info-hp").innerText(), /Terakhir berjalan 3 menit lalu saat aplikasi ditutup/);
     assert.doesNotMatch(await page.locator("#info-hp").innerText(), /Mulai otomatis|senyap|⚠️/);
+
+    // Pemeriksaan latar belakang gagal: tanda ⚠️ beserta sebabnya, kartu tidak lagi "siap".
+    await page.evaluate(() => {
+      window.NuraHP = Object.assign({}, window.NuraHP, { cekWaktu: Date.now() - 2 * 3600000, cekHasil: "galat", cekKet: "Tidak ada internet atau server tidak menjawab." });
+      window.dispatchEvent(new Event("nurahp"));
+    });
+    await page.waitForFunction(() => /gagal: Tidak ada internet/.test(document.querySelector("#info-hp").innerText));
+    assert.match(await page.locator("#info-hp").innerText(), /Pemeriksaan terakhir \(2 jam lalu\) gagal/);
+    assert.match(await page.locator("#info-hp summary").innerText(), /Atur HP/);
     // Status yang sama tidak menggambar ulang kartu (event dipicu setiap pindah halaman).
     await page.evaluate(() => { document.querySelector("#info-hp").setAttribute("data-tanda", "1"); window.dispatchEvent(new Event("nurahp")); });
     assert.equal(await page.locator("#info-hp").getAttribute("data-tanda"), "1");

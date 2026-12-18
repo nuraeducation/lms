@@ -266,11 +266,40 @@ public class MainActivity extends Activity {
         dialogLatar = b.setNegativeButton(R.string.nanti, null).show();
     }
 
+    /**
+     * Uji jalur notifikasi saat aplikasi ditutup: jadwalkan pemeriksaan sungguhan ±1 menit lagi, lalu tutup aplikasi
+     * (pindah ke latar belakang) agar keadaannya sama dengan saat pesan baru datang.
+     */
+    private void mulaiUjiLatar() {
+        if (!LayananNotifikasi.adaSesi(this)) {
+            Toast.makeText(this, R.string.cek_tanpa_sesi, Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!LayananNotifikasi.mulaiUji(this)) {
+            Toast.makeText(this, R.string.pengaturan_tidak_terbuka, Toast.LENGTH_LONG).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.uji_latar_judul)
+                .setMessage(R.string.uji_latar_langkah)
+                .setPositiveButton(R.string.uji_latar_tutup, (d, w) -> moveTaskToBack(true))
+                .setCancelable(false)
+                .show();
+    }
+
     /** Aksi dari tautan nurahp://… di halaman Notifikasi (lihat infoNotifHp di App.html). */
     private void aksiHp(String aksi) {
         try {
             if ("coba".equals(aksi)) {
                 if (LayananNotifikasi.tampilkanUji(this)) return;
+                Toast.makeText(this, R.string.uji_tanpa_izin, Toast.LENGTH_LONG).show();
+                aksi = "izin";
+            }
+            if ("uji".equals(aksi)) {
+                if (LayananNotifikasi.bolehTampil(this)) {
+                    mulaiUjiLatar();
+                    return;
+                }
                 Toast.makeText(this, R.string.uji_tanpa_izin, Toast.LENGTH_LONG).show();
                 aksi = "izin";
             }

@@ -102,6 +102,7 @@ public class NotifikasiTest {
         assertEquals("coba", Notifikasi.aksiHp("NuraHP://COBA/"));
         assertEquals("otomatis", Notifikasi.aksiHp(" nurahp://otomatis "));
         for (String a : Notifikasi.AKSI_HP) assertEquals(a, Notifikasi.aksiHp("nurahp://" + a));
+        assertEquals("uji", Notifikasi.aksiHp("nurahp://uji"));
         assertNull(Notifikasi.aksiHp("nurahp://hapus"));
         assertNull(Notifikasi.aksiHp("nurahp://"));
         assertNull(Notifikasi.aksiHp("nurahp://latar?x=1"));

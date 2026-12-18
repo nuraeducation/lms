@@ -9,6 +9,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.ResolveInfo;
 import android.media.AudioManager;
 import android.net.Uri;
@@ -53,6 +54,14 @@ final class PengaturHp {
             o.put("janganGanggu", Boolean.TRUE.equals(aman(() -> janganGanggu(c))));
             String merek = aman(() -> merekMulaiOtomatis(c));
             o.put("otomatis", merek == null ? Boolean.FALSE : merek);
+            // Catatan pemeriksaan latar belakang (aplikasi 1.3+): waktu dalam milidetik, 0 = belum pernah.
+            o.put("uji", true);
+            o.put("sesi", Boolean.TRUE.equals(aman(() -> LayananNotifikasi.adaSesi(c))));
+            SharedPreferences sp = LayananNotifikasi.catatan(c);
+            o.put("cekWaktu", sp.getLong(LayananNotifikasi.K_CEK_WAKTU, 0));
+            o.put("cekTutup", sp.getLong(LayananNotifikasi.K_CEK_TUTUP, 0));
+            o.put("cekHasil", sp.getString(LayananNotifikasi.K_CEK_HASIL, ""));
+            o.put("cekKet", sp.getString(LayananNotifikasi.K_CEK_KET, ""));
         } catch (JSONException e) {
             Log.w(TAG, "Status notifikasi HP tidak dapat disusun", e);
         }

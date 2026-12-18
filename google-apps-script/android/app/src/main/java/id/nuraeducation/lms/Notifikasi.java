@@ -94,9 +94,9 @@ final class Notifikasi {
 
     /**
      * Aksi yang boleh diminta halaman LMS lewat tautan nurahp://&lt;aksi&gt;: izin notifikasi, nada kanal, bebas
-     * pembatasan baterai, "Mulai otomatis" (HP merek tertentu), dan notifikasi percobaan.
+     * pembatasan baterai, "Mulai otomatis" (HP merek tertentu), notifikasi percobaan, dan uji saat aplikasi ditutup.
      */
-    static final List<String> AKSI_HP = Arrays.asList("izin", "bunyi", "latar", "otomatis", "coba");
+    static final List<String> AKSI_HP = Arrays.asList("izin", "bunyi", "latar", "otomatis", "coba", "uji");
     private static final String SKEMA_HP = "nurahp://";
 
     /** "nurahp://latar" → "latar"; tautan lain atau aksi tak dikenal → null. */
