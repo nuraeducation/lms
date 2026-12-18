@@ -13,7 +13,8 @@ import android.util.Log;
  */
 public class PemicuPeriksa extends BroadcastReceiver {
 
-    static final long BATAS_MS = 45_000L;
+    /** Pemeriksaan (paling lama 40 dtk) + tunggu pemeriksaan lain (uji, ≤10 dtk) tetap di bawah batas ±60 dtk penerima siaran. */
+    static final long BATAS_MS = 40_000L;
     private static final String TAG = "NuraLMS";
 
     @Override
@@ -45,7 +46,7 @@ public class PemicuPeriksa extends BroadcastReceiver {
             if (pm == null) return null;
             PowerManager.WakeLock k = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NuraLMS:periksa");
             k.setReferenceCounted(false);
-            k.acquire(BATAS_MS + 10_000L);
+            k.acquire(BATAS_MS + 15_000L);
             return k;
         } catch (RuntimeException e) {
             return null;

@@ -35,6 +35,8 @@ import java.net.UnknownHostException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Notifikasi HP: memeriksa notifikasi baru di server, termasuk ketika aplikasi ditutup, lalu menampilkannya di bilah
@@ -77,7 +79,12 @@ public class LayananNotifikasi extends JobService {
     static final int SUMBER_AWAL = 1;
     static final int SUMBER_ALARM = 2;
     static final int SUMBER_UJI = 3;
-    private static final Object KUNCI = new Object();
+    /** Satu pemeriksaan pada satu waktu (alarm, JobScheduler & uji dapat berbunyi bersamaan). */
+    private static final ReentrantLock KUNCI = new ReentrantLock();
+    /** Uji menunggu pemeriksaan lain paling lama sekian, lalu tetap berjalan (penerima alarm dibatasi ±60 detik). */
+    private static final long TUNGGU_UJI_MS = 10_000L;
+    /** Batas waktu seluruh pemeriksaan dari JobScheduler. */
+    private static final long BATAS_JOB_MS = 60_000L;
     /** Hasil {@link #periksa}: belum login / sesi berakhir (selain itu = jumlah notifikasi yang ditampilkan). */
     static final int TANPA_SESI = -1;
     static final int SESI_BERAKHIR = -2;
@@ -96,7 +103,7 @@ public class LayananNotifikasi extends JobService {
             try {
                 Context c = getApplicationContext();
                 if (adaSesi(c)) Penjadwal.pastikanAlarm(c); // pasang ulang alarm yang hilang
-                String sebab = jalankanPeriksa(c, awal ? SUMBER_AWAL : SUMBER_JOB, 0);
+                String sebab = jalankanPeriksa(c, awal ? SUMBER_AWAL : SUMBER_JOB, BATAS_JOB_MS);
                 ulang = awal && sebab != null && adaSesi(c); // pemeriksaan berkala cukup menunggu putaran berikutnya
             } catch (RuntimeException | LinkageError e) {
                 Log.w(TAG, "Pemeriksaan terjadwal gagal", e);
@@ -111,33 +118,51 @@ public class LayananNotifikasi extends JobService {
     /**
      * Satu pemeriksaan pesan dari pemicu mana pun (alarm, JobScheduler, uji), satu per satu. Hasilnya dicatat untuk
      * daftar periksa di halaman Notifikasi; uji juga menampilkan hasilnya sebagai notifikasi berbunyi.
+     * Pemicu berkala dilewati bila pemeriksaan lain sedang berjalan; uji menunggunya sebentar lalu tetap berjalan.
      * @param batasMs batas waktu seluruh permintaan (0 = batas bawaan)
-     * @return null bila berhasil (atau dilewati karena baru saja diperiksa), selain itu sebab gagalnya
+     * @return null bila berhasil (atau dilewati karena baru saja/sedang diperiksa), selain itu sebab gagalnya
      */
     static String jalankanPeriksa(Context c, int sumber, long batasMs) {
-        synchronized (KUNCI) {
-            SharedPreferences sp = simpanan(c);
-            long kini = System.currentTimeMillis();
-            boolean tertutup = !aplikasiTerbuka;
-            if ((sumber == SUMBER_ALARM || sumber == SUMBER_JOB)
-                    && !Notifikasi.perluPeriksa(kini, sp.getLong(K_CEK_WAKTU, 0), JEDA_MIN_MS)
-                    && "ok".equals(sp.getString(K_CEK_HASIL, ""))) {
-                return null;
-            }
-            String sebab;
-            try {
-                int hasil = periksa(c, batasMs);
-                sebab = hasil == TANPA_SESI ? c.getString(R.string.cek_tanpa_sesi)
-                        : hasil == SESI_BERAKHIR ? c.getString(R.string.cek_sesi_berakhir) : null;
-            } catch (IOException | RuntimeException | LinkageError e) {
-                // LinkageError: API yang berbeda di sebagian ROM HP; pemeriksaan tidak boleh menutup aplikasi.
-                sebab = sebabGalat(c, e);
-            }
-            catat(c, tertutup, sebab);
-            if (sumber == SUMBER_UJI) tampilkanHasilUji(c, sebab);
-            Log.i(TAG, "periksa (sumber " + sumber + (tertutup ? ", aplikasi ditutup" : "") + "): " + (sebab == null ? "berhasil" : sebab));
-            return sebab;
+        boolean terkunci;
+        try {
+            terkunci = sumber == SUMBER_UJI ? KUNCI.tryLock(TUNGGU_UJI_MS, TimeUnit.MILLISECONDS) : KUNCI.tryLock();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            terkunci = false;
         }
+        if (!terkunci && sumber != SUMBER_UJI) {
+            Log.i(TAG, "periksa (sumber " + sumber + "): dilewati, pemeriksaan lain sedang berjalan");
+            return null;
+        }
+        try {
+            return periksaDanCatat(c, sumber, batasMs);
+        } finally {
+            if (terkunci) KUNCI.unlock();
+        }
+    }
+
+    private static String periksaDanCatat(Context c, int sumber, long batasMs) {
+        SharedPreferences sp = simpanan(c);
+        long kini = System.currentTimeMillis();
+        boolean tertutup = !aplikasiTerbuka;
+        if ((sumber == SUMBER_ALARM || sumber == SUMBER_JOB)
+                && !Notifikasi.perluPeriksa(kini, sp.getLong(K_CEK_WAKTU, 0), JEDA_MIN_MS)
+                && "ok".equals(sp.getString(K_CEK_HASIL, ""))) {
+            return null;
+        }
+        String sebab;
+        try {
+            int hasil = periksa(c, batasMs);
+            sebab = hasil == TANPA_SESI ? c.getString(R.string.cek_tanpa_sesi)
+                    : hasil == SESI_BERAKHIR ? c.getString(R.string.cek_sesi_berakhir) : null;
+        } catch (IOException | RuntimeException | LinkageError e) {
+            // LinkageError: API yang berbeda di sebagian ROM HP; pemeriksaan tidak boleh menutup aplikasi.
+            sebab = sebabGalat(c, e);
+        }
+        catat(c, tertutup, sebab);
+        if (sumber == SUMBER_UJI) tampilkanHasilUji(c, sebab);
+        Log.i(TAG, "periksa (sumber " + sumber + (tertutup ? ", aplikasi ditutup" : "") + "): " + (sebab == null ? "berhasil" : sebab));
+        return sebab;
     }
 
     /** Catat waktu & hasil pemeriksaan (galat = null bila berhasil) untuk daftar periksa di halaman Notifikasi. */
