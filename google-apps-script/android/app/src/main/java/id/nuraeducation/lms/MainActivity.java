@@ -62,11 +62,14 @@ public class MainActivity extends Activity {
 
     /**
      * Membaca sesi login & alamat server dari halaman LMS (frame utama saja), sekaligus memberi tahu halaman
-     * bahwa aplikasi ini mendukung notifikasi HP (window.NuraHP). Tidak memakai addJavascriptInterface,
-     * jadi halaman lain (mis. iframe video) tidak dapat memanggil kode aplikasi.
+     * status notifikasi HP (window.NuraHP, lihat PengaturHp#status) lalu memicu event "nurahp" agar halaman
+     * Notifikasi memperbarui daftar periksanya. Tidak memakai addJavascriptInterface, jadi halaman lain
+     * (mis. iframe video) tidak dapat memanggil kode aplikasi; halaman LMS meminta aksi lewat tautan nurahp://.
      */
-    private static final String JS_SESI = "(function(){try{var c=window.NURA_CONFIG||{};window.NuraHP={notifikasi:true,izin:%s};"
+    private static final String JS_SESI = "(function(){try{var c=window.NURA_CONFIG||{};window.NuraHP=%s;"
+            + "try{window.dispatchEvent(new Event('nurahp'));}catch(e){}"
             + "return JSON.stringify({t:localStorage.getItem('nura_lms_token')||'',a:c.apiUrl||''});}catch(e){return '';}})()";
+    private static final String STATUS_CADANGAN = "{\"notifikasi\":true,\"izin\":false}";
     private static final String JS_BUKA_NOTIFIKASI = "(function(){if(window.S&&S.user&&typeof go==='function'){go('notifikasi',{});}else{location.hash='notifikasi';}})()";
 
     private FrameLayout akar;
@@ -82,6 +85,8 @@ public class MainActivity extends Activity {
     private WebChromeClient.CustomViewCallback tutupLayarPenuh;
     private boolean gagalMuat;
     private boolean webMati; // mesin WebView berhenti; objek WebView ini tidak boleh dipakai lagi
+
+    private AlertDialog dialogLatar; // tawaran izin latar belakang / Mulai otomatis (sekali)
 
     private Object panggilKembali; // OnBackInvokedCallback (Android 13+); bertipe Object agar aman di Android lama
     private boolean kembaliTerdaftar;
@@ -182,13 +187,13 @@ public class MainActivity extends Activity {
         if (webMati || gagalMuat) return;
         String url = web.getUrl();
         if (url == null || tautan.tentukan(url) != Tautan.Tujuan.DALAM) return;
-        String izin;
+        String status;
         try {
-            izin = LayananNotifikasi.bolehTampil(this) ? "true" : "false";
-        } catch (RuntimeException e) {
-            izin = "false";
+            status = PengaturHp.status(this).toString();
+        } catch (RuntimeException | LinkageError e) {
+            status = STATUS_CADANGAN;
         }
-        web.evaluateJavascript(String.format(Locale.ROOT, JS_SESI, izin), this::terimaSesi);
+        web.evaluateJavascript(String.format(Locale.ROOT, JS_SESI, status), this::terimaSesi);
     }
 
     private void terimaSesi(String hasil) {
@@ -204,19 +209,77 @@ public class MainActivity extends Activity {
             return;
         }
         try {
-            if (LayananNotifikasi.simpanSesi(this, token, api)) mintaIzinNotifikasi();
+            boolean baru = LayananNotifikasi.simpanSesi(this, token, api);
+            if (!(baru && mintaIzinNotifikasi())) tawarkanLatar();
         } catch (RuntimeException e) {
             // Penjadwal notifikasi di sebagian HP dapat menolak: LMS tetap dapat dipakai, hanya notifikasi HP yang tidak aktif.
             Log.w(TAG, "Notifikasi HP tidak dapat diaktifkan", e);
         }
     }
 
-    /** Android 13+: minta izin menampilkan notifikasi sekali, setelah pengguna pertama kali masuk. */
-    private void mintaIzinNotifikasi() {
-        if (Build.VERSION.SDK_INT < 33) return;
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
-        if (!LayananNotifikasi.tandaiTanyaIzin(this)) return;
+    /**
+     * Android 13+: minta izin menampilkan notifikasi sekali, setelah pengguna pertama kali masuk.
+     * @return true bila jendela izin ditampilkan
+     */
+    private boolean mintaIzinNotifikasi() {
+        if (Build.VERSION.SDK_INT < 33) return false;
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return false;
+        if (!LayananNotifikasi.tandaiTanyaIzin(this)) return false;
         requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, KODE_IZIN_NOTIFIKASI);
+        return true;
+    }
+
+    /** Tombol "Aktifkan" di halaman Notifikasi: Android 13+ masih dapat bertanya selama pengguna belum menolak dua kali. */
+    private boolean mintaIzinNotifikasiLagi() {
+        if (Build.VERSION.SDK_INT < 33) return false;
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return false;
+        if (LayananNotifikasi.sudahTanyaIzin(this) && !shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) return false;
+        LayananNotifikasi.tandaiTanyaIzin(this);
+        requestPermissions(new String[] {Manifest.permission.POST_NOTIFICATIONS}, KODE_IZIN_NOTIFIKASI);
+        return true;
+    }
+
+    /**
+     * Sekali setelah login (pengguna lama: sekali setelah memperbarui aplikasi), ajak mengizinkan Nura LMS berjalan di
+     * latar belakang; setelah itu, di HP merek tertentu, ajak mengaktifkan "Mulai otomatis". Tanpa keduanya, HP menunda
+     * atau menghentikan pemeriksaan pesan saat aplikasi ditutup. Selanjutnya tersedia di halaman Notifikasi.
+     */
+    private void tawarkanLatar() {
+        if (dialogLatar != null && dialogLatar.isShowing()) return;
+        if (!LayananNotifikasi.aplikasiTerbuka || isFinishing() || isDestroyed()) return;
+        if (!LayananNotifikasi.adaSesi(this) || !LayananNotifikasi.bolehTampil(this)) return;
+        AlertDialog.Builder b;
+        if (!PengaturHp.latarBebas(this)) {
+            if (!LayananNotifikasi.tandaiSekali(this, LayananNotifikasi.K_SUDAH_TANYA_LATAR)) return;
+            b = new AlertDialog.Builder(this)
+                    .setTitle(R.string.latar_judul)
+                    .setMessage(R.string.latar_keterangan)
+                    .setPositiveButton(R.string.izinkan, (d, w) -> aksiHp("latar"));
+        } else {
+            String merek = PengaturHp.merekMulaiOtomatis(this);
+            if (merek == null || !LayananNotifikasi.tandaiSekali(this, LayananNotifikasi.K_SUDAH_TANYA_OTOMATIS)) return;
+            b = new AlertDialog.Builder(this)
+                    .setTitle(R.string.otomatis_judul)
+                    .setMessage(getString(R.string.otomatis_keterangan, merek))
+                    .setPositiveButton(R.string.buka_pengaturan, (d, w) -> aksiHp("otomatis"));
+        }
+        dialogLatar = b.setNegativeButton(R.string.nanti, null).show();
+    }
+
+    /** Aksi dari tautan nurahp://… di halaman Notifikasi (lihat infoNotifHp di App.html). */
+    private void aksiHp(String aksi) {
+        try {
+            if ("coba".equals(aksi)) {
+                if (LayananNotifikasi.tampilkanUji(this)) return;
+                Toast.makeText(this, R.string.uji_tanpa_izin, Toast.LENGTH_LONG).show();
+                aksi = "izin";
+            }
+            if ("izin".equals(aksi) && mintaIzinNotifikasiLagi()) return;
+            PengaturHp.jalankan(this, aksi);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Pengaturan HP tidak dapat dibuka", e);
+            Toast.makeText(this, R.string.pengaturan_tidak_terbuka, Toast.LENGTH_LONG).show();
+        }
     }
 
     @Override
@@ -322,13 +385,20 @@ public class MainActivity extends Activity {
             case LUAR:
                 bukaDiLuar(uri);
                 return true;
+            case HP:
+                // Hanya dari halaman LMS sendiri (frame utama): membuka pengaturan notifikasi aplikasi ini.
+                String aksi = Notifikasi.aksiHp(uri.toString());
+                String kini = webMati ? null : web.getUrl();
+                if (aksi != null && kini != null && tautan.tentukan(kini) == Tautan.Tujuan.DALAM) aksiHp(aksi);
+                return true;
             default:
                 return true;
         }
     }
 
     private void bukaDiLuar(Uri uri) {
-        if (tautan.tentukan(uri.toString()) == Tautan.Tujuan.ABAIKAN) return;
+        Tautan.Tujuan t = tautan.tentukan(uri.toString());
+        if (t == Tautan.Tujuan.ABAIKAN || t == Tautan.Tujuan.HP) return;
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE));
         } catch (ActivityNotFoundException e) {
@@ -572,6 +642,7 @@ public class MainActivity extends Activity {
         super.onResume();
         LayananNotifikasi.aplikasiTerbuka = true;
         if (!webMati) web.onResume();
+        sinkronSesi(); // mis. kembali dari Setelan HP: perbarui status notifikasi di halaman
     }
 
     @Override

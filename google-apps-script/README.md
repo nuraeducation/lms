@@ -351,6 +351,11 @@ Sejak versi 1.10, setiap pertemuan diingatkan otomatis lewat notifikasi aplikasi
 ### Notifikasi di HP
 
 - **Aplikasi Android (versi terbaru):** pesan baru muncul di bilah notifikasi HP walau aplikasi ditutup. Mengetuk notifikasi membuka menu Notifikasi. Android memeriksa pesan baru **sekitar setiap 15 menit** (aturan hemat baterai Android). Pada mode hemat baterai atau HP yang lama tidak dipakai, jedanya bisa lebih lama. Saat pertama dibuka, Android 13 ke atas meminta izin **Izinkan notifikasi**. Bila izin ditolak, menu Notifikasi menampilkan cara mengaktifkannya kembali. Notifikasi HP berhenti saat pengguna keluar (logout).
+- **Agar tetap berbunyi saat aplikasi ditutup (aplikasi Android 1.2.0 ke atas):** penghemat baterai Android (*Doze*) dan pengelola aplikasi bawaan beberapa merek HP dapat menunda atau menghentikan pemeriksaan pesan begitu aplikasi ditutup. Akibatnya notifikasi baru muncul saat aplikasi dibuka lagi. Karena itu:
+  - Sekali setelah login, aplikasi menawarkan **Notifikasi saat aplikasi ditutup**. Pilih **Izinkan**, lalu **Izinkan** lagi pada jendela Android *"Izinkan aplikasi selalu berjalan di latar belakang?"*. Di HP Xiaomi/Redmi/POCO, OPPO, realme, OnePlus, vivo/iQOO, Huawei/Honor, ASUS, Infinix/Tecno/itel, aplikasi juga mengajak membuka **Mulai otomatis (Autostart)**. Aktifkan Nura LMS di sana.
+  - Menu **Notifikasi** menampilkan daftar periksa **Notifikasi HP**: izin notifikasi, bunyi notifikasi, berjalan di latar belakang, dan Mulai otomatis (HP merek tertentu). Langkah yang belum beres bertanda ⚠️ dan punya tombol yang langsung membuka Setelan HP yang tepat. Daftar ini juga memberi tahu bila HP sedang mode getar/senyap atau *Jangan Ganggu*.
+  - Tombol **🔔 Coba notifikasi HP** menampilkan notifikasi percobaan dengan bunyi dan tampilan yang sama seperti pesan yang datang saat aplikasi ditutup.
+  - Pesan tetap diperiksa **sekitar setiap 15 menit**, jadi notifikasi dapat tiba beberapa menit setelah dikirim. Server Apps Script tidak dapat *mendorong* pesan ke HP. Untuk kabar yang harus segera diterima, centang **Teruskan juga ke grup WhatsApp kelas**.
 - **Browser komputer/laptop & aplikasi yang dipasang dari GitHub Pages:** di menu Notifikasi, klik **Aktifkan** pada *"Tampilkan pesan baru & pengingat les sebagai notifikasi di perangkat ini?"*. Selama tab LMS terbuka (walau sedang membuka tab atau aplikasi lain), pesan baru dan pengingat les muncul sebagai notifikasi sistem, diperiksa sekitar setiap 3 menit. Tampilan dari alamat `script.google.com` tidak dapat meminta izin ini; gunakan alamat GitHub Pages.
 - **iPhone:** notifikasi tampil saat LMS dibuka (lencana, pita, kotak kecil). Notifikasi di layar kunci iPhone belum tersedia, karena pengiriman *push* Apple membutuhkan server khusus yang tidak tersedia di Apps Script. Untuk kabar yang harus segera diterima, centang **Teruskan juga ke grup WhatsApp kelas**.
 
@@ -366,7 +371,7 @@ Sejak versi 1.10.1, notifikasi baru **berbunyi**:
 
 - **Mengatur:** di menu **Notifikasi** ada pilihan **🔊 Bunyikan notifikasi baru** (aktif secara bawaan) dan tombol **▶ Coba bunyi**. Pilihan ini disimpan per perangkat/browser.
 - Browser hanya mengizinkan suara setelah halaman **disentuh atau diklik sekali**. Setelah login, bunyi sudah aktif. Bila halaman dibuka ulang dan belum disentuh, notifikasi tetap tampil tanpa bunyi.
-- **Android:** perlu aplikasi **versi terbaru** (pasang ulang APK dari tautan unduhan di bawah; data & login tetap). Bila HP dalam mode senyap/getar atau *Jangan Ganggu*, notifikasi mengikuti mode itu.
+- **Android:** perlu aplikasi **versi terbaru** (pasang ulang APK dari tautan unduhan di bawah; data & login tetap). Bila HP dalam mode senyap/getar atau *Jangan Ganggu*, notifikasi mengikuti mode itu. Bila notifikasi tidak berbunyi saat aplikasi ditutup, ikuti daftar periksa di [Notifikasi di HP](#notifikasi-di-hp).
 - **iPhone:** bunyi terdengar saat LMS terbuka, kecuali sakelar senyap iPhone sedang aktif.
 
 ---
@@ -430,6 +435,8 @@ Tempel ulang [`google-apps-script/dist/Kode.gs`](dist/Kode.gs) dan [`google-apps
 1. Klik **Isi data awal Nura**. Bila ruang/trainer Nura sudah dibuat manual, data itu dipakai, tidak digandakan, dan Ruang 2 ditandai cadangan.
 2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
 3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
+
+**Versi 1.10.3 & aplikasi Android 1.2.0**: notifikasi HP [tetap muncul dan berbunyi walau aplikasi ditutup](#notifikasi-di-hp). Aplikasi meminta izin berjalan di latar belakang (dan *Mulai otomatis* di HP merek tertentu), dan menu Notifikasi menampilkan daftar periksa beserta tombol **🔔 Coba notifikasi HP**. Pasang APK terbaru (data & login tetap). Hanya tampilan yang berubah: server 1.10.2 **tidak perlu** ditempel ulang atau diterapkan ulang.
 
 **Versi 1.10.1**: [notifikasi berbunyi](#bunyi-notifikasi) saat LMS terbuka (nada khusus untuk pengingat les), dengan pilihan **🔊 Bunyikan notifikasi baru** dan **▶ Coba bunyi** di menu Notifikasi. Notifikasi aplikasi Android berbunyi, bergetar, dan muncul di atas layar (pasang ulang APK terbaru). Hanya tampilan yang berubah: server versi 1.10.0 tidak perlu diterapkan ulang. Bagi yang membuka LMS lewat alamat `script.google.com`, tempel ulang `Kode.gs` dan `Index.html`, lalu terapkan versi baru agar bunyi juga aktif di sana.
 
@@ -532,7 +539,7 @@ Aplikasi **Nura LMS** untuk HP Android (6.0 ke atas, ±0,2 MB) membuka tampilan 
 - **Unggah file & foto.** Tombol pilih file membuka penyimpanan HP. Di Android 10 ke atas tersedia juga pilihan **Kamera**, dan fotonya disimpan di *Galeri › Pictures › Nura LMS*.
 - **Tautan luar.** Google Drive, YouTube, WhatsApp, telepon, dan situs lain dibuka di aplikasinya masing-masing. Hanya halaman LMS yang dibuka di dalam aplikasi.
 - **Tombol kembali** kembali ke halaman sebelumnya dan keluar dari video layar penuh. Bila koneksi terputus, tampil layar **Tidak dapat terhubung** dengan tombol **Coba lagi**.
-- **Notifikasi di HP** (sejak versi 1.6): pesan dari trainer & admin muncul di bilah notifikasi walau aplikasi ditutup, diperiksa sekitar setiap 15 menit tanpa layanan pihak ketiga. Lihat [Notifikasi di HP](#notifikasi-di-hp). Sejak versi 1.10.1 notifikasi berbunyi, bergetar, dan muncul di atas layar; pengingat les punya kanal notifikasi sendiri. Lihat [Bunyi notifikasi](#bunyi-notifikasi).
+- **Notifikasi di HP** (sejak versi 1.6): pesan dari trainer & admin muncul di bilah notifikasi walau aplikasi ditutup, diperiksa sekitar setiap 15 menit tanpa layanan pihak ketiga. Lihat [Notifikasi di HP](#notifikasi-di-hp). Sejak versi 1.10.1 notifikasi berbunyi, bergetar, dan muncul di atas layar; pengingat les punya kanal notifikasi sendiri. Lihat [Bunyi notifikasi](#bunyi-notifikasi). Sejak versi 1.2.0 aplikasi meminta izin berjalan di latar belakang agar pemeriksaan tidak dihentikan penghemat baterai, dan menu Notifikasi menampilkan daftar periksanya.
 
 ### Memasang di HP
 

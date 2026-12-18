@@ -3,9 +3,15 @@ package id.nuraeducation.lms;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 
 public class NotifikasiTest {
 
@@ -88,5 +94,47 @@ public class NotifikasiTest {
         assertEquals("pesan_berbunyi", Notifikasi.kanalUntuk(null));
         assertNotEquals(Notifikasi.KANAL_LAMA, Notifikasi.KANAL_PESAN);
         assertTrue(Notifikasi.getarUntuk("PENGINGAT").length > Notifikasi.getarUntuk("PESAN").length);
+    }
+
+    @Test
+    public void aksiPengaturanHpDariHalaman() {
+        assertEquals("latar", Notifikasi.aksiHp("nurahp://latar"));
+        assertEquals("coba", Notifikasi.aksiHp("NuraHP://COBA/"));
+        assertEquals("otomatis", Notifikasi.aksiHp(" nurahp://otomatis "));
+        for (String a : Notifikasi.AKSI_HP) assertEquals(a, Notifikasi.aksiHp("nurahp://" + a));
+        assertNull(Notifikasi.aksiHp("nurahp://hapus"));
+        assertNull(Notifikasi.aksiHp("nurahp://"));
+        assertNull(Notifikasi.aksiHp("nurahp://latar?x=1"));
+        assertNull(Notifikasi.aksiHp("https://nuraeducation.github.io/lms/#latar"));
+        assertNull(Notifikasi.aksiHp(null));
+    }
+
+    @Test
+    public void halamanMulaiOtomatisPerMerek() {
+        assertEquals("com.miui.securitycenter", Notifikasi.halamanMulaiOtomatis("Xiaomi")[0][0]);
+        assertEquals("com.miui.securitycenter", Notifikasi.halamanMulaiOtomatis("POCO")[0][0]);
+        assertTrue(Notifikasi.halamanMulaiOtomatis("realme").length > 0);
+        assertTrue(Notifikasi.halamanMulaiOtomatis("vivo").length > 0);
+        assertTrue(Notifikasi.halamanMulaiOtomatis("INFINIX").length > 0);
+        assertEquals(0, Notifikasi.halamanMulaiOtomatis("samsung").length);
+        assertEquals(0, Notifikasi.halamanMulaiOtomatis("Google").length);
+        assertEquals(0, Notifikasi.halamanMulaiOtomatis(null).length);
+        assertEquals("Xiaomi", Notifikasi.namaMerek("XIAOMI"));
+        assertEquals("OnePlus", Notifikasi.namaMerek("oneplus"));
+        assertEquals("Infinix", Notifikasi.namaMerek("INFINIX"));
+        assertEquals("", Notifikasi.namaMerek(null));
+    }
+
+    /** Android 11+: paket yang tidak tercantum di <queries> tidak terlihat, sehingga halamannya tidak pernah ditawarkan. */
+    @Test
+    public void semuaPaketMulaiOtomatisTercantumDiManifest() throws IOException {
+        String manifest = new String(Files.readAllBytes(Paths.get("src/main/AndroidManifest.xml")), StandardCharsets.UTF_8);
+        String[] merek = {"xiaomi", "oppo", "realme", "oneplus", "vivo", "iqoo", "huawei", "honor", "asus", "infinix", "tecno", "itel", "letv"};
+        for (String m : merek) {
+            for (String[] h : Notifikasi.halamanMulaiOtomatis(m)) {
+                assertTrue(m + ": " + h[0], manifest.contains("<package android:name=\"" + h[0] + "\" />"));
+                assertTrue(h[1], h[1].startsWith("com."));
+            }
+        }
     }
 }

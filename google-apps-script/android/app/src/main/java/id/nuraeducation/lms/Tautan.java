@@ -13,7 +13,8 @@ import java.util.Locale;
  */
 final class Tautan {
 
-    enum Tujuan { DALAM, LUAR, ABAIKAN }
+    /** HP: tautan nurahp://… dari halaman LMS untuk membuka pengaturan notifikasi HP (lihat Notifikasi#aksiHp). */
+    enum Tujuan { DALAM, LUAR, HP, ABAIKAN }
 
     private final String host;
     private final String awalanJalur;
@@ -56,6 +57,8 @@ final class Tautan {
             case "sms":
             case "whatsapp":
                 return Tujuan.LUAR;
+            case "nurahp":
+                return Tujuan.HP;
             default:
                 return Tujuan.ABAIKAN;
         }

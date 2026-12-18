@@ -50,6 +50,12 @@ public class TautanTest {
     }
 
     @Test
+    public void tautanPengaturanHp() {
+        cek(Tautan.Tujuan.HP, "nurahp://latar");
+        cek(Tautan.Tujuan.HP, "NURAHP://coba");
+    }
+
+    @Test
     public void skemaBerbahayaAtauTakDikenalDiabaikan() {
         cek(Tautan.Tujuan.ABAIKAN, "javascript:alert(1)");
         cek(Tautan.Tujuan.ABAIKAN, "intent://scan/#Intent;scheme=zxing;end");

@@ -54,6 +54,8 @@ public class LayananNotifikasi extends JobService {
     private static final String K_TERAKHIR = "terakhir";
     private static final String K_SIAP = "siap";
     private static final String K_SUDAH_TANYA = "sudahTanyaIzin";
+    static final String K_SUDAH_TANYA_LATAR = "sudahTanyaLatar";
+    static final String K_SUDAH_TANYA_OTOMATIS = "sudahTanyaOtomatis";
 
     /** true selama layar aplikasi terbuka: notifikasi sudah tampil di halaman, tidak perlu di bilah notifikasi. */
     static volatile boolean aplikasiTerbuka;
@@ -311,9 +313,42 @@ public class LayananNotifikasi extends JobService {
 
     /** Izin notifikasi (Android 13+) cukup diminta sekali; selanjutnya pengguna mengaturnya di Setelan. */
     static boolean tandaiTanyaIzin(Context c) {
+        return tandaiSekali(c, K_SUDAH_TANYA);
+    }
+
+    /** true hanya pada panggilan pertama untuk kunci ini (mis. tawaran izin latar belakang yang cukup sekali). */
+    static boolean tandaiSekali(Context c, String kunci) {
         SharedPreferences sp = simpanan(c);
-        if (sp.getBoolean(K_SUDAH_TANYA, false)) return false;
-        sp.edit().putBoolean(K_SUDAH_TANYA, true).apply();
+        if (sp.getBoolean(kunci, false)) return false;
+        sp.edit().putBoolean(kunci, true).apply();
+        return true;
+    }
+
+    static boolean sudahTanyaIzin(Context c) {
+        return simpanan(c).getBoolean(K_SUDAH_TANYA, false);
+    }
+
+    /** Ada sesi login yang notifikasinya diperiksa di latar belakang. */
+    static boolean adaSesi(Context c) {
+        return Notifikasi.tokenSah(simpanan(c).getString(K_TOKEN, ""));
+    }
+
+    /**
+     * Notifikasi percobaan (tombol "Coba notifikasi HP" di halaman Notifikasi): bunyi, getar, dan tampilannya sama
+     * dengan pesan baru yang datang saat aplikasi ditutup. false bila notifikasi tidak diizinkan.
+     */
+    static boolean tampilkanUji(Context c) {
+        if (!bolehTampil(c)) return false;
+        JSONObject n = new JSONObject();
+        try {
+            n.put("id", "uji-notifikasi-hp");
+            n.put("judul", c.getString(R.string.uji_judul));
+            n.put("pesan", c.getString(R.string.uji_pesan));
+            n.put("pengirim", c.getString(R.string.app_name));
+        } catch (JSONException e) {
+            return false;
+        }
+        tampilkan(c, n);
         return true;
     }
 }

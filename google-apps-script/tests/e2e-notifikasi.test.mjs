@@ -196,6 +196,57 @@ describe("UI notifikasi (E2E)", () => {
     await page.close();
   });
 
+  it("aplikasi Android 1.2+: daftar periksa notifikasi saat aplikasi ditutup, diperbarui saat kembali dari Setelan HP", async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.errors = [];
+    page.on("pageerror", (e) => page.errors.push(e.message));
+    await page.addInitScript(() => {
+      window.NuraHP = { notifikasi: true, versi: "1.2.0", izin: true, bunyi: false, latar: false, otomatis: "Xiaomi", senyap: true, janganGanggu: false };
+    });
+    await page.goto(srv.url);
+    await masuk(page, "ahmad", "siswa123");
+    await page.locator("#btn-notif").click();
+    const kartu = page.locator("#info-hp");
+    await kartu.waitFor();
+    assert.equal(await kartu.evaluate((el) => el.tagName + ":" + el.open), "DETAILS:true", "langkah yang belum beres langsung terlihat");
+    const isi = await kartu.innerText();
+    assert.match(isi, /Atur HP agar notifikasi tetap berbunyi saat aplikasi ditutup/);
+    assert.match(isi, /Nada notifikasi Nura LMS dimatikan/);
+    assert.match(isi, /Penghemat baterai HP menunda/);
+    assert.match(isi, /Mulai otomatis \(HP Xiaomi\)/);
+    assert.match(isi, /mode getar\/senyap/);
+    assert.match(isi, /kira-kira setiap 15 menit/);
+    const tautan = await kartu.locator("a").evaluateAll((a) => a.map((x) => x.getAttribute("href")));
+    assert.deepEqual(tautan, ["nurahp://bunyi", "nurahp://latar", "nurahp://otomatis", "nurahp://coba"]);
+
+    // Pengguna mengizinkan di Setelan HP lalu kembali: aplikasi memperbarui window.NuraHP & memicu event "nurahp".
+    await page.evaluate(() => {
+      window.NuraHP = { notifikasi: true, versi: "1.2.0", izin: true, bunyi: true, latar: true, otomatis: false, senyap: false, janganGanggu: false };
+      window.dispatchEvent(new Event("nurahp"));
+    });
+    await page.waitForFunction(() => /Notifikasi HP siap/.test(document.querySelector("#info-hp").innerText));
+    assert.equal(await page.locator("#info-hp").evaluate((el) => el.open), true, "kartu yang sedang terbuka tetap terbuka");
+    assert.deepEqual(await page.locator("#info-hp a").evaluateAll((a) => a.map((x) => x.getAttribute("href"))), ["nurahp://bunyi", "nurahp://coba"]);
+    assert.doesNotMatch(await page.locator("#info-hp").innerText(), /Mulai otomatis|senyap|⚠️/);
+    // Status yang sama tidak menggambar ulang kartu (event dipicu setiap pindah halaman).
+    await page.evaluate(() => { document.querySelector("#info-hp").setAttribute("data-tanda", "1"); window.dispatchEvent(new Event("nurahp")); });
+    assert.equal(await page.locator("#info-hp").getAttribute("data-tanda"), "1");
+
+    // Semua beres sejak awal: kartu ringkas (tertutup).
+    await page.reload();
+    await page.locator("#btn-notif").click();
+    await page.locator("#info-hp").waitFor();
+    await page.evaluate(() => {
+      window.NuraHP = { notifikasi: true, versi: "1.2.0", izin: true, bunyi: true, latar: true, otomatis: false, senyap: false, janganGanggu: false };
+    });
+    await page.evaluate(() => go("beranda", {}));
+    await page.locator("#btn-notif").click();
+    await page.waitForFunction(() => /Notifikasi HP siap/.test((document.querySelector("#info-hp") || {}).innerText || ""));
+    assert.equal(await page.locator("#info-hp").evaluate((el) => el.open), false);
+    assert.deepEqual(page.errors, []);
+    await page.close();
+  });
+
   it("tampilan GitHub Pages yang lebih baru dari server Apps Script (< 1.6): pesan jelas, tanpa galat", async () => {
     for (const [user, sandi, re] of [["admin", "admin123", /Perbarui kode Apps Script ke versi 1\.6/], ["ahmad", "siswa123", /sedang disiapkan admin/]]) {
       const page = await halaman();

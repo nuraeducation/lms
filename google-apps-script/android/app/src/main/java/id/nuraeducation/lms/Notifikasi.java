@@ -4,6 +4,8 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
 import java.util.regex.Pattern;
@@ -86,6 +88,99 @@ final class Notifikasi {
     static int idTampil(String id) {
         int h = (id == null ? 0 : id.hashCode()) & 0x7fffffff;
         return h == 0 ? 1 : h;
+    }
+
+    // ------------------------------------------------------------------ Pengaturan HP (lihat PengaturHp)
+
+    /**
+     * Aksi yang boleh diminta halaman LMS lewat tautan nurahp://&lt;aksi&gt;: izin notifikasi, nada kanal, bebas
+     * pembatasan baterai, "Mulai otomatis" (HP merek tertentu), dan notifikasi percobaan.
+     */
+    static final List<String> AKSI_HP = Arrays.asList("izin", "bunyi", "latar", "otomatis", "coba");
+    private static final String SKEMA_HP = "nurahp://";
+
+    /** "nurahp://latar" → "latar"; tautan lain atau aksi tak dikenal → null. */
+    static String aksiHp(String url) {
+        if (url == null) return null;
+        String s = url.trim();
+        if (s.length() <= SKEMA_HP.length() || !s.regionMatches(true, 0, SKEMA_HP, 0, SKEMA_HP.length())) return null;
+        String aksi = s.substring(SKEMA_HP.length()).toLowerCase(Locale.ROOT);
+        if (aksi.endsWith("/")) aksi = aksi.substring(0, aksi.length() - 1);
+        return AKSI_HP.contains(aksi) ? aksi : null;
+    }
+
+    /**
+     * Halaman "Mulai otomatis" (Autostart) bawaan beberapa merek HP, berupa {paket, kelas}. Tanpa izin di halaman ini,
+     * HP merek tersebut menghentikan pemeriksaan pesan begitu aplikasi ditutup. Urutan = yang dicoba lebih dulu.
+     * Setiap paket juga harus tercantum di &lt;queries&gt; AndroidManifest.xml (Android 11+).
+     */
+    static String[][] halamanMulaiOtomatis(String pabrikan) {
+        switch (pabrikan == null ? "" : pabrikan.trim().toLowerCase(Locale.ROOT)) {
+            case "xiaomi":
+            case "redmi":
+            case "poco":
+                return new String[][] {
+                    {"com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"},
+                };
+            case "oppo":
+            case "realme":
+            case "oneplus":
+                return new String[][] {
+                    {"com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity"},
+                    {"com.coloros.safecenter", "com.coloros.safecenter.startupapp.StartupAppListActivity"},
+                    {"com.oppo.safe", "com.oppo.safe.permission.startup.StartupAppListActivity"},
+                    {"com.oneplus.security", "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity"},
+                };
+            case "vivo":
+            case "iqoo":
+                return new String[][] {
+                    {"com.vivo.permissionmanager", "com.vivo.permissionmanager.activity.BgStartUpManagerActivity"},
+                    {"com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity"},
+                    {"com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.BgStartUpManager"},
+                };
+            case "huawei":
+            case "honor":
+                return new String[][] {
+                    {"com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"},
+                    {"com.huawei.systemmanager", "com.huawei.systemmanager.optimize.process.ProtectActivity"},
+                    {"com.huawei.systemmanager", "com.huawei.systemmanager.appcontrol.activity.StartupAppControlActivity"},
+                };
+            case "asus":
+                return new String[][] {
+                    {"com.asus.mobilemanager", "com.asus.mobilemanager.autostart.AutoStartActivity"},
+                    {"com.asus.mobilemanager", "com.asus.mobilemanager.entry.FunctionActivity"},
+                };
+            case "infinix":
+            case "tecno":
+            case "itel":
+                return new String[][] {
+                    {"com.transsion.phonemaster", "com.cyin.himgr.autostart.AutoStartActivity"},
+                };
+            case "letv":
+            case "leeco":
+                return new String[][] {
+                    {"com.letv.android.letvsafe", "com.letv.android.letvsafe.AutobootManageActivity"},
+                };
+            default:
+                return new String[0][];
+        }
+    }
+
+    /** Nama merek untuk keterangan di layar: "XIAOMI" → "Xiaomi", "oneplus" → "OnePlus". */
+    static String namaMerek(String pabrikan) {
+        String p = pabrikan == null ? "" : pabrikan.trim().toLowerCase(Locale.ROOT);
+        switch (p) {
+            case "oneplus":
+                return "OnePlus";
+            case "iqoo":
+                return "iQOO";
+            case "poco":
+                return "POCO";
+            case "":
+                return "";
+            default:
+                return Character.toUpperCase(p.charAt(0)) + p.substring(1);
+        }
     }
 
     /** Waktu ISO dari server dalam milidetik; 0 bila tidak terbaca. */

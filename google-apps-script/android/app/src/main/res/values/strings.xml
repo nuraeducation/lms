@@ -20,4 +20,16 @@
     <string name="web_berhenti_keterangan">Mesin tampilan (Android System WebView) berhenti berulang kali di HP ini. Perbarui Android System WebView dan Google Chrome di Play Store, mulai ulang HP, lalu buka aplikasi ini lagi. Sementara itu, LMS dapat dibuka di browser.</string>
     <string name="perbarui_webview">Perbarui WebView</string>
     <string name="buka_di_browser">Buka di browser</string>
+    <string name="latar_judul">Notifikasi saat aplikasi ditutup</string>
+    <string name="latar_keterangan">Agar pesan baru dan pengingat les tetap muncul dan berbunyi walau Nura LMS ditutup, izinkan aplikasi ini berjalan di latar belakang. Pada jendela berikutnya, pilih \"Izinkan\".\n\nNura LMS hanya memeriksa pesan baru kira-kira setiap 15 menit, jadi baterai tetap hemat.</string>
+    <string name="otomatis_judul">Satu langkah lagi</string>
+    <string name="otomatis_keterangan">HP %1$s menghentikan aplikasi yang ditutup. Aktifkan Nura LMS di daftar \"Mulai otomatis\" (Autostart) agar notifikasi tetap datang saat aplikasi ditutup.</string>
+    <string name="izinkan">Izinkan</string>
+    <string name="nanti">Nanti</string>
+    <string name="buka_pengaturan">Buka pengaturan</string>
+    <string name="latar_dibatasi_petunjuk">Buka bagian Baterai, lalu pilih \"Tidak dibatasi\" agar notifikasi datang saat aplikasi ditutup.</string>
+    <string name="pengaturan_tidak_terbuka">Pengaturan tidak dapat dibuka di HP ini. Buka Setelan → Aplikasi → Nura LMS.</string>
+    <string name="uji_judul">Notifikasi Nura LMS berfungsi ✅</string>
+    <string name="uji_pesan">Seperti inilah bunyi dan tampilan pesan baru serta pengingat les saat aplikasi ditutup.</string>
+    <string name="uji_tanpa_izin">Izin notifikasi untuk Nura LMS belum aktif.</string>
 </resources>
