@@ -11,6 +11,8 @@ import android.util.Log;
  * memasang sesi tiruan, lalu menjalankan "Uji saat aplikasi ditutup" persis seperti tombol di halaman Notifikasi,
  * tanpa login ke server sungguhan (lihat .github/scripts/uji-latar-android.sh):
  * <pre>adb shell am start -n id.nuraeducation.lms/.UjiDebug --es api https://script.google.com/macros/s/…/exec --ez pantau true</pre>
+ * Dengan {@code --ez laporan true}, layar ini hanya menulis "Laporan notifikasi" (menu Notifikasi → 📋 Laporan) ke
+ * logcat (tag NuraLMS-laporan), tanpa memulai uji.
  */
 public class UjiDebug extends Activity {
 
@@ -21,6 +23,12 @@ public class UjiDebug extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         Intent i = getIntent();
+        if (i != null && i.getBooleanExtra("laporan", false)) {
+            for (String baris : PengaturHp.laporan(getApplicationContext()).split("\n")) Log.i("NuraLMS-laporan", baris.isEmpty() ? " " : baris);
+            Log.i("NuraLMS-laporan", "--- akhir laporan ---");
+            finish();
+            return;
+        }
         String api = i == null ? null : i.getStringExtra("api");
         boolean pantau = i == null || i.getBooleanExtra("pantau", true);
         Context c = getApplicationContext();

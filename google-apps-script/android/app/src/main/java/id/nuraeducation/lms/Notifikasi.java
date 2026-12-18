@@ -100,7 +100,7 @@ final class Notifikasi {
      * pemantau pesan (nyala/mati), izin alarm tepat waktu, dan data latar belakang.
      */
     static final List<String> AKSI_HP = Arrays.asList("izin", "bunyi", "latar", "otomatis", "coba", "uji",
-            "pantau-nyala", "pantau-mati", "alarm", "data");
+            "pantau-nyala", "pantau-mati", "alarm", "data", "laporan", "rincian", "volume");
     private static final String SKEMA_HP = "nurahp://";
 
     /** "nurahp://latar" → "latar"; tautan lain atau aksi tak dikenal → null. */
@@ -202,6 +202,110 @@ final class Notifikasi {
         String nama = namaMerek(m);
         String hp = t.toLowerCase(Locale.ROOT).startsWith(m.toLowerCase(Locale.ROOT)) && !m.isEmpty() ? t : (nama + " " + t).trim();
         return (hp.isEmpty() ? "HP Android" : hp) + " · Android " + (rilis == null || rilis.isEmpty() ? "?" : rilis) + " (API " + api + ")";
+    }
+
+    // ------------------------------------------------------------------ Riwayat & laporan notifikasi
+
+    /**
+     * Tambahkan satu kejadian ke riwayat (baris "milidetik&lt;TAB&gt;isi"), simpan paling banyak {@code maks} baris
+     * terakhir. Teks tanpa ganti baris/tab agar setiap kejadian tetap satu baris.
+     */
+    static String tambahRiwayat(String lama, long waktu, String isi, int maks) {
+        String baris = waktu + "\t" + (isi == null ? "" : isi.replace('\n', ' ').replace('\t', ' ').replace('\r', ' '));
+        String[] ada = lama == null || lama.isEmpty() ? new String[0] : lama.split("\n");
+        int mulai = Math.max(0, ada.length + 1 - maks);
+        StringBuilder b = new StringBuilder();
+        for (int i = mulai; i < ada.length; i++) b.append(ada[i]).append('\n');
+        return b.append(baris).toString();
+    }
+
+    /** Riwayat untuk laporan: satu baris per kejadian, "18/12 10:02:05  isi" (zona waktu HP). */
+    static String tampilRiwayat(String riwayat, TimeZone zona) {
+        if (riwayat == null || riwayat.isEmpty()) return "  (belum ada)";
+        SimpleDateFormat f = new SimpleDateFormat("dd/MM HH:mm:ss", Locale.ROOT);
+        f.setTimeZone(zona);
+        StringBuilder b = new StringBuilder();
+        for (String baris : riwayat.split("\n")) {
+            int tab = baris.indexOf('\t');
+            if (tab <= 0) continue;
+            long waktu;
+            try {
+                waktu = Long.parseLong(baris.substring(0, tab));
+            } catch (NumberFormatException e) {
+                continue;
+            }
+            if (b.length() > 0) b.append('\n');
+            b.append("  ").append(f.format(waktu)).append("  ").append(baris.substring(tab + 1));
+        }
+        return b.length() == 0 ? "  (belum ada)" : b.toString();
+    }
+
+    /** Laporan tanpa alamat situs/server (mis. dari pesan galat jaringan): diganti "[alamat]". */
+    static String tanpaAlamat(String teks) {
+        return teks == null ? "" : teks.replaceAll("(?i)\\b(https?|wss?)://[^\\s\"'<>]+", "[alamat]");
+    }
+
+    /** Kepentingan kanal notifikasi (NotificationManager.IMPORTANCE_*). */
+    static String namaKepentinganKanal(int nilai) {
+        switch (nilai) {
+            case 0: return "DIBLOKIR";
+            case 1: return "minimum";
+            case 2: return "rendah (tanpa bunyi)";
+            case 3: return "sedang";
+            case 4: return "tinggi";
+            case 5: return "maksimum";
+            default: return "tidak diketahui (" + nilai + ")";
+        }
+    }
+
+    /** Kelompok standby aplikasi (UsageStatsManager#getAppStandbyBucket, Android 9+). */
+    static String namaEmber(int ember) {
+        if (ember <= 0) return "tidak diketahui";
+        if (ember <= 5) return "dikecualikan (" + ember + ")";
+        if (ember <= 10) return "aktif (" + ember + ")";
+        if (ember <= 20) return "sering dipakai (" + ember + ")";
+        if (ember <= 30) return "kadang dipakai (" + ember + ")";
+        if (ember <= 40) return "jarang dipakai (" + ember + ")";
+        return "DIBATASI (" + ember + ")";
+    }
+
+    /** Kelompok "dibatasi" (Android 12+): alarm & pemeriksaan hanya sekali sehari. */
+    static boolean emberDibatasi(int ember) {
+        return ember >= 45;
+    }
+
+    /** Alasan proses aplikasi berhenti (ApplicationExitInfo#getReason, Android 11+). */
+    static String alasanKeluar(int alasan) {
+        switch (alasan) {
+            case 1: return "keluar sendiri";
+            case 2: return "dihentikan sinyal sistem";
+            case 3: return "memori HP penuh";
+            case 4: return "galat aplikasi";
+            case 5: return "galat aplikasi (native)";
+            case 6: return "aplikasi tidak merespons";
+            case 7: return "gagal dimulai";
+            case 8: return "izin aplikasi diubah";
+            case 9: return "dianggap boros baterai/sumber daya";
+            case 10: return "dihentikan paksa (Paksa berhenti, digeser dari aplikasi terbaru, atau pembersih HP)";
+            case 11: return "dihentikan pengguna";
+            case 12: return "proses terkait berhenti";
+            case 13: return "dihentikan sistem atau pengelola baterai HP";
+            case 14: return "dibekukan sistem";
+            case 15: return "status aplikasi berubah";
+            case 16: return "aplikasi diperbarui";
+            default: return "tidak diketahui (" + alasan + ")";
+        }
+    }
+
+    /** Kepentingan proses saat berhenti (ActivityManager.RunningAppProcessInfo#importance). */
+    static String kepentingan(int nilai) {
+        if (nilai <= 100) return "sedang dibuka";
+        if (nilai <= 125) return "Pemantau pesan berjalan";
+        if (nilai <= 230) return "terlihat";
+        if (nilai <= 300) return "layanan latar belakang";
+        if (nilai <= 325) return "layar mati";
+        if (nilai < 1000) return "di latar belakang";
+        return "tidak berjalan";
     }
 
     /** Waktu ISO dari server dalam milidetik; 0 bila tidak terbaca. */

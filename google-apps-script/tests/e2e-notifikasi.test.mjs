@@ -321,6 +321,72 @@ describe("UI notifikasi (E2E)", () => {
     await page.close();
   });
 
+  it("aplikasi Android 1.5+: baterai Dibatasi, kelompok standby, volume, sebab uji gagal, dan tombol Laporan", async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    page.errors = [];
+    page.on("pageerror", (e) => page.errors.push(e.message));
+    await page.addInitScript(() => {
+      const kini = Date.now();
+      window.NuraHP = { notifikasi: true, versi: "1.5.0", perangkat: "Xiaomi Redmi Note 12 · Android 14 (API 34)", izin: true, bunyi: true, latar: false,
+        otomatis: "Xiaomi", senyap: false, janganGanggu: false, uji: true, sesi: true, cekWaktu: kini - 30 * 60000, cekTutup: 0, cekHasil: "ok", cekKet: "",
+        alarmTepat: true, dataDibatasi: false, pemantau: true, pemantauJalan: true, alarmBerikut: kini - 20 * 60000,
+        ujiJadwal: kini - 4 * 60000, ujiJalan: 0, ujiHasil: "", ujiBerbunyi: 0, ujiTerbuka: false,
+        dibatasi: true, ember: 45, hematBaterai: true, volume: 0, berhentiWaktu: kini - 3 * 60000 - 30000, berhentiKode: 10,
+        berhentiKet: "dihentikan paksa (Paksa berhenti, digeser dari aplikasi terbaru, atau pembersih HP)", laporan: true };
+    });
+    await page.goto(srv.url);
+    await masuk(page, "ahmad", "siswa123");
+    await page.locator("#btn-notif").click();
+    const kartu = page.locator("#info-hp");
+    await kartu.waitFor();
+    const isi = await kartu.innerText();
+    assert.match(await kartu.locator("summary").innerText(), /Atur HP/);
+    assert.match(isi, /Baterai Nura LMS “Dibatasi”[\s\S]*Tidak dibatasi/);
+    assert.doesNotMatch(isi, /Android membatasi Nura LMS/); // sudah tercakup baris "Dibatasi"
+    assert.match(isi, /Penghemat Baterai menyala/);
+    assert.match(isi, /Volume notifikasi 0/);
+    // Uji tidak berjalan (> 2,5 menit) dan Android 11+ mencatat Nura LMS dihentikan paksa sesudah uji dijadwalkan.
+    assert.match(isi, /tidak muncul: HP menghentikan Nura LMS pukul \d\d\.\d\d — dihentikan paksa \(Paksa berhenti[^)]*\)\. Jangan menggeser Nura LMS/);
+    assert.match(isi, /📋 Laporan/);
+    assert.deepEqual(await kartu.locator("a").evaluateAll((a) => a.map((x) => x.getAttribute("href"))),
+      ["nurahp://bunyi", "nurahp://latar", "nurahp://otomatis", "nurahp://pantau-mati", "nurahp://uji", "nurahp://volume", "nurahp://coba", "nurahp://laporan"]);
+
+    // Alarm uji berbunyi tetapi pemeriksaan tidak selesai; kelompok standby "dibatasi" tanpa pilihan baterai Dibatasi.
+    await page.evaluate(() => {
+      const kini = Date.now();
+      window.NuraHP = Object.assign({}, window.NuraHP, { dibatasi: false, latar: true, hematBaterai: false, volume: 7,
+        ujiBerbunyi: kini - 3 * 60000, berhentiWaktu: kini - 60 * 60000, berhentiKode: 13, berhentiKet: "dihentikan sistem atau pengelola baterai HP" });
+      window.dispatchEvent(new Event("nurahp"));
+    });
+    await page.waitForFunction(() => /Alarm uji berbunyi pukul/.test(document.querySelector("#info-hp").innerText));
+    const isi2 = await page.locator("#info-hp").innerText();
+    assert.match(isi2, /Android membatasi Nura LMS/);
+    assert.match(isi2, /pemeriksaan pesan tidak selesai\. HP menghentikan Nura LMS saat memeriksa pesan\./);
+    assert.doesNotMatch(isi2, /Volume notifikasi 0|Penghemat Baterai menyala|Jangan menggeser|pengelola baterai/);
+    assert.deepEqual(await page.locator("#info-hp a").evaluateAll((a) => a.map((x) => x.getAttribute("href"))),
+      ["nurahp://bunyi", "nurahp://rincian", "nurahp://otomatis", "nurahp://pantau-mati", "nurahp://uji", "nurahp://coba", "nurahp://laporan"]);
+
+    // Uji baru saja berbunyi saat aplikasi ditutup: menunggu hasil, bukan galat.
+    await page.evaluate(() => {
+      const kini = Date.now();
+      window.NuraHP = Object.assign({}, window.NuraHP, { ember: 10, ujiJadwal: kini - 30000, ujiBerbunyi: kini - 20000 });
+      window.dispatchEvent(new Event("nurahp"));
+    });
+    await page.waitForFunction(() => /menunggu hasil pemeriksaan/.test(document.querySelector("#info-hp").innerText));
+    assert.match(await page.locator("#info-hp summary").innerText(), /Notifikasi HP siap/);
+
+    // Uji berjalan saat aplikasi sedang dibuka: belum membuktikan apa-apa (ℹ️), kartu tetap siap.
+    await page.evaluate(() => {
+      const kini = Date.now();
+      window.NuraHP = Object.assign({}, window.NuraHP, { ujiJalan: kini - 10000, ujiHasil: "ok", ujiTerbuka: true, cekWaktu: kini - 10000 });
+      window.dispatchEvent(new Event("nurahp"));
+    });
+    await page.waitForFunction(() => /belum membuktikan notifikasi saat aplikasi ditutup/.test(document.querySelector("#info-hp").innerText));
+    assert.match(await page.locator("#info-hp summary").innerText(), /Notifikasi HP siap/);
+    assert.deepEqual(page.errors, []);
+    await page.close();
+  });
+
   it("tampilan GitHub Pages yang lebih baru dari server Apps Script (< 1.6): pesan jelas, tanpa galat", async () => {
     for (const [user, sandi, re] of [["admin", "admin123", /Perbarui kode Apps Script ke versi 1\.6/], ["ahmad", "siswa123", /sedang disiapkan admin/]]) {
       const page = await halaman();

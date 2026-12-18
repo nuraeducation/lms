@@ -12,6 +12,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Insets;
+import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -19,6 +20,7 @@ import android.os.Environment;
 import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.util.Log;
+import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -33,6 +35,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
@@ -154,16 +157,52 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle(R.string.galat_judul)
                 .setMessage(getString(R.string.galat_keterangan) + "\n\n" + laporan)
-                .setPositiveButton(R.string.salin_detail, (d, w) -> salin(laporan))
+                .setPositiveButton(R.string.salin_detail, (d, w) -> salin(getString(R.string.galat_judul), laporan, R.string.detail_disalin))
                 .setNegativeButton(R.string.tutup, null)
                 .show();
     }
 
-    private void salin(String teks) {
+    private void salin(String judul, String teks, int pesan) {
         ClipboardManager cm = getSystemService(ClipboardManager.class);
         if (cm == null) return;
-        cm.setPrimaryClip(ClipData.newPlainText(getString(R.string.galat_judul), teks));
-        Toast.makeText(this, R.string.detail_disalin, Toast.LENGTH_SHORT).show();
+        cm.setPrimaryClip(ClipData.newPlainText(judul, teks));
+        Toast.makeText(this, pesan, Toast.LENGTH_LONG).show();
+    }
+
+    /**
+     * "📋 Laporan" di halaman Notifikasi: pengaturan HP, hasil uji, proses yang dihentikan HP, dan riwayat notifikasi,
+     * untuk disalin atau dibagikan ke pengelola LMS (lihat PengaturHp#laporan).
+     */
+    private void tampilkanLaporan() {
+        String teks = PengaturHp.laporan(this);
+        TextView isi = new TextView(this);
+        isi.setText(teks);
+        isi.setTextIsSelectable(true);
+        isi.setTypeface(Typeface.MONOSPACE);
+        isi.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        int jarak = Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 16, getResources().getDisplayMetrics()));
+        isi.setPadding(jarak, jarak / 2, jarak, 0);
+        ScrollView gulir = new ScrollView(this);
+        gulir.addView(isi);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.laporan_judul)
+                .setView(gulir)
+                .setPositiveButton(R.string.laporan_salin, (d, w) -> salin(getString(R.string.laporan_judul), teks, R.string.laporan_disalin))
+                .setNeutralButton(R.string.laporan_bagikan, (d, w) -> bagikan(teks))
+                .setNegativeButton(R.string.tutup, null)
+                .show();
+    }
+
+    private void bagikan(String teks) {
+        Intent kirim = new Intent(Intent.ACTION_SEND)
+                .setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, getString(R.string.laporan_judul))
+                .putExtra(Intent.EXTRA_TEXT, teks);
+        try {
+            startActivity(Intent.createChooser(kirim, getString(R.string.laporan_bagikan)));
+        } catch (ActivityNotFoundException e) {
+            salin(getString(R.string.laporan_judul), teks, R.string.laporan_disalin);
+        }
     }
 
     // ------------------------------------------------------------------ Notifikasi HP
@@ -290,6 +329,10 @@ public class MainActivity extends Activity {
     /** Aksi dari tautan nurahp://… di halaman Notifikasi (lihat infoNotifHp di App.html). */
     private void aksiHp(String aksi) {
         try {
+            if ("laporan".equals(aksi)) {
+                tampilkanLaporan();
+                return;
+            }
             if ("coba".equals(aksi)) {
                 if (LayananNotifikasi.tampilkanUji(this)) return;
                 Toast.makeText(this, R.string.uji_tanpa_izin, Toast.LENGTH_LONG).show();
@@ -665,6 +708,18 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle keluar) {
         super.onSaveInstanceState(keluar);
         if (!webMati) web.saveState(keluar);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        Riwayat.catat(this, "aplikasi dibuka");
+    }
+
+    @Override
+    protected void onStop() {
+        Riwayat.catat(this, isFinishing() ? "aplikasi ditutup (tombol Kembali)" : "aplikasi ditutup (ke latar belakang)");
+        super.onStop();
     }
 
     @Override

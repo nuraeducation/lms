@@ -27,6 +27,7 @@ public class PemicuPeriksa extends BroadcastReceiver {
         PowerManager.WakeLock kunci = kunciLayar(c);
         new Thread(() -> {
             try {
+                if (uji) LayananNotifikasi.tampilkanUjiMulai(c); // segera: bukti alarm berbunyi & aplikasi berjalan
                 Penjadwal.jadwalkanBerikut(c);
                 if (LayananNotifikasi.adaSesi(c)) Penjadwal.pastikanPemantau(c);
                 LayananNotifikasi.jalankanPeriksa(c, uji ? LayananNotifikasi.SUMBER_UJI : LayananNotifikasi.SUMBER_ALARM, BATAS_MS);

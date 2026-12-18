@@ -27,6 +27,9 @@ public class PemicuSistem extends BroadcastReceiver {
         }
         Context c = konteks.getApplicationContext();
         try {
+            Riwayat.catat(c, Intent.ACTION_MY_PACKAGE_REPLACED.equals(aksi) ? "aplikasi diperbarui ke versi " + BuildConfig.VERSION_NAME
+                    : aksi.endsWith("SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED") ? "izin Alarm & pengingat diubah (tepat waktu: " + (Penjadwal.alarmTepat(c) ? "ya" : "tidak") + ")"
+                    : "HP dinyalakan ulang");
             if (LayananNotifikasi.adaSesi(c)) LayananNotifikasi.aktifkan(c, false);
         } catch (RuntimeException | LinkageError e) {
             Log.w(TAG, "Pemeriksaan pesan tidak dapat dipasang ulang (" + aksi + ")", e);

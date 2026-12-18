@@ -18,6 +18,7 @@ import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.net.Uri;
 import android.os.Build;
+import android.service.notification.StatusBarNotification;
 import android.util.Log;
 
 import org.json.JSONArray;
@@ -74,6 +75,8 @@ public class LayananNotifikasi extends JobService {
     static final String K_UJI_JADWAL = "ujiJadwal"; // waktu uji "saat aplikasi ditutup" dijadwalkan berbunyi
     static final String K_UJI_JALAN = "ujiJalan"; // waktu uji itu benar-benar berjalan
     static final String K_UJI_HASIL = "ujiHasil";
+    static final String K_UJI_TERBUKA = "ujiTerbuka"; // uji berjalan saat aplikasi sedang dibuka (belum membuktikan apa-apa)
+    static final String K_UJI_BERBUNYI = "ujiBerbunyi"; // waktu alarm uji berbunyi (sebelum memeriksa server)
     /** Asal pemeriksaan untuk {@link #jalankanPeriksa}. */
     static final int SUMBER_JOB = 0;
     static final int SUMBER_AWAL = 1;
@@ -131,7 +134,7 @@ public class LayananNotifikasi extends JobService {
             terkunci = false;
         }
         if (!terkunci && sumber != SUMBER_UJI) {
-            Log.i(TAG, "periksa (sumber " + sumber + "): dilewati, pemeriksaan lain sedang berjalan");
+            Riwayat.catat(c, namaSumber(sumber) + " → dilewati, pemeriksaan lain sedang berjalan");
             return null;
         }
         try {
@@ -145,24 +148,43 @@ public class LayananNotifikasi extends JobService {
         SharedPreferences sp = simpanan(c);
         long kini = System.currentTimeMillis();
         boolean tertutup = !aplikasiTerbuka;
+        String asal = namaSumber(sumber) + (tertutup ? " (aplikasi ditutup)" : " (aplikasi terbuka)");
         if ((sumber == SUMBER_ALARM || sumber == SUMBER_JOB)
                 && !Notifikasi.perluPeriksa(kini, sp.getLong(K_CEK_WAKTU, 0), JEDA_MIN_MS)
                 && "ok".equals(sp.getString(K_CEK_HASIL, ""))) {
+            Riwayat.catat(c, asal + " → dilewati, baru saja diperiksa");
             return null;
         }
         String sebab;
+        String rinci = "";
+        int hasil = 0;
         try {
-            int hasil = periksa(c, batasMs);
+            hasil = periksa(c, batasMs);
             sebab = hasil == TANPA_SESI ? c.getString(R.string.cek_tanpa_sesi)
                     : hasil == SESI_BERAKHIR ? c.getString(R.string.cek_sesi_berakhir) : null;
         } catch (IOException | RuntimeException | LinkageError e) {
             // LinkageError: API yang berbeda di sebagian ROM HP; pemeriksaan tidak boleh menutup aplikasi.
             sebab = sebabGalat(c, e);
+            rinci = " [" + e.getClass().getSimpleName() + "; " + PengaturHp.kondisi(c) + "]";
         }
         catat(c, tertutup, sebab);
-        if (sumber == SUMBER_UJI) tampilkanHasilUji(c, sebab);
+        Riwayat.catat(c, asal + " → " + (sebab == null ? "berhasil, " + hasil + " notifikasi baru ditampilkan" : "gagal: " + sebab + rinci));
+        if (sumber == SUMBER_UJI) tampilkanHasilUji(c, sebab, tertutup);
         Log.i(TAG, "periksa (sumber " + sumber + (tertutup ? ", aplikasi ditutup" : "") + "): " + (sebab == null ? "berhasil" : sebab));
         return sebab;
+    }
+
+    private static String namaSumber(int sumber) {
+        switch (sumber) {
+            case SUMBER_AWAL:
+                return "pemeriksaan awal";
+            case SUMBER_ALARM:
+                return "alarm berkala";
+            case SUMBER_UJI:
+                return "uji";
+            default:
+                return "jadwal Android";
+        }
     }
 
     /** Catat waktu & hasil pemeriksaan (galat = null bila berhasil) untuk daftar periksa di halaman Notifikasi. */
@@ -209,7 +231,7 @@ public class LayananNotifikasi extends JobService {
         String terakhir = sp.getString(K_TERAKHIR, "");
         boolean siap = sp.getBoolean(K_SIAP, false);
         if (!Notifikasi.tokenSah(token) || !Notifikasi.alamatApiSah(api)) {
-            hentikan(c);
+            hentikan(c, "belum login di aplikasi ini");
             return TANPA_SESI;
         }
         JSONObject jawaban;
@@ -374,6 +396,7 @@ public class LayananNotifikasi extends JobService {
                 .setAutoCancel(true)
                 .setContentIntent(ketuk)
                 .setCategory(pengingat ? Notification.CATEGORY_REMINDER : Notification.CATEGORY_MESSAGE);
+        if (n.optBoolean("sekali")) b.setOnlyAlertOnce(true); // pembaruan notifikasi yang sama tidak berbunyi lagi
         if (Build.VERSION.SDK_INT < 26) {
             // Android 6–7: bunyi, getar & lampu bawaan HP; prioritas tinggi = muncul di atas layar.
             b.setPriority(Notification.PRIORITY_HIGH)
@@ -399,6 +422,7 @@ public class LayananNotifikasi extends JobService {
         boolean baru = !token.equals(sp.getString(K_TOKEN, "")) || !api.equals(sp.getString(K_API, ""));
         if (baru) {
             sp.edit().putString(K_TOKEN, token).putString(K_API, api).remove(K_TERAKHIR).putBoolean(K_SIAP, false).apply();
+            Riwayat.catat(c, "login: pemeriksaan pesan diaktifkan");
         }
         aktifkan(c, baru);
         return baru;
@@ -409,7 +433,7 @@ public class LayananNotifikasi extends JobService {
         JobScheduler js = c.getSystemService(JobScheduler.class);
         if (js == null || !Notifikasi.tokenSah(simpanan(c).getString(K_TOKEN, ""))) return;
         if (!bolehTampil(c)) {
-            hentikan(c);
+            hentikan(c, "notifikasi Nura LMS tidak diizinkan");
             return;
         }
         ComponentName layanan = new ComponentName(c, LayananNotifikasi.class);
@@ -434,7 +458,10 @@ public class LayananNotifikasi extends JobService {
         return false;
     }
 
-    private static void hentikan(Context c) {
+    private static void hentikan(Context c, String alasan) {
+        if (simpanan(c).contains(Penjadwal.K_ALARM_BERIKUT) || PemantauPesan.berjalan) {
+            Riwayat.catat(c, "pemeriksaan pesan dihentikan: " + alasan);
+        }
         JobScheduler js = c.getSystemService(JobScheduler.class);
         if (js == null) {
             Penjadwal.batalkan(c);
@@ -452,8 +479,8 @@ public class LayananNotifikasi extends JobService {
     private static void lupakanSesi(Context c) {
         simpanan(c).edit().remove(K_TOKEN).remove(K_API).remove(K_TERAKHIR).remove(K_SIAP)
                 .remove(K_CEK_WAKTU).remove(K_CEK_TUTUP).remove(K_CEK_HASIL).remove(K_CEK_KET)
-                .remove(K_UJI_JADWAL).remove(K_UJI_JALAN).remove(K_UJI_HASIL).apply();
-        hentikan(c);
+                .remove(K_UJI_JADWAL).remove(K_UJI_JALAN).remove(K_UJI_HASIL).remove(K_UJI_TERBUKA).remove(K_UJI_BERBUNYI).apply();
+        hentikan(c, "keluar dari LMS atau sesi login berakhir");
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm != null) nm.cancelAll();
     }
@@ -498,22 +525,73 @@ public class LayananNotifikasi extends JobService {
             Log.w(TAG, "Alarm uji tidak dapat dipasang", e);
             return false;
         }
-        simpanan(c).edit().putLong(K_UJI_JADWAL, waktu).remove(K_UJI_JALAN).remove(K_UJI_HASIL).apply();
+        simpanan(c).edit().putLong(K_UJI_JADWAL, waktu).remove(K_UJI_JALAN).remove(K_UJI_HASIL).remove(K_UJI_TERBUKA).remove(K_UJI_BERBUNYI).apply();
+        Riwayat.catat(c, "uji dijadwalkan pukul " + Riwayat.jam(waktu) + (Penjadwal.alarmTepat(c) ? " (alarm tepat waktu)" : " (alarm TIDAK tepat waktu: izin Alarm & pengingat mati)")
+                + ", Pemantau pesan " + (PemantauPesan.berjalan ? "berjalan" : Penjadwal.pemantauDiminta(c) ? "BELUM berjalan" : "dimatikan"));
         return true;
     }
 
-    private static void tampilkanHasilUji(Context c, String galat) {
-        simpanan(c).edit().putLong(K_UJI_JALAN, System.currentTimeMillis()).putString(K_UJI_HASIL, galat == null ? "ok" : galat).apply();
+    /** Alarm uji berbunyi: tampilkan segera (sebelum menghubungi server) bahwa Nura LMS berjalan walau ditutup. */
+    static void tampilkanUjiMulai(Context c) {
+        try {
+            long kini = System.currentTimeMillis();
+            long jadwal = simpanan(c).getLong(K_UJI_JADWAL, 0);
+            simpanan(c).edit().putLong(K_UJI_BERBUNYI, kini).apply();
+            Riwayat.catat(c, "alarm uji berbunyi" + (jadwal > 0 ? " (" + Math.round((kini - jadwal) / 1000.0) + " dtk dari jadwal)" : "")
+                    + (aplikasiTerbuka ? ", aplikasi sedang dibuka" : ", aplikasi ditutup"));
+            if (!bolehTampil(c)) {
+                Riwayat.catat(c, "notifikasi uji tidak dapat tampil: notifikasi Nura LMS tidak diizinkan");
+                return;
+            }
+            JSONObject n = new JSONObject();
+            n.put("id", ID_UJI_LATAR);
+            n.put("judul", c.getString(R.string.uji_mulai_judul));
+            n.put("pesan", c.getString(R.string.uji_mulai_ket));
+            n.put("pengirim", c.getString(R.string.app_name));
+            if (tampilkan(c, n)) Riwayat.catat(c, "notifikasi \"uji berjalan\" " + keadaanDiBilah(c, Notifikasi.idTampil(ID_UJI_LATAR)));
+        } catch (JSONException | RuntimeException e) {
+            Log.w(TAG, "Notifikasi uji berjalan tidak dapat ditampilkan", e);
+        }
+    }
+
+    /**
+     * Apakah notifikasi dengan id ini benar-benar ada di bilah notifikasi (tidak dibuang sistem atau pengelola
+     * notifikasi HP). Android menampilkannya sesaat setelah notify(), jadi ditunggu paling lama ±1 detik.
+     */
+    private static String keadaanDiBilah(Context c, int id) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) return "tidak dapat diperiksa";
+        try {
+            for (int coba = 0; coba < 5; coba++) {
+                for (StatusBarNotification s : nm.getActiveNotifications()) if (s.getId() == id) return "ada di bilah notifikasi";
+                Thread.sleep(200);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "tidak dapat diperiksa";
+        } catch (RuntimeException e) {
+            return "tidak dapat diperiksa (" + e.getClass().getSimpleName() + ")";
+        }
+        return "dikirim, tetapi TIDAK ada di bilah notifikasi (dibuang HP?)";
+    }
+
+    private static void tampilkanHasilUji(Context c, String galat, boolean tertutup) {
+        simpanan(c).edit().putLong(K_UJI_JALAN, System.currentTimeMillis()).putString(K_UJI_HASIL, galat == null ? "ok" : galat)
+                .putBoolean(K_UJI_TERBUKA, !tertutup).apply();
         JSONObject n = new JSONObject();
         try {
+            String ket = galat == null ? c.getString(R.string.uji_latar_berhasil_ket) : c.getString(R.string.uji_latar_gagal_ket, galat);
             n.put("id", ID_UJI_LATAR);
             n.put("judul", c.getString(galat == null ? R.string.uji_latar_berhasil : R.string.uji_latar_gagal));
-            n.put("pesan", galat == null ? c.getString(R.string.uji_latar_berhasil_ket) : c.getString(R.string.uji_latar_gagal_ket, galat));
+            n.put("pesan", tertutup ? ket : c.getString(R.string.uji_latar_terbuka) + "\n\n" + ket);
             n.put("pengirim", c.getString(R.string.app_name));
+            n.put("sekali", true); // notifikasi "uji berjalan" sudah berbunyi
         } catch (JSONException e) {
             return;
         }
         boolean tampil = tampilkan(c, n);
+        Riwayat.catat(c, "notifikasi hasil uji " + (!tampil ? "tidak dapat dibuat"
+                : !bolehTampil(c) ? "tidak tampil: notifikasi Nura LMS tidak diizinkan" : keadaanDiBilah(c, Notifikasi.idTampil(ID_UJI_LATAR))));
         Log.i(TAG, "uji-latar: " + (tampil ? "notifikasi tampil" : "notifikasi tidak dapat tampil") + " (" + (galat == null ? "berhasil" : galat) + ")");
     }
 

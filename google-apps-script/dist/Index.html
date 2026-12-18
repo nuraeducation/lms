@@ -554,7 +554,7 @@ function rpc(action, payload) {
  * Apps Script baru ikut berubah setelah admin menempel kode baru DAN menerapkan versi baru.
  * Nilai ini harus sama dengan package.json & APP.VERSI (diperiksa tes bundel).
  */
-var VERSI_TAMPILAN = '1.10.5';
+var VERSI_TAMPILAN = '1.10.6';
 
 /** Bandingkan dua versi "1.8.0": hasil -1, 0, atau 1. */
 function bandingVersi(a, b) {
@@ -1786,14 +1786,23 @@ function infoNotifHp() {
   var baru = typeof hp.pemantau === 'boolean';
   var gagalCek = hp.uji && hp.cekHasil === 'galat';
   var ujiTertunda = baru && hp.ujiJadwal > 0 && !hp.ujiJalan;
-  var ujiTidakJalan = ujiTertunda && Date.now() > hp.ujiJadwal + 5 * 60000;
+  // Uji berbunyi ±1 menit setelah ditekan (alarm tepat waktu); tanpa izin Alarm & pengingat bisa beberapa menit lebih lambat.
+  var ujiTidakJalan = ujiTertunda && Date.now() > hp.ujiJadwal + (hp.alarmTepat === false ? 5 : 2.5) * 60000;
   var pemantauMacet = baru && hp.pemantau && !hp.pemantauJalan && hp.izin;
-  var siap = hp.izin && hp.bunyi && hp.latar && !gagalCek && hp.alarmTepat !== false && !hp.dataDibatasi && !ujiTidakJalan && !pemantauMacet;
+  // Aplikasi 1.5+: baterai "Dibatasi", kelompok standby, Penghemat Baterai, volume notifikasi, dan Laporan notifikasi.
+  var emberDibatasi = hp.ember >= 45;
+  var volumeNol = hp.volume === 0 && !hp.senyap && !hp.janganGanggu;
+  var siap = hp.izin && hp.bunyi && hp.latar && !gagalCek && hp.alarmTepat !== false && !hp.dataDibatasi && !ujiTidakJalan && !pemantauMacet &&
+    !hp.dibatasi && !emberDibatasi && !volumeNol;
   var isi = [
     baris(hp.izin, 'Izin notifikasi', hp.izin ? 'Notifikasi Nura LMS boleh tampil di HP ini.' : 'Notifikasi Nura LMS sedang dimatikan, jadi pesan baru tidak muncul.', hp.izin ? '' : 'izin', 'Aktifkan'),
     baris(hp.bunyi, 'Bunyi notifikasi', hp.bunyi ? 'Pesan baru & pengingat les berbunyi dengan nada notifikasi HP.' : 'Nada notifikasi Nura LMS dimatikan atau dibisukan di Setelan HP.', 'bunyi', hp.bunyi ? 'Ganti nada' : 'Nyalakan bunyi'),
-    baris(hp.latar, 'Berjalan di latar belakang', hp.latar ? 'Nura LMS boleh memeriksa pesan baru walau aplikasi ditutup.' : 'Penghemat baterai HP menunda atau menghentikan pemeriksaan pesan saat aplikasi ditutup. Pilih <b>Izinkan</b> / <b>Tidak dibatasi</b>.', hp.latar ? '' : 'latar', 'Izinkan')
+    hp.dibatasi
+      ? baris(false, 'Baterai Nura LMS “Dibatasi”', 'Android tidak menjalankan Nura LMS sama sekali saat ditutup. Buka <b>Info aplikasi → Baterai</b> (atau Penggunaan baterai), lalu pilih <b>Tidak dibatasi</b>.', 'latar', 'Buka pengaturan')
+      : baris(hp.latar, 'Berjalan di latar belakang', hp.latar ? 'Nura LMS boleh memeriksa pesan baru walau aplikasi ditutup.' : 'Penghemat baterai HP menunda atau menghentikan pemeriksaan pesan saat aplikasi ditutup. Pilih <b>Izinkan</b> / <b>Tidak dibatasi</b>.', hp.latar ? '' : 'latar', 'Izinkan')
   ];
+  if (emberDibatasi && !hp.dibatasi) isi.push(baris(false, 'Android membatasi Nura LMS', 'Nura LMS masuk kelompok aplikasi <b>dibatasi</b>, sehingga pesan hanya diperiksa sesekali saat aplikasi ditutup. Buka <b>Info aplikasi → Baterai</b>, pilih <b>Tidak dibatasi</b>, lalu buka Nura LMS seperti biasa.', 'rincian', 'Info aplikasi'));
+  if (hp.hematBaterai) isi.push(baris(null, 'Penghemat Baterai menyala', 'Selama Penghemat Baterai HP menyala, sebagian HP menunda atau menghentikan pemeriksaan pesan saat aplikasi ditutup.', '', ''));
   if (hp.otomatis) isi.push(baris(null, 'Mulai otomatis (HP ' + esc(hp.otomatis) + ')', 'HP ' + esc(hp.otomatis) + ' menghentikan aplikasi yang ditutup. Pastikan Nura LMS aktif di daftar <b>Mulai otomatis / Autostart</b>.', 'otomatis', 'Buka pengaturan'));
   if (hp.alarmTepat === false) isi.push(baris(false, 'Alarm & pengingat', 'Izin <b>Alarm &amp; pengingat</b> untuk Nura LMS dimatikan, sehingga pemeriksaan pesan saat HP tidur bisa terlambat.', 'alarm', 'Izinkan'));
   if (hp.dataDibatasi) isi.push(baris(false, 'Penghemat Data', 'Penghemat Data menghalangi Nura LMS memeriksa pesan lewat data seluler saat aplikasi ditutup. Izinkan <b>Data tanpa batas</b> untuk Nura LMS.', 'data', 'Buka pengaturan'));
@@ -1806,29 +1815,48 @@ function infoNotifHp() {
   }
   if (hp.uji) {
     var judulCek = 'Pemeriksaan saat aplikasi ditutup';
+    var saranLaporan = hp.laporan ? ' Bila tetap gagal, ketuk <b>📋 Laporan</b> di bawah, lalu kirim ke pengelola LMS.' : '';
     isi.push(ujiTidakJalan
-      ? baris(false, 'Uji saat aplikasi ditutup tidak berjalan', 'Notifikasi uji yang dijadwalkan pukul ' + jamHp(hp.ujiJadwal) + ' tidak muncul: HP menghentikan Nura LMS saat ditutup. Selesaikan langkah bertanda ⚠️ dan ℹ️ di atas, lalu uji lagi.', 'uji', '⏱ Uji lagi')
+      ? baris(false, 'Uji saat aplikasi ditutup tidak berjalan', sebabUjiHp(hp) + ' Selesaikan langkah bertanda ⚠️ dan ℹ️ di atas, lalu uji lagi.' + saranLaporan, 'uji', '⏱ Uji lagi')
       : ujiTertunda
-        ? baris(null, 'Uji sedang berjalan', 'Tutup aplikasi dengan tombol Beranda (jangan digeser dari daftar aplikasi terbaru), lalu tunggu notifikasi uji sekitar pukul ' + jamHp(hp.ujiJadwal) + '.', '', '')
+        ? baris(null, 'Uji sedang berjalan', hp.ujiBerbunyi > 0
+          ? 'Alarm uji berbunyi pukul ' + jamHp(hp.ujiBerbunyi) + ' saat aplikasi ditutup; menunggu hasil pemeriksaan ke server.'
+          : 'Tutup aplikasi dengan tombol Beranda (jangan digeser dari daftar aplikasi terbaru), lalu tunggu notifikasi uji sekitar pukul ' + jamHp(hp.ujiJadwal) + '.', '', '')
         : gagalCek
-          ? baris(false, 'Pemeriksaan pesan di latar belakang', 'Pemeriksaan terakhir (' + waktuLaluHp(hp.cekWaktu) + ') gagal: ' + esc(hp.cekKet), 'uji', '⏱ Uji lagi')
-          : baru && hp.ujiJalan && hp.ujiHasil === 'ok'
-            ? baris(true, judulCek, 'Uji berhasil ' + waktuLaluHp(hp.ujiJalan) + (hp.cekTutup ? '; pemeriksaan terakhir saat ditutup ' + waktuLaluHp(hp.cekTutup) : '') + '.', 'uji', '⏱ Uji lagi')
-            : hp.cekTutup
-              ? baris(true, judulCek, 'Terakhir berjalan ' + waktuLaluHp(hp.cekTutup) + ' saat aplikasi ditutup.', 'uji', '⏱ Uji')
-              : baris(null, judulCek, 'Belum tercatat. Ketuk <b>Uji sekarang</b>: aplikasi tertutup sendiri, lalu ±1 menit kemudian muncul notifikasi uji berbunyi.', 'uji', '⏱ Uji sekarang'));
+          ? baris(false, 'Pemeriksaan pesan di latar belakang', 'Pemeriksaan terakhir (' + waktuLaluHp(hp.cekWaktu) + ') gagal: ' + esc(hp.cekKet) + saranLaporan, 'uji', '⏱ Uji lagi')
+          : baru && hp.ujiJalan && hp.ujiTerbuka
+            ? baris(null, judulCek, 'Uji terakhir berjalan saat Nura LMS sedang dibuka, jadi belum membuktikan notifikasi saat aplikasi ditutup. Uji lagi, ketuk <b>Tutup aplikasi</b>, lalu jangan membuka Nura LMS sampai notifikasi uji muncul.', 'uji', '⏱ Uji lagi')
+            : baru && hp.ujiJalan && hp.ujiHasil === 'ok'
+              ? baris(true, judulCek, 'Uji berhasil ' + waktuLaluHp(hp.ujiJalan) + (hp.cekTutup ? '; pemeriksaan terakhir saat ditutup ' + waktuLaluHp(hp.cekTutup) : '') + '.', 'uji', '⏱ Uji lagi')
+              : hp.cekTutup
+                ? baris(true, judulCek, 'Terakhir berjalan ' + waktuLaluHp(hp.cekTutup) + ' saat aplikasi ditutup.', 'uji', '⏱ Uji')
+                : baris(null, judulCek, 'Belum tercatat. Ketuk <b>Uji sekarang</b>: aplikasi tertutup sendiri, lalu ±1 menit kemudian muncul notifikasi uji berbunyi.', 'uji', '⏱ Uji sekarang'));
   }
   if (hp.senyap || hp.janganGanggu) isi.push(baris(false, hp.janganGanggu ? 'Mode Jangan Ganggu aktif' : 'HP dalam mode getar/senyap', 'Notifikasi tetap muncul, tetapi tanpa bunyi sampai mode ini dimatikan.', '', ''));
+  if (volumeNol) isi.push(baris(false, 'Volume notifikasi 0', 'Volume notifikasi HP paling kecil, jadi notifikasi tampil tanpa bunyi. Naikkan volume notifikasi.', 'volume', 'Atur volume'));
   var status = [hp.izin, hp.bunyi, hp.latar, hp.otomatis, hp.senyap, hp.janganGanggu, hp.cekWaktu, hp.cekTutup, hp.cekHasil,
-    hp.alarmTepat, hp.dataDibatasi, hp.pemantau, hp.pemantauJalan, hp.ujiJadwal, hp.ujiJalan, hp.ujiHasil, ujiTidakJalan].join(',');
+    hp.alarmTepat, hp.dataDibatasi, hp.pemantau, hp.pemantauJalan, hp.ujiJadwal, hp.ujiJalan, hp.ujiHasil, ujiTidakJalan,
+    hp.dibatasi, hp.ember, hp.hematBaterai, hp.volume, hp.ujiBerbunyi, hp.ujiTerbuka, hp.berhentiWaktu].join(',');
   return '<details class="hp-notif' + (siap ? '' : ' perlu') + '" id="info-hp" data-status="' + esc(status) + '"' + (siap ? '' : ' open') + '>' +
     '<summary>' + (siap ? '🔔 Notifikasi HP siap: pesan baru & pengingat les tetap muncul dan berbunyi walau aplikasi ditutup.' : '⚠️ Atur HP agar notifikasi tetap berbunyi saat aplikasi ditutup') + '</summary>' +
     '<ul class="hp-cek">' + isi.join('') + '</ul>' +
     '<div class="hp-coba"><a class="btn sm" href="nurahp://coba">🔔 Coba notifikasi HP</a>' +
+    (hp.laporan ? '<a class="btn sm out" href="nurahp://laporan">📋 Laporan</a>' : '') +
     '<span class="muted small">Pesan baru diperiksa kira-kira setiap ' + (baru ? 10 : 15) + ' menit, jadi notifikasi dapat tiba beberapa menit setelah dikirim. ' +
     'Pengirim tidak menerima pesannya sendiri: untuk mencoba pesan sungguhan, kirim dari akun lain ke akun yang login di HP ini.</span></div>' +
     (hp.versi ? '<div class="muted small hp-perangkat">Aplikasi Android ' + esc(hp.versi) + (hp.perangkat ? ' · ' + esc(hp.perangkat) : '') + '</div>' : '') +
     '</details>';
+}
+/**
+ * Penyebab uji "saat aplikasi ditutup" yang tidak selesai, dari catatan aplikasi Android: alarm tidak berbunyi,
+ * alarm berbunyi tetapi pemeriksaan terhenti, atau (Android 11+) proses Nura LMS dihentikan HP beserta alasannya.
+ */
+function sebabUjiHp(hp) {
+  var dihentikan = hp.berhentiWaktu > 0 && hp.berhentiWaktu >= hp.ujiJadwal - 60000;
+  var alasan = dihentikan ? ' HP menghentikan Nura LMS pukul ' + jamHp(hp.berhentiWaktu) + (hp.berhentiKet ? ' — ' + esc(hp.berhentiKet) : '') + '.' : '';
+  var saran = dihentikan && hp.berhentiKode === 10 ? ' Jangan menggeser Nura LMS dari daftar aplikasi terbaru; di sebagian HP, kunci aplikasinya di daftar itu (ikon gembok).' : '';
+  if (hp.ujiBerbunyi > 0) return 'Alarm uji berbunyi pukul ' + jamHp(hp.ujiBerbunyi) + ', tetapi pemeriksaan pesan tidak selesai.' + (alasan || ' HP menghentikan Nura LMS saat memeriksa pesan.') + saran;
+  return 'Notifikasi uji yang dijadwalkan pukul ' + jamHp(hp.ujiJadwal) + ' tidak muncul:' + (alasan || ' HP menahan atau menghentikan Nura LMS saat ditutup.') + saran;
 }
 /** Di browser HP Android (bukan aplikasi): notifikasi saat LMS ditutup hanya tersedia di aplikasi Android. */
 function infoAplikasiAndroid() {

@@ -130,6 +130,7 @@ final class Penjadwal {
             else c.startService(i);
         } catch (IllegalStateException | SecurityException e) {
             Log.w(TAG, "Pemantau pesan tidak dapat dimulai saat ini", e);
+            Riwayat.catat(c, "Pemantau pesan tidak dapat dimulai: " + e.getClass().getSimpleName());
         }
     }
 

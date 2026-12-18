@@ -8,6 +8,8 @@
 # Setiap skenario memasang sesi tiruan lalu menekan "Uji saat aplikasi ditutup" (alarm ±1 menit kemudian). Server
 # yang dihubungi adalah alamat Apps Script tiruan yang tidak ada: jawaban apa pun dari Google (mis. HTTP 404)
 # membuktikan aplikasi yang ditutup mendapat internet. Server LMS sungguhan tidak pernah dihubungi.
+# Setelah setiap skenario, "Laporan notifikasi" (menu Notifikasi → 📋 Laporan) dari HP uji harus tersusun tanpa
+# alamat server; riwayatnya diperiksa (uji dijadwalkan, alarm uji berbunyi, notifikasi ada di bilah notifikasi).
 # Pemakaian: uji-latar-android.sh <app-debug.apk> <api-level>
 set -u
 APK="$1"
@@ -119,6 +121,36 @@ Pemeriksaan ke server tiruan: $sebab (server Google terjangkau; alamat tiruan me
   fi
 }
 
+# "Laporan notifikasi" dari HP uji (lewat .UjiDebug --ez laporan true, ditulis ke logcat), disimpan ke berkas.
+laporan() { # $1 = nama skenario
+  local log="uji-latar/logcat-api$API-$1.txt" f="uji-latar/laporan-api$API-$1.txt" kurang="" k
+  hp am start -n "$PAKET/.UjiDebug" --ez laporan true > /dev/null
+  for _ in $(seq 1 20); do
+    grep -q "NuraLMS-laporan: --- akhir laporan ---" "$log" && break
+    sleep 1
+  done
+  sed -n 's/.* NuraLMS-laporan: //p' "$log" > "$f"
+  if ! grep -q "^--- akhir laporan ---" "$f"; then
+    anotasi error "Laporan notifikasi tidak tersusun: $1 (API $API)" "$(grep -E 'AndroidRuntime|NuraLMS' "$log" | tail -n 15 | cut -c1-300)"
+    return 1
+  fi
+  if grep -qiE "script\.google|AKfycb|0123456789abcdef" "$f"; then # alamat server tiruan / token tiruan .UjiDebug
+    anotasi error "Laporan notifikasi memuat alamat server atau token: $1 (API $API)" "$(grep -inE 'script\.google|AKfycb|0123456789abcdef' "$f" | head -n 5)"
+    return 1
+  fi
+  for k in "uji dijadwalkan" "alarm uji berbunyi" "notifikasi \"uji berjalan\" ada di bilah notifikasi" "notifikasi hasil uji ada di bilah notifikasi"; do
+    grep -qF "$k" "$f" || kurang="$kurang
+- $k"
+  done
+  if [ -n "$kurang" ]; then
+    anotasi warning "Riwayat laporan notifikasi kurang lengkap: $1 (API $API)" "Tidak ada:$kurang
+$(sed -n '/^Riwayat/,$p' "$f" | tail -n 15)"
+  elif [ "$1" = dihentikan ]; then
+    anotasi notice "Contoh laporan notifikasi: $1 (API $API)" "$(sed -n '/^Proses aplikasi berhenti/,$p' "$f" | grep -v '^--- akhir' | tail -n 22)"
+  fi
+  echo "[$1] laporan: $(wc -l < "$f") baris"
+}
+
 if ! hasil=$(adb install -r "$APK" 2>&1); then
   anotasi error "Gagal memasang APK debug (API $API)" "$hasil"
   exit 1
@@ -138,6 +170,8 @@ if mulai_uji tidur false; then
   tunggu_uji tidur "Layar mati, HP tidur (Doze: $(hp dumpsys deviceidle get deep)), Pemantau pesan mati, aplikasi tidak dibebaskan dari penghemat baterai." || gagal=1
   hp dumpsys deviceidle unforce > /dev/null
   hp dumpsys battery reset > /dev/null
+  layar_nyala
+  laporan tidur || gagal=1
 else
   gagal=1
 fi
@@ -156,6 +190,7 @@ $(grep -E 'NuraLMS|AndroidRuntime|ForegroundService' "uji-latar/logcat-api$API-d
   depan=$(layanan_depan)
   [ "$depan" = "isForeground=true" ] || { anotasi error "Pemantau pesan berhenti (API $API)" "Setelah uji: ${depan:-tidak ada}"; gagal=1; }
   echo "[ditutup] alarm: $(alarm_kami | tr '\n' ' ')"
+  laporan ditutup || gagal=1
 else
   gagal=1
 fi
@@ -181,6 +216,7 @@ if mulai_uji dihentikan false; then
     ket="Proses aplikasi dihentikan (tidak ada lagi di memori), Pemantau pesan mati."
   fi
   tunggu_uji dihentikan "$ket" || gagal=1
+  laporan dihentikan || gagal=1
 else
   gagal=1
 fi

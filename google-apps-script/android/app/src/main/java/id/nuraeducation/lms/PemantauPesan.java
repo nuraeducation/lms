@@ -30,14 +30,17 @@ public class PemantauPesan extends Service {
             Notification n = notifikasi(this);
             if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             else startForeground(ID, n);
+            if (!berjalan) Riwayat.catat(this, "Pemantau pesan berjalan" + (i == null ? " (dimulai ulang Android)" : ""));
             berjalan = true;
         } catch (RuntimeException e) {
             Log.w(TAG, "Pemantau pesan tidak dapat berjalan di latar depan", e);
+            Riwayat.catat(this, "Pemantau pesan GAGAL berjalan: " + e.getClass().getSimpleName());
             berjalan = false;
             stopSelf();
             return START_NOT_STICKY;
         }
         if (!LayananNotifikasi.adaSesi(this) || !Penjadwal.pemantauDiminta(this) || !LayananNotifikasi.bolehTampil(this)) {
+            Riwayat.catat(this, "Pemantau pesan tidak diperlukan (belum login, dimatikan, atau notifikasi tidak diizinkan)");
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -51,8 +54,16 @@ public class PemantauPesan extends Service {
 
     @Override
     public void onDestroy() {
+        if (berjalan) Riwayat.catat(this, "Pemantau pesan berhenti");
         berjalan = false;
         super.onDestroy();
+    }
+
+    /** Pengguna menggeser Nura LMS dari daftar aplikasi terbaru: di sebagian HP, aplikasi lalu dihentikan paksa. */
+    @Override
+    public void onTaskRemoved(Intent i) {
+        Riwayat.catatSegera(this, "aplikasi digeser dari daftar aplikasi terbaru");
+        super.onTaskRemoved(i);
     }
 
     @Override

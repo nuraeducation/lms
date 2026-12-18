@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.util.TimeZone;
 
 public class NotifikasiTest {
 
@@ -176,5 +177,63 @@ public class NotifikasiTest {
                 assertTrue(h[1], h[1].startsWith("com."));
             }
         }
+    }
+
+    @Test
+    public void riwayatMenyimpanKejadianTerakhirSajaSatuBarisPerKejadian() {
+        String r = "";
+        for (int i = 1; i <= 5; i++) r = Notifikasi.tambahRiwayat(r, 1000L * i, "kejadian " + i, 3);
+        assertEquals("3000\tkejadian 3\n4000\tkejadian 4\n5000\tkejadian 5", r);
+        r = Notifikasi.tambahRiwayat(r, 6000L, "baris\nbaru\tdan tab", 3);
+        assertEquals(3, r.split("\n").length);
+        assertTrue(r.endsWith("6000\tbaris baru dan tab"));
+        assertEquals("1\t", Notifikasi.tambahRiwayat(null, 1L, null, 3));
+    }
+
+    @Test
+    public void riwayatUntukLaporanMemakaiZonaWaktuHp() {
+        TimeZone wib = TimeZone.getTimeZone("Asia/Jakarta");
+        // 2026-12-18T03:02:05Z = 10:02:05 WIB
+        String r = Notifikasi.tambahRiwayat("rusak\nabc\tx", 1797562925000L, "alarm uji berbunyi", 10);
+        assertEquals("  18/12 10:02:05  alarm uji berbunyi", Notifikasi.tampilRiwayat(r, wib));
+        assertEquals("  (belum ada)", Notifikasi.tampilRiwayat("", wib));
+        assertEquals("  (belum ada)", Notifikasi.tampilRiwayat(null, wib));
+    }
+
+    @Test
+    public void namaKelompokStandbyDanAlasanBerhenti() {
+        assertEquals("aktif (10)", Notifikasi.namaEmber(10));
+        assertEquals("jarang dipakai (40)", Notifikasi.namaEmber(40));
+        assertEquals("DIBATASI (45)", Notifikasi.namaEmber(45));
+        assertEquals("tidak diketahui", Notifikasi.namaEmber(0));
+        assertTrue(Notifikasi.emberDibatasi(45));
+        assertFalse(Notifikasi.emberDibatasi(40));
+        assertTrue(Notifikasi.alasanKeluar(10).startsWith("dihentikan paksa"));
+        assertTrue(Notifikasi.alasanKeluar(13).contains("pengelola baterai"));
+        assertEquals("aplikasi diperbarui", Notifikasi.alasanKeluar(16));
+        assertEquals("tidak diketahui (99)", Notifikasi.alasanKeluar(99));
+        assertEquals("sedang dibuka", Notifikasi.kepentingan(100));
+        assertEquals("Pemantau pesan berjalan", Notifikasi.kepentingan(125));
+        assertEquals("di latar belakang", Notifikasi.kepentingan(400));
+        assertEquals("tidak berjalan", Notifikasi.kepentingan(1000));
+        assertEquals("DIBLOKIR", Notifikasi.namaKepentinganKanal(0));
+        assertEquals("tinggi", Notifikasi.namaKepentinganKanal(4));
+    }
+
+    @Test
+    public void laporanTanpaAlamatServer() {
+        String t = Notifikasi.tanpaAlamat("gagal: https://script.google.com/macros/s/AKfy-abc_1/exec?x=1 (HTTP 404); lihat http://contoh.id/a.");
+        assertFalse(t.contains("script.google.com"));
+        assertFalse(t.contains("contoh.id"));
+        assertEquals("gagal: [alamat] (HTTP 404); lihat [alamat]", t);
+        assertEquals("", Notifikasi.tanpaAlamat(null));
+        assertEquals("internet ada (WIFI)", Notifikasi.tanpaAlamat("internet ada (WIFI)"));
+    }
+
+    @Test
+    public void aksiLaporanRincianDanVolume() {
+        assertEquals("laporan", Notifikasi.aksiHp("nurahp://laporan"));
+        assertEquals("rincian", Notifikasi.aksiHp("nurahp://rincian"));
+        assertEquals("volume", Notifikasi.aksiHp("nurahp://volume"));
     }
 }
