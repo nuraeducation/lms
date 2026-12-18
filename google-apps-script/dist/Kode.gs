@@ -5005,7 +5005,7 @@ function menuWhatsApp() {
 var VERSI_KODE_INI_ = '1.10.2';
 
 /** Alamat server (…/exec) yang dipakai GitHub Pages & aplikasi HP. Diisi tools/build.mjs dari pages/alamat-server.txt. */
-var ALAMAT_SERVER_APLIKASI_ = 'https://script.google.com/macros/s/AKfycbznzma9yC19tQToglnFqr8VT4MU5d5u8pn5niE-NuBfHi1bI-jI9uQHuX9xo63hkVG1tg/exec';
+var ALAMAT_SERVER_APLIKASI_ = 'https://script.google.com/macros/s/AKfycbwornzHI-1EanLkQzGuSaDnJfz1t64wJ98fh1HHd7uVCzyWTPNdjCQJ167vpGYmdHpl_w/exec';
 
 /**
  * Versi yang dijalankan penerapan (aplikasi web) di alamat itu: menanyakan app.info seperti tampilan LMS.
