@@ -5,7 +5,7 @@
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.10.6',
+  VERSI: '1.11.0',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
@@ -152,6 +152,12 @@ var SKEMA = {
     kunci: 'userId',
     kolom: ['userId', 'terakhir'],
     tipe: { terakhir: 'ts' },
+  },
+  /** Perangkat penerima notifikasi push (Web Push: iPhone/iPad dari Layar Utama, Chrome, Edge, Firefox). */
+  LanggananPush: {
+    kunci: 'id',
+    kolom: ['id', 'userId', 'endpoint', 'perangkat', 'dibuat', 'diperbarui', 'gagal', 'kodeTerakhir', 'ujiTerakhir'],
+    tipe: { dibuat: 'ts', diperbarui: 'ts', gagal: 'num', kodeTerakhir: 'num', ujiTerakhir: 'ts' },
   },
   Log: {
     kunci: 'waktu',

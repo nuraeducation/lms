@@ -99,7 +99,9 @@ describe("UI pengingat les (E2E)", () => {
       const item = page.locator(".notif-list li", { hasText: "Pengingat les" }).first();
       await item.waitFor();
       assert.match(await item.innerText(), /⏰/);
-      assert.match(await item.innerText(), new RegExp("pukul " + s.mulai.replace(":", "\\:")));
+      // Pertemuan lain kelas ini yang berdekatan (data contoh, mis. pukul 08.00) digabung dalam satu pengingat yang
+      // judulnya memakai jam pertemuan pertama, jadi yang diperiksa adalah baris pertemuannya.
+      assert.match(await item.innerText(), new RegExp(s.mulai.replace(":", "\\:") + "–\\d\\d:\\d\\d · Try Out"));
       await foto(page, "pengingat-2-siswa");
       await item.locator("[data-tautan=jadwal]").click();
       await page.waitForFunction(() => S.route.name === "jadwal");

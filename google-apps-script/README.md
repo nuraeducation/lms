@@ -297,7 +297,7 @@ Bila **Sembunyikan nilai** aktif, siswa hanya melihat bahwa jawabannya sudah ter
 
 ## Notifikasi
 
-Menu **Notifikasi** (semua peran) berisi pesan dari trainer & admin serta pemberitahuan otomatis. Jumlah pesan baru tampil sebagai lencana merah di menu, di lonceng kanan atas (HP), dan di judul tab browser. Pesan terbaru juga muncul sebagai pita di **Beranda**. Saat aplikasi terbuka, pesan baru diperiksa sekitar setiap 1,5 menit dan muncul sebagai kotak kecil di pojok layar.
+Menu **Notifikasi** (semua peran) berisi pesan dari trainer & admin serta pemberitahuan otomatis. Jumlah pesan baru tampil sebagai lencana merah di menu, di lonceng kanan atas (HP), dan di judul tab browser. Pesan terbaru juga muncul sebagai pita di **Beranda**. Saat aplikasi terbuka, pesan baru diperiksa sekitar setiap 1,5 menit dan muncul sebagai kotak kecil di pojok layar. Saat LMS ditutup, pesan baru muncul sebagai [notifikasi push](#notifikasi-push-iphone-komputer--browser) (iPhone/iPad dari Layar Utama, Chrome, Edge, Firefox, Safari) atau lewat [aplikasi Android](#notifikasi-di-hp).
 
 ### Mengirim notifikasi (trainer & admin)
 
@@ -360,11 +360,39 @@ Sejak versi 1.10, setiap pertemuan diingatkan otomatis lewat notifikasi aplikasi
   - **⏱ Uji saat aplikasi ditutup** (aplikasi 1.3.0 ke atas) menguji jalur yang sebenarnya: aplikasi tertutup sendiri, lalu sekitar 1 menit kemudian Android menjalankan pemeriksaan ke server dan menampilkan notifikasi uji yang berbunyi. Sejak aplikasi 1.5.0, notifikasi **"⏱ Uji berjalan"** langsung muncul begitu alarm uji berbunyi (bukti Nura LMS berjalan walau ditutup), lalu berganti menjadi hasilnya (**"Uji berhasil"** atau sebab gagalnya) tanpa berbunyi lagi. Bila tidak ada notifikasi dalam 3 menit, HP menghentikan Nura LMS saat ditutup; selesaikan langkah bertanda ⚠️/ℹ️. Daftar periksa juga mencatat **kapan pemeriksaan terakhir berjalan saat aplikasi ditutup** dan sebabnya bila gagal (mis. tidak ada internet, sesi login berakhir), dan—di Android 11 ke atas—**kapan dan mengapa HP menghentikan Nura LMS** (mis. *dihentikan paksa* karena digeser dari daftar aplikasi terbaru).
   - **📋 Laporan** (aplikasi 1.5.0 ke atas, di bawah daftar periksa): laporan notifikasi untuk dikirim ke pengelola LMS bila notifikasi tetap tidak datang. Isinya pengaturan HP yang memengaruhi notifikasi (izin, kanal & volume, baterai *Dibatasi*, kelompok standby Android, Penghemat Baterai/Data, alarm tepat waktu, Pemantau pesan), hasil uji, proses aplikasi yang dihentikan HP beserta alasannya, dan **riwayat** ±150 kejadian terakhir (aplikasi dibuka/ditutup, alarm & uji berbunyi, hasil setiap pemeriksaan ke server, notifikasi yang ditampilkan, aplikasi digeser dari daftar aplikasi terbaru). Ketuk **Salin** lalu tempel di chat, atau **Bagikan**. Laporan tidak memuat token login, alamat server, atau isi pesan.
   - **Pengirim tidak menerima notifikasinya sendiri.** Untuk mencoba pesan sungguhan, kirim dari akun lain (mis. admin di komputer) ke akun yang login di HP, lalu tutup aplikasi di HP dan tunggu hingga 10 menit.
-  - Pesan diperiksa **sekitar setiap 10 menit**, jadi notifikasi dapat tiba beberapa menit setelah dikirim. Server Apps Script tidak dapat *mendorong* pesan ke HP. Untuk kabar yang harus segera diterima, centang **Teruskan juga ke grup WhatsApp kelas**.
+  - Pesan diperiksa **sekitar setiap 10 menit**, jadi notifikasi dapat tiba beberapa menit setelah dikirim. Aplikasi Android tidak memakai notifikasi push (WebView Android tidak mendukungnya). Untuk kabar yang harus segera diterima, centang **Teruskan juga ke grup WhatsApp kelas**.
 - **Memperbarui aplikasi Android:** aplikasi tidak memperbarui dirinya sendiri. Bila ada rilis baru, LMS di dalam aplikasi menampilkan **📲 Aplikasi Android versi … tersedia** beserta tombol **Unduh & pasang**. Pasang di atas aplikasi lama: login dan data tetap. Bila Android menolak dengan *"Aplikasi tidak terpasang"*, hapus aplikasi lama lalu pasang lagi.
-- **Browser HP Android:** notifikasi saat LMS ditutup hanya tersedia di aplikasi Android. Menu Notifikasi di browser HP Android menampilkan tombol **Unduh aplikasi**.
-- **Browser komputer/laptop & aplikasi yang dipasang dari GitHub Pages:** di menu Notifikasi, klik **Aktifkan** pada *"Tampilkan pesan baru & pengingat les sebagai notifikasi di perangkat ini?"*. Selama tab LMS terbuka (walau sedang membuka tab atau aplikasi lain), pesan baru dan pengingat les muncul sebagai notifikasi sistem, diperiksa sekitar setiap 3 menit. Tampilan dari alamat `script.google.com` tidak dapat meminta izin ini; gunakan alamat GitHub Pages.
-- **iPhone:** notifikasi tampil saat LMS dibuka (lencana, pita, kotak kecil). Notifikasi di layar kunci iPhone belum tersedia, karena pengiriman *push* Apple membutuhkan server khusus yang tidak tersedia di Apps Script. Untuk kabar yang harus segera diterima, centang **Teruskan juga ke grup WhatsApp kelas**.
+- **Browser HP Android (Chrome, Edge, Firefox, Samsung Internet):** di menu Notifikasi, ketuk **Aktifkan notifikasi push** (versi 1.11 ke atas). Menu yang sama juga menawarkan tombol **Unduh aplikasi** Android.
+- **Browser komputer/laptop & aplikasi yang dipasang dari GitHub Pages:** di menu Notifikasi, klik **Aktifkan notifikasi push**. Pesan baru dan pengingat les muncul sebagai notifikasi sistem walaupun tab LMS ditutup, selama browsernya berjalan. Browser yang belum mendukung push menawarkan **Aktifkan** untuk notifikasi selama tab LMS terbuka (diperiksa sekitar setiap 3 menit). Tampilan dari alamat `script.google.com` tidak dapat meminta izin ini; gunakan alamat GitHub Pages.
+- **iPhone/iPad (iOS/iPadOS 16.4 ke atas):** pesan baru & pengingat les muncul di layar kunci walaupun LMS ditutup, asalkan LMS dibuka dari **ikon Layar Utama** dan notifikasi push diaktifkan. Langkahnya di [Notifikasi push](#notifikasi-push-iphone-komputer--browser). Di iOS yang lebih lama, notifikasi hanya tampil saat LMS dibuka (lencana, pita, kotak kecil).
+
+### Notifikasi push (iPhone, komputer & browser)
+
+Sejak versi 1.11, server LMS mengirim **notifikasi push** lewat layanan push bawaan Apple, Google, Mozilla, dan Microsoft. Pesan baru dan pengingat les muncul di layar kunci iPhone/iPad, bilah notifikasi HP Android, atau pojok layar komputer, **walaupun Nura LMS sedang ditutup**. Gratis, tanpa akun Apple Developer dan tanpa aplikasi dari App Store.
+
+**iPhone/iPad** (perlu iOS/iPadOS **16.4 atau lebih baru**, lihat *Pengaturan → Umum → Mengenai → Versi iOS*):
+
+1. Buka `https://nuraeducation.github.io/lms/` di **Safari**, ketuk **Bagikan** (di iOS 26: **•••** lalu **Bagikan**), pilih **Tambahkan ke Layar Utama**, biarkan **Buka sebagai Apl Web** aktif, lalu **Tambah**.
+2. Buka **Nura LMS dari ikon di Layar Utama** (bukan dari tab Safari), lalu masuk.
+3. Buka menu **Notifikasi**, ketuk **Aktifkan notifikasi push**, lalu pilih **Izinkan**.
+4. Ketuk **Kirim uji**, lalu kunci layar. Dalam beberapa detik muncul notifikasi *"🔔 Uji notifikasi push"*.
+
+Di Safari biasa (bukan dari ikon Layar Utama), menu Notifikasi menampilkan tombol **Cara memasang**: Apple hanya mengizinkan notifikasi push untuk aplikasi web yang dibuka dari Layar Utama.
+
+**Komputer & browser HP Android** (Chrome, Edge, Firefox, Safari di Mac, Samsung Internet): buka LMS dari alamat GitHub Pages, menu **Notifikasi → Aktifkan notifikasi push → Izinkan**.
+
+Hal yang perlu diketahui:
+
+- **Kapan tiba:** pesan yang dikirim *Sekarang*, pemberitahuan materi/jadwal/PTS, dan notifikasi uji dikirimi push seketika. Pesan terjadwal dan [pengingat les](#pengingat-les-otomatis-3-jam-sebelum-kelas) dikirimi push oleh pemicu 10 menit, jadi tiba paling lambat ±10 menit setelah waktunya. Admin tidak perlu memasang apa pun: pemicu dipasang otomatis saat perangkat pertama mengaktifkan push.
+- **Isi pesan tidak melewati Apple/Google.** Server hanya mengirim "ketukan" kosong; perangkat lalu mengambil isi notifikasi langsung dari server LMS memakai sesi login di perangkat itu. Pesan yang sudah muncul saat LMS terbuka tidak dimunculkan dua kali.
+- **Per perangkat & per akun:** aktifkan di setiap perangkat (paling banyak 10 perangkat per akun). Keluar dari akun atau **Matikan** menghentikan push di perangkat itu. Bila akun lain masuk di perangkat yang sama, push untuk akun sebelumnya dihentikan.
+- **Bila sesi login di perangkat berakhir** (14 hari tidak dibuka atau sandi diganti), notifikasi tetap muncul dengan ajakan membuka LMS dan masuk kembali.
+- **Tidak muncul?** Ketuk **Kirim uji**: hasilnya (*diterima layanan push* atau *ditolak* beserta kodenya) tampil di kartu notifikasi push.
+  - *Diterima*, tetapi tidak ada notifikasi di iPhone: periksa *Pengaturan → Notifikasi → Nura LMS* (Izinkan Notifikasi, Layar Kunci, Bunyi), mode **Fokus/Jangan Ganggu**, dan *Ringkasan Terjadwal*.
+  - *Ditolak*: ketuk **Matikan**, lalu **Aktifkan notifikasi push** lagi.
+  - Izin terblokir: iPhone *Pengaturan → Notifikasi → Nura LMS → Izinkan Notifikasi*; komputer: ikon 🔒 di samping alamat situs → **Notifikasi → Izinkan**, lalu muat ulang.
+  - Kartu menulis *"memerlukan server LMS versi 1.11.0"*: admin perlu [memperbarui server](#memperbarui-ke-versi-baru).
+- **Tidak tersedia** di tampilan alamat `script.google.com`, aplikasi Android (memakai pemeriksaannya sendiri), dan aplikasi iPhone dari App Store/TestFlight (WKWebView tidak mendukung push). Di iPhone, gunakan ikon Layar Utama.
 
 ### Bunyi notifikasi
 
@@ -375,11 +403,12 @@ Sejak versi 1.10.1, notifikasi baru **berbunyi**:
 | LMS sedang terbuka (web, aplikasi Android/iPhone) | Nada singkat untuk pesan baru, nada lebih panjang (dua kali) untuk ⏰ pengingat les, dan HP bergetar bila dapat. Pesannya juga tampil di kotak kecil di bawah layar. |
 | Aplikasi Android ditutup | Notifikasi HP memakai **nada notifikasi HP**, bergetar, dan muncul di bagian atas layar. Pengingat les memakai kanal sendiri, **Pengingat les**, jadi nadanya dapat dibedakan di *Setelan HP → Aplikasi → Nura LMS → Notifikasi*. |
 | Browser komputer dengan notifikasi perangkat aktif, tab LMS tidak sedang dilihat | Bunyi notifikasi sistem (Windows/macOS). Pengingat les tetap tampil sampai ditutup. |
+| [Notifikasi push](#notifikasi-push-iphone-komputer--browser) saat LMS ditutup (iPhone/iPad dari Layar Utama, browser) | Nada & getar notifikasi perangkat, mengikuti setelan notifikasi Nura LMS/browser di perangkat itu. |
 
 - **Mengatur:** di menu **Notifikasi** ada pilihan **🔊 Bunyikan notifikasi baru** (aktif secara bawaan) dan tombol **▶ Coba bunyi**. Pilihan ini disimpan per perangkat/browser.
 - Browser hanya mengizinkan suara setelah halaman **disentuh atau diklik sekali**. Setelah login, bunyi sudah aktif. Bila halaman dibuka ulang dan belum disentuh, notifikasi tetap tampil tanpa bunyi.
 - **Android:** perlu aplikasi **versi terbaru** (pasang ulang APK dari tautan unduhan di bawah; data & login tetap). Bila HP dalam mode senyap/getar atau *Jangan Ganggu*, notifikasi mengikuti mode itu. Bila notifikasi tidak berbunyi saat aplikasi ditutup, ikuti daftar periksa di [Notifikasi di HP](#notifikasi-di-hp).
-- **iPhone:** bunyi terdengar saat LMS terbuka, kecuali sakelar senyap iPhone sedang aktif.
+- **iPhone:** bunyi terdengar saat LMS terbuka, kecuali sakelar senyap iPhone sedang aktif. Saat LMS ditutup, notifikasi push memakai nada notifikasi iPhone (*Pengaturan → Notifikasi → Nura LMS → Bunyi*).
 
 ---
 
@@ -442,6 +471,8 @@ Tempel ulang [`google-apps-script/dist/Kode.gs`](dist/Kode.gs) dan [`google-apps
 1. Klik **Isi data awal Nura**. Bila ruang/trainer Nura sudah dibuat manual, data itu dipakai, tidak digandakan, dan Ruang 2 ditandai cadangan.
 2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
 3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
+
+**Versi 1.11** menambah [notifikasi push](#notifikasi-push-iphone-komputer--browser): pesan baru & pengingat les muncul di iPhone/iPad (iOS 16.4 ke atas, LMS dibuka dari ikon Layar Utama), serta di Chrome, Edge, Firefox, dan Safari, **walaupun Nura LMS sedang ditutup**. Gratis, tanpa akun Apple Developer. **Tempel ulang `Kode.gs` dan `Index.html`, lalu terapkan versi baru** (edit penerapan yang sudah ada, pilih *Versi baru*). Tidak ada izin baru: pengiriman push memakai izin *Terhubung ke layanan eksternal* yang sudah ada sejak versi 1.1. Tab *LanggananPush* dibuat otomatis saat perangkat pertama mengaktifkan push. Kunci push server (VAPID) dibuat otomatis dan disimpan di *Properti skrip* proyek Apps Script (`PUSH_VAPID`); jangan menghapus atau membagikannya. Setelah server diperbarui, pengguna mengaktifkan push di menu **Notifikasi** perangkat masing-masing.
 
 **Versi 1.10.6 & aplikasi Android 1.5.0**: bila notifikasi saat aplikasi ditutup tetap tidak datang, penyebabnya kini terlihat dari HP pengguna. Menu Notifikasi punya tombol **[📋 Laporan](#notifikasi-di-hp)** (riwayat alarm, hasil pemeriksaan, dan alasan HP menghentikan aplikasi) untuk disalin ke pengelola LMS. Uji saat aplikasi ditutup langsung menampilkan notifikasi *"⏱ Uji berjalan"* begitu alarmnya berbunyi, lalu hasilnya. Daftar periksa menambah baris baterai *Dibatasi*, kelompok standby Android *dibatasi*, Penghemat Baterai, dan volume notifikasi 0, serta menampilkan sebab uji yang tidak berjalan (Android 11+: kapan & mengapa HP menghentikan Nura LMS). Uji yang tidak berjalan kini ditandai setelah 2,5 menit (5 menit tanpa izin *Alarm & pengingat*). Pasang APK terbaru. Server tidak perlu diperbarui.
 
@@ -609,6 +640,7 @@ Ada dua cara memakai Nura LMS di iPhone. Keduanya membuka LMS yang sama dengan d
 | Siap dipakai | Sekarang | Setelah akun Apple aktif dan aplikasi lolos peninjauan Apple |
 | Cara siswa memasang | Safari → Bagikan → Tambahkan ke Layar Utama | Unduh dari App Store atau TestFlight |
 | Tampilan | Layar penuh dengan ikon Nura, seperti aplikasi | Aplikasi iPhone asli |
+| Notifikasi saat LMS ditutup | Ya, [notifikasi push](#notifikasi-push-iphone-komputer--browser) (iOS 16.4 ke atas) | Belum (hanya saat aplikasi terbuka) |
 
 ### Cara 1 — Pasang dari Safari (gratis, bisa sekarang)
 
@@ -616,6 +648,7 @@ Ada dua cara memakai Nura LMS di iPhone. Keduanya membuka LMS yang sama dengan d
 2. Ketuk tombol **Bagikan** (kotak dengan panah ke atas). Di iOS 26, ketuk **•••** lebih dulu, lalu **Bagikan**.
 3. Pilih **Tambahkan ke Layar Utama**. Bila ada pilihan **Buka sebagai Apl Web**, biarkan aktif. Lalu ketuk **Tambah**.
 4. Buka **Nura LMS** dari ikon di layar utama dan login sekali. Selanjutnya LMS tampil layar penuh tanpa bilah alamat. Bila tidak ada koneksi, tampil pesan **Tidak ada koneksi internet** dengan tombol **Coba lagi**.
+5. Agar pesan baru & pengingat les muncul walaupun LMS ditutup (iOS 16.4 ke atas): buka **Notifikasi → Aktifkan notifikasi push → Izinkan**, lalu coba **Kirim uji**. Lihat [Notifikasi push](#notifikasi-push-iphone-komputer--browser).
 
 Pembaruan LMS tampil otomatis. Sesi login di ikon layar utama terpisah dari Safari, jadi pengguna perlu login sekali di sana.
 
@@ -667,6 +700,7 @@ src/
   15_Cbt.js         ujian CBT: token, simpan otomatis (cache + Sheets), perangkat, pelanggaran, bagian berwaktu, pantau pengawas
   16_ImporSoal.js   konversi PDF/DOC/foto soal menjadi .docx lewat Google Drive (file sementara langsung dihapus)
   17_UnggahBertahap.js unggahan file tanpa batas ukuran: potongan 8 MB langsung ke Google Drive (resumable upload)
+  18_Push.js        notifikasi push (Web Push): kunci VAPID & tanda tangan ES256 (P-256) di Apps Script, langganan per perangkat, pengiriman
   ImporSoal.html    pembaca file soal di browser (Word, Excel, CSV, teks) & pengurai soal otomatis, templat Word
   Index.html, Styles.html, Logo.html, App.html, ViewsSiswa.html, ViewsTrainer.html, ViewsAdmin.html
 tools/build.mjs     menyusun dist/ (versi salin-tempel)
@@ -675,6 +709,7 @@ tools/build-pages.mjs menyusun pages/dist/ (tampilan GitHub Pages; alamat server
 assets/             logo asli Nura Education (sumber semua turunan logo)
 tools/buat-logo.mjs membuat src/Logo.html, ikon GitHub Pages, ikon aplikasi Android & iPhone dari logo asli (jalankan bila logo berganti)
 pages/static/       favicon & ikon aplikasi untuk GitHub Pages (hasil tools/buat-logo.mjs)
+pages/sw-push.js    penerima notifikasi push di service worker GitHub Pages (disisipkan ke sw.js oleh tools/build-pages.mjs)
 android/            aplikasi Android (Java, WebView) yang membuka tampilan GitHub Pages; tes unit di app/src/test
 ios/                aplikasi iPhone (Swift, WKWebView; proyek XcodeGen project.yml); tes unit & uji tampilan
 ../.github/workflows/pages.yml    alur kerja penerbitan GitHub Pages (di root repositori)
@@ -709,6 +744,7 @@ Pratinjau lokal menjalankan kode server yang sama di atas tiruan Google Sheets/D
 - **Ujian CBT**: jawaban yang sedang dikerjakan disimpan sementara di *CacheService* (cepat, tanpa antre kunci Spreadsheet) dan ditulis ke tab *Jawaban* setiap ±4 menit, saat pelanggaran, saat pindah bagian, dan saat selesai. Waktu dihitung oleh server, sehingga mengubah jam HP tidak menambah waktu. Kunci jawaban tidak dikirim ke HP siswa sebelum ujian selesai (dan hanya bila diizinkan). Untuk ujian serentak besar (di atas ±100 siswa sekaligus), bagi menjadi beberapa sesi dengan **Dibuka mulai** berbeda agar kuota eksekusi Google tidak penuh.
 - **Impor soal dari file**: Word dan Excel dibaca seluruhnya di browser, jadi isi file tidak dikirim ke server. PDF, `.doc`, dan foto dikirim ke Google Drive akun pemasang untuk dikonversi, lalu dokumen sementaranya langsung dihapus. Hanya gambar soal yang disimpan, sebagai lampiran soal. Pembacaan otomatis sangat akurat untuk dokumen yang rapi, tetapi tetap periksa ringkasan dan soal bertanda kuning sebelum menyimpan, terutama untuk hasil OCR dari foto atau scan.
 - **Notifikasi** disimpan di tab *Notifikasi* (satu baris per pesan) dan *NotifDibaca* (kapan terakhir tiap pengguna membuka menu Notifikasi). Penerima ditentukan saat pesan dibaca, jadi siswa yang pindah kelas langsung mengikuti notifikasi kelas barunya. Aplikasi Android menyimpan token sesi di penyimpanan pribadi aplikasi untuk memeriksa pesan baru dan menghapusnya saat pengguna keluar. Isi notifikasi tampil di layar kunci HP sesuai setelan HP masing-masing, jadi jangan kirim data rahasia lewat notifikasi.
+- **Notifikasi push**: server hanya mengirim push kosong lewat layanan push browser (Apple, Google, Mozilla, Microsoft) ke alamat langganan yang tercatat di tab *LanggananPush* (tanpa isi pesan). Server hanya mau mengirim ke alamat layanan push resmi tersebut. Kunci privat VAPID disimpan di *Properti skrip* (`PUSH_VAPID`), tidak di Spreadsheet atau repositori; bila terhapus, server membuat kunci baru dan setiap perangkat perlu mengaktifkan ulang notifikasi push. Agar dapat mengambil isi notifikasi saat LMS ditutup, perangkat menyimpan token sesinya di penyimpanan browser (IndexedDB) situs GitHub Pages; token itu dihapus saat pengguna keluar atau mematikan notifikasi push.
 - **Akun Google Workspace for Education** kadang membatasi opsi "Anyone" menjadi "Siapa saja di domain". Hubungi admin Workspace bila siswa tidak bisa membuka tautan.
 - **Tampilan GitHub Pages**: token sesi disimpan di browser (bukan cookie) dan dikirim di badan permintaan, sehingga situs lain tidak dapat menumpang sesi pengguna. Halaman memakai *Content Security Policy* yang hanya mengizinkan koneksi ke `script.google.com` dan `script.googleusercontent.com`.
 - **Lupa kata sandi**: admin mengatur ulang sandi trainer/siswa dari menu Pengguna (aplikasi tidak mengirim email). Bila **admin** sendiri lupa sandinya, buka Spreadsheet database dengan akun Google pemilik/editor, lalu pilih menu **Nura LMS → Atur ulang sandi admin**. Kata sandi sementara baru tampil di kotak dialog (wajib diganti saat login), sesi lama akun itu diakhiri, dan blokir percobaan login dibuka. Menu **Siapkan / perbaiki database** tidak mengubah sandi admin yang sudah ada.

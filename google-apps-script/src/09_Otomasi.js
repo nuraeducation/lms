@@ -169,6 +169,7 @@ function jalankanOtomasiHarian_(user) {
     logDipangkas: pangkasLog_(),
     riwayatWaDipangkas: waPangkasRiwayat_(),
     notifikasiDipangkas: notifPangkas_(),
+    langgananPushDipangkas: pushPangkas_(),
   };
   pengaturanSimpan_({ otomasiTerakhirHarian: sekarangIso_() });
   catatLog_(user || null, 'OTOMASI_HARIAN', hasil);
@@ -196,8 +197,9 @@ function otomasiHarian() {
 }
 
 /**
- * Satu putaran otomasi berkala (pemicu 10 menit): buat pengingat les di aplikasi yang jatuh tempo, buat
- * pengingat WhatsApp (bila aktif), lalu kirim antrean WhatsApp. now dapat diisi untuk pengujian.
+ * Satu putaran otomasi berkala (pemicu 10 menit): buat pengingat les di aplikasi yang jatuh tempo, kirim notifikasi
+ * push (pengingat les baru & notifikasi terjadwal yang waktunya tiba), buat pengingat WhatsApp (bila aktif), lalu kirim
+ * antrean WhatsApp. now dapat diisi untuk pengujian.
  */
 function jalankanBerkala_(user, now) {
   var set = pengaturanSemua_();
@@ -212,6 +214,8 @@ function jalankanBerkala_(user, now) {
       if (set.wa.aktif) wa = waBuatPengingat_(set, now);
     });
   }
+  // Notifikasi push: pengingat les yang baru dibuat, lalu notifikasi terjadwal yang waktunya sudah tiba.
+  var push = [pushKirimAntrean_(), pushTerjadwal_(now || Date.now())];
   // Antrean WhatsApp hanya diperiksa bila gateway pernah diatur (hemat waktu bila WhatsApp tidak dipakai).
   var pakaiWa = set.wa.aktif || !!waToken_() || !!set.wa.urlKustom;
   var kirim = pakaiWa ? waProsesAntrean_({}) : { terkirim: 0, gagal: 0, rincian: [] };
@@ -222,8 +226,10 @@ function jalankanBerkala_(user, now) {
     pengingatDibuat: wa.length,
     terkirim: kirim.terkirim,
     gagal: kirim.gagal,
+    pushTerkirim: push.reduce(function (a, x) { return a + (x ? x.terkirim : 0); }, 0),
+    pushGagal: push.reduce(function (a, x) { return a + (x ? x.gagal : 0); }, 0),
   };
-  if (aplikasi.length || wa.length || kirim.terkirim || kirim.gagal || user) {
+  if (aplikasi.length || wa.length || kirim.terkirim || kirim.gagal || hasil.pushTerkirim || hasil.pushGagal || user) {
     waDalamKunci_(function () { catatLog_(user || null, 'OTOMASI_BERKALA', hasil); });
   }
   hasil.rincian = kirim.rincian;
@@ -244,10 +250,13 @@ function otomasiPengingat() {
 // Pemicu waktu (trigger)
 // ---------------------------------------------------------------------------
 
-/** Pemicu berkala dibutuhkan bila pengingat les di aplikasi atau pengingat WhatsApp aktif. */
+/**
+ * Pemicu berkala dibutuhkan bila pengingat les di aplikasi atau pengingat WhatsApp aktif, atau ada perangkat yang
+ * berlangganan notifikasi push (notifikasi terjadwal dikirimi push oleh pemicu ini).
+ */
 function perluPemicuBerkala_(set) {
   set = set || pengaturanSemua_();
-  return set.notif.pengingat.aktif || set.wa.aktif;
+  return set.notif.pengingat.aktif || set.wa.aktif || pushAdaLangganan_();
 }
 
 /** Pemicu berkala yang terpasang (nama baru maupun lama); null bila izin belum diberikan. */

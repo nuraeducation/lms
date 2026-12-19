@@ -293,10 +293,13 @@ export function createGas(options = {}) {
 
   // ---------------- Utilities, Session ----------------
   const toSigned = (buf) => vmArray(Array.from(buf, (b) => (b > 127 ? b - 256 : b)));
+  // Teks (UTF-8) atau Byte[] Apps Script (bertanda -128..127) → Buffer.
+  const keBuffer = (v) => (v !== null && typeof v === "object" && typeof v.length === "number" ? Buffer.from(Array.from(v, (x) => x & 255)) : Buffer.from(String(v), "utf8"));
   const Utilities = {
     DigestAlgorithm: { SHA_256: "sha256" },
     Charset: { UTF_8: "utf8" },
-    computeDigest: (alg, str) => toSigned(crypto.createHash(alg).update(String(str), "utf8").digest()),
+    computeDigest: (alg, isi) => toSigned(crypto.createHash(alg).update(keBuffer(isi)).digest()),
+    computeHmacSha256Signature: (nilai, kunci) => toSigned(crypto.createHmac("sha256", keBuffer(kunci)).update(keBuffer(nilai)).digest()),
     getUuid: () => crypto.randomUUID(),
     formatDate: (d, tz, pattern) => formatDate(d, tz, pattern),
     base64Decode: (s) => toSigned(Buffer.from(String(s), "base64")),
@@ -413,8 +416,59 @@ export function createGas(options = {}) {
     }
     return jawab(404, { error: { code: 404, message: "Tidak dikenal: " + url } });
   };
+  // ---------------- Layanan push tiruan (Apple / Google / Mozilla) ----------------
+  // Seperti layanan aslinya, header VAPID diperiksa: JWT ES256 sah untuk kunci k, aud = origin alamat langganan,
+  // exp paling lama 24 jam, sub berupa URL https/mailto. Jawaban bawaan 201; dapat diatur lewat pushApi.balas.
+  // pushApi.kirim(req) (opsional) dipanggil setiap push diterima, mis. untuk meneruskannya ke browser uji.
+  const pushApi = { permintaan: [], balas: null, kirim: null };
+  const POLA_PUSH = /^https:\/\/(web\.push\.apple\.com|fcm\.googleapis\.com|android\.googleapis\.com|([a-z0-9-]+\.)*push\.services\.mozilla\.com|[a-z0-9-]+\.notify\.windows\.com)\//;
+  const dariB64url = (s) => Buffer.from(String(s), "base64url");
+  function periksaVapid(url, kepala) {
+    const m = /^vapid t=([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+), k=([A-Za-z0-9_-]+)$/.exec(kepala.Authorization || "");
+    if (!m) return { kunci: "", alasan: "Header Authorization VAPID tidak valid" };
+    const kunci = m[4];
+    let h, klaim;
+    try {
+      h = JSON.parse(dariB64url(m[1]).toString("utf8"));
+      klaim = JSON.parse(dariB64url(m[2]).toString("utf8"));
+    } catch {
+      return { kunci, alasan: "JWT tidak dapat dibaca" };
+    }
+    const pub = dariB64url(kunci);
+    if (h.alg !== "ES256" || h.typ !== "JWT") return { kunci, alasan: "Header JWT bukan ES256" };
+    if (pub.length !== 65 || pub[0] !== 4) return { kunci, alasan: "Kunci k bukan titik P-256 tak terkompresi" };
+    let sah = false;
+    try {
+      const kunciPublik = crypto.createPublicKey({ key: { kty: "EC", crv: "P-256", x: pub.subarray(1, 33).toString("base64url"), y: pub.subarray(33).toString("base64url") }, format: "jwk" });
+      sah = crypto.verify("sha256", Buffer.from(m[1] + "." + m[2]), { key: kunciPublik, dsaEncoding: "ieee-p1363" }, dariB64url(m[3]));
+    } catch {
+      sah = false;
+    }
+    if (!sah) return { kunci, alasan: "BadJwtToken" };
+    const kini = Date.now() / 1000;
+    if (klaim.aud !== new URL(url).origin) return { kunci, alasan: "BadJwtToken: aud" };
+    if (!(klaim.exp > kini) || klaim.exp > kini + 86400) return { kunci, alasan: "BadJwtToken: exp" };
+    if (!/^(https:\/\/|mailto:)/.test(String(klaim.sub || ""))) return { kunci, alasan: "BadJwtToken: sub" };
+    return { kunci, alasan: "", klaim };
+  }
+  function balasPush(url, opsi) {
+    const kepala = { ...(opsi.headers || {}) };
+    const vapid = periksaVapid(url, kepala);
+    const req = { url, method: String(opsi.method || "get").toLowerCase(), headers: kepala, payload: opsi.payload, vapid };
+    pushApi.permintaan.push(req);
+    let r = pushApi.balas ? pushApi.balas(req) : null;
+    // Isi push wajib dienkripsi (RFC 8291); push tanpa isi boleh polos.
+    const isiPolos = req.payload !== undefined && String(req.payload).length > 0 && !kepala["Content-Encoding"];
+    if (!r) r = req.method !== "post" ? { kode: 405, isi: "" } : vapid.alasan ? { kode: 403, isi: { reason: vapid.alasan } } : isiPolos ? { kode: 400, isi: { reason: "Payload tanpa enkripsi" } } : { kode: 201, isi: "" };
+    if (r instanceof Error) throw r;
+    if (r.kode >= 200 && r.kode < 300 && pushApi.kirim) pushApi.kirim(req);
+    const teks = typeof r.isi === "string" ? r.isi : JSON.stringify(r.isi);
+    return { getResponseCode: () => r.kode, getContentText: () => teks, getHeaders: () => ({}) };
+  }
   const UrlFetchApp = {
+    fetchAll: (daftar) => vmArray(Array.from(daftar, (q) => UrlFetchApp.fetch(q.url, q))),
     fetch: (url, opsi = {}) => {
+      if (POLA_PUSH.test(url)) return balasPush(url, opsi);
       if (/^https:\/\/www\.googleapis\.com\/(upload\/)?drive\//.test(url)) return balasDrive(url, opsi);
       const req = { url, method: opsi.method, headers: { ...(opsi.headers || {}) }, payload: opsi.payload, contentType: opsi.contentType };
       if (typeof req.payload === "string" && /json/.test(String(opsi.contentType))) req.json = JSON.parse(req.payload);
@@ -593,6 +647,7 @@ export function createGas(options = {}) {
     triggers,
     wa,
     driveApi,
+    pushApi,
     props,
     stats,
     cacheStore,

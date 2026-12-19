@@ -140,6 +140,8 @@ fs.writeFileSync(
 const versiCache = crypto.createHash("sha256");
 for (const f of fs.readdirSync(keluaran).sort()) versiCache.update(f).update(fs.readFileSync(path.join(keluaran, f)));
 const INTI = ["./", "manifest.webmanifest", ...fs.readdirSync(statis).filter((f) => f.endsWith(".png")).sort()];
+// Penerima notifikasi push (lihat pages/sw-push.js & src/18_Push.js).
+const swPush = fs.readFileSync(path.join(root, "pages/sw-push.js"), "utf8");
 fs.writeFileSync(
   path.join(keluaran, "sw.js"),
   `// Dibuat oleh tools/build-pages.mjs.
@@ -183,7 +185,9 @@ self.addEventListener("notificationclick", (e) => {
     }),
   );
 });
-`,
+
+const API_BAWAAN = ${JSON.stringify(apiUrl)};
+` + swPush,
 );
 fs.writeFileSync(path.join(keluaran, ".nojekyll"), "");
 console.log(path.relative(process.cwd(), keluaran) + "/ (server: " + (apiUrl ? apiUrl + " dari " + sumberAlamat : "belum diatur") + (apkUrl ? "; aplikasi Android: " + apkUrl + (apkVersi ? " (versi " + apkVersi + ")" : "") : "") + (iosUrl ? "; aplikasi iPhone: " + iosUrl : "") + ")");

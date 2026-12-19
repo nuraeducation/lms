@@ -293,6 +293,7 @@ function notifKirim_(ctx) {
       n.waIds = rows.map(function (r) { return r.id; });
     }
     dbTambah_('Notifikasi', n);
+    pushCatat_(n);
     catatLog_(u, 'NOTIF_KIRIM', judul + ' → ' + notifLabelSasaran_(n, peta, false) + (terjadwal ? ' (terjadwal ' + n.tampil + ')' : ''));
     return { n: n, penerima: penerima.length, tanpaGrup: tanpaGrup };
   });
@@ -426,6 +427,7 @@ function notifBuat_(isi, user) {
   n.judul = String(n.judul).slice(0, 100);
   n.pesan = String(n.pesan).slice(0, 2000);
   dbTambah_('Notifikasi', n);
+  pushCatat_(n);
   return n.id;
 }
 
