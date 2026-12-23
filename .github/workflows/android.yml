@@ -59,11 +59,12 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # Build debug = kode yang sama dengan rilis, ditambah pintu uji .UjiDebug (src/debug, tidak ada di APK rilis).
+      # Build "uji" = kode dan pengoptimalan (R8) yang sama dengan rilis, ditambah pintu uji .UjiDebug (src/uji, tidak ada
+      # di APK rilis).
       # Tampilan LMS dibuka dari server uji di komputer ini (uji-push-android.mjs), bukan dari GitHub Pages.
-      - name: Susun APK debug
+      - name: Susun APK uji
         working-directory: google-apps-script/android
-        run: ./gradlew --no-daemon assembleDebug -PnuraUjiLokal=http://127.0.0.1:8377
+        run: ./gradlew --no-daemon assembleUji -PnuraUjiLokal=http://127.0.0.1:8377
 
       - name: Aktifkan akselerasi emulator (KVM)
         run: |
@@ -80,7 +81,7 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
           # Satu baris: setiap baris dijalankan terpisah dan yang gagal menghentikan sisanya; kedua uji selalu dijalankan.
-          script: APK=google-apps-script/android/app/build/outputs/apk/debug/app-debug.apk; bash .github/scripts/uji-latar-android.sh "$APK" ${{ matrix.api }}; LATAR=$?; node .github/scripts/uji-push-android.mjs "$APK" ${{ matrix.api }}; PUSH=$?; [ "$LATAR$PUSH" = 00 ]
+          script: APK=google-apps-script/android/app/build/outputs/apk/uji/app-uji.apk; bash .github/scripts/uji-latar-android.sh "$APK" ${{ matrix.api }}; LATAR=$?; node .github/scripts/uji-push-android.mjs "$APK" ${{ matrix.api }}; PUSH=$?; [ "$LATAR$PUSH" = 00 ]
 
       - uses: actions/upload-artifact@v4
         if: always()

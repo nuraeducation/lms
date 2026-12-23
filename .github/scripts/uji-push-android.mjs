@@ -3,7 +3,7 @@
  * Uji notifikasi langsung di emulator Android dengan push SUNGGUHAN lewat layanan Google (FCM), dari ujung ke ujung:
  *
  *   kode server LMS (src/*.js, dijalankan di komputer ini oleh tests/harness.mjs)
- *     → layanan push Google → layanan Google Play di emulator → aplikasi Nura LMS (build debug) → bilah notifikasi
+ *     → layanan push Google → layanan Google Play di emulator → aplikasi Nura LMS (build "uji") → bilah notifikasi
  *
  * Aplikasi membuka tampilan LMS yang sebenarnya (susunan GitHub Pages) dari server uji ini lewat `adb reverse`, lalu
  * skrip ini masuk sebagai siswa di halamannya (alat pengembang WebView). Setelah aplikasi mendaftar sendiri ke Google,
@@ -13,8 +13,8 @@
  * lagi terdaftar), lalu login sekali lagi dari awal. Server LMS sungguhan tidak pernah dihubungi; akun, kunci, dan alamat
  * push-nya hanya dipakai sekali di emulator ini dan tidak ditulis ke log.
  *
- * APK debug harus disusun dengan -PnuraUjiLokal=http://127.0.0.1:8377 (lihat android/app/build.gradle).
- * Pemakaian: node .github/scripts/uji-push-android.mjs <app-debug.apk> <api-level>
+ * APK (assembleUji) harus disusun dengan -PnuraUjiLokal=http://127.0.0.1:8377 (lihat android/app/build.gradle).
+ * Pemakaian: node .github/scripts/uji-push-android.mjs <app-uji.apk> <api-level>
  */
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -318,7 +318,7 @@ async function masukSampaiAktif(h, ket) {
 /** Hentikan proses aplikasi yang sedang ditutup, seperti saat memori HP penuh. Hasil: true bila benar-benar berhenti. */
 async function hentikanProses() {
   for (let i = 0; i < 4 && (await prosesHp()).length; i++) {
-    await hp(i % 2 ? `run-as ${PAKET} kill -9 ${(await prosesHp()).join(" ")}` : `am kill ${PAKET}`);
+    await hp(i % 2 ? `su 0 kill -9 ${(await prosesHp()).join(" ")}` : `am kill ${PAKET}`);
     await tidur(1500);
   }
   return !(await prosesHp()).length;
@@ -337,7 +337,7 @@ async function utama() {
   const server = await jalankanServer(susunHalaman());
   const play = /versionName=(\S+)/.exec(await hp("dumpsys package com.google.android.gms"));
   const pasang = await adb("install", "-r", APK);
-  if (!/Success/.test(pasang)) throw new Error("APK debug tidak dapat dipasang: " + pasang.slice(-300));
+  if (!/Success/.test(pasang)) throw new Error("APK uji tidak dapat dipasang: " + pasang.slice(-300));
   await hp(`am force-stop ${PAKET}`);
   await hp(`pm clear ${PAKET}`);
   if (API >= 33) await hp(`pm grant ${PAKET} android.permission.POST_NOTIFICATIONS`);

@@ -51,7 +51,7 @@ final class Notifikasi {
         return url != null && (API.matcher(url).matches() || alamatUji(url) && url.endsWith("/exec"));
     }
 
-    /** Hanya build debug untuk uji otomatis: server di komputer yang menjalankan emulator. Selalu false di rilis. */
+    /** Hanya build "uji" (uji otomatis di emulator): server di komputer yang menjalankan emulator. Selalu false di rilis. */
     static boolean alamatUji(String url) {
         return !BuildConfig.UJI_LOKAL.isEmpty() && url.startsWith(BuildConfig.UJI_LOKAL + "/");
     }

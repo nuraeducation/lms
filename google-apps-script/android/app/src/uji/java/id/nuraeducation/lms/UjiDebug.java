@@ -8,7 +8,7 @@ import android.util.Log;
 import android.webkit.WebView;
 
 /**
- * HANYA build debug (tidak ada di APK rilis). Uji otomatis di emulator memakai layar tanpa tampilan ini untuk
+ * HANYA build "uji" (tidak ada di APK rilis). Uji otomatis di emulator memakai layar tanpa tampilan ini untuk
  * memasang sesi tiruan, lalu menjalankan "Uji saat aplikasi ditutup" persis seperti tombol di halaman Notifikasi,
  * tanpa login ke server sungguhan (lihat .github/scripts/uji-latar-android.sh):
  * <pre>adb shell am start -n id.nuraeducation.lms/.UjiDebug --es api https://script.google.com/macros/s/…/exec --ez pantau true</pre>

@@ -463,7 +463,7 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false); // bunyi notifikasi baru di halaman LMS saat aplikasi terbuka
         // Penanda agar halaman web tahu sedang dibuka dari aplikasi (mis. menyembunyikan tombol "Unduh aplikasi").
         s.setUserAgentString(s.getUserAgentString() + " NuraLMS-Android/" + BuildConfig.VERSION_NAME);
-        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG);
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG || !BuildConfig.UJI_LOKAL.isEmpty());
 
         web.setWebViewClient(new Klien());
         web.setWebChromeClient(new Chrome());

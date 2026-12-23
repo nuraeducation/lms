@@ -13,7 +13,7 @@ if (!(webUrl ==~ /https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/[A-Za-z0-9._~\/-]*)?/)) {
 def hostTambahan = (findProperty("nuraHostTambahan") ?: System.getenv("NURA_HOST_TAMBAHAN") ?: "").toString().trim()
 if (!(hostTambahan ==~ /[A-Za-z0-9.,-]*/)) throw new GradleException("NURA_HOST_TAMBAHAN tidak valid: " + hostTambahan)
 
-// Hanya build debug: server uji di komputer yang menjalankan emulator (.github/scripts/uji-push-android.mjs), mis.
+// Hanya build "uji": server uji di komputer yang menjalankan emulator (.github/scripts/uji-push-android.mjs), mis.
 // -PnuraUjiLokal=http://127.0.0.1:8377. Build rilis selalu tanpa alamat ini.
 def ujiLokal = (findProperty("nuraUjiLokal") ?: "").toString().trim()
 if (ujiLokal && !(ujiLokal ==~ /http:\/\/127\.0\.0\.1:[0-9]{4,5}/)) throw new GradleException("nuraUjiLokal tidak valid: " + ujiLokal)
@@ -35,6 +35,7 @@ android {
         versionName System.getenv("NURA_VERSION_NAME") ?: "1.6.0"
         buildConfigField "String", "WEB_URL", "\"${webUrl}\""
         buildConfigField "String", "HOST_TAMBAHAN", "\"${hostTambahan}\""
+        buildConfigField "String", "UJI_LOKAL", "\"\""
     }
 
     buildFeatures {
@@ -53,16 +54,19 @@ android {
     }
 
     buildTypes {
-        debug {
-            buildConfigField "String", "UJI_LOKAL", "\"${ujiLokal}\""
-            if (ujiLokal) buildConfigField "String", "WEB_URL", "\"${ujiLokal}/\""
-        }
         release {
-            buildConfigField "String", "UJI_LOKAL", "\"\""
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
             if (berkasKunci) signingConfig signingConfigs.release
+        }
+        // Dipasang di emulator sebelum rilis (.github/workflows/android.yml): kode dan pengoptimal (R8) yang sama dengan
+        // rilis, ditambah pintu uji .UjiDebug (src/uji) dan alamat server uji. Tidak pernah dibagikan.
+        uji {
+            initWith release
+            signingConfig signingConfigs.debug
+            buildConfigField "String", "UJI_LOKAL", "\"${ujiLokal}\""
+            if (ujiLokal) buildConfigField "String", "WEB_URL", "\"${ujiLokal}/\""
         }
     }
 

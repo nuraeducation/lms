@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Uji notifikasi saat aplikasi Nura LMS DITUTUP, di emulator, memakai build debug (pintu uji .UjiDebug).
+# Uji notifikasi saat aplikasi Nura LMS DITUTUP, di emulator, memakai build "uji" (pintu uji .UjiDebug).
 # Rilis Android hanya dibuat bila notifikasi uji muncul di setiap skenario:
 #   1. tidur     : aplikasi ditutup, layar mati, HP dipaksa tidur (Doze), Pemantau pesan mati;
 #   2. ditutup   : aplikasi ditutup (tombol Beranda), Pemantau pesan menyala: layanan latar depan harus berjalan;
@@ -10,7 +10,7 @@
 # membuktikan aplikasi yang ditutup mendapat internet. Server LMS sungguhan tidak pernah dihubungi.
 # Setelah setiap skenario, "Laporan notifikasi" (menu Notifikasi → 📋 Laporan) dari HP uji harus tersusun tanpa
 # alamat server; riwayatnya diperiksa (uji dijadwalkan, alarm uji berbunyi, notifikasi ada di bilah notifikasi).
-# Pemakaian: uji-latar-android.sh <app-debug.apk> <api-level>
+# Pemakaian: uji-latar-android.sh <app-uji.apk> <api-level>
 set -u
 APK="$1"
 API="${2:-0}"
@@ -152,7 +152,7 @@ $(sed -n '/^Riwayat/,$p' "$f" | tail -n 15)"
 }
 
 if ! hasil=$(adb install -r "$APK" 2>&1); then
-  anotasi error "Gagal memasang APK debug (API $API)" "$hasil"
+  anotasi error "Gagal memasang APK uji (API $API)" "$hasil"
   exit 1
 fi
 gagal=0
@@ -203,7 +203,7 @@ if mulai_uji dihentikan false; then
     pid=$(hp pidof "$PAKET")
     [ -z "$pid" ] && break
     # shellcheck disable=SC2086 # pidof dapat mengembalikan beberapa PID
-    hp run-as "$PAKET" kill -9 $pid > /dev/null
+    hp su 0 kill -9 $pid > /dev/null
     sleep 2
     [ -n "$(hp pidof "$PAKET")" ] && hp am kill "$PAKET" > /dev/null
     sleep 1
