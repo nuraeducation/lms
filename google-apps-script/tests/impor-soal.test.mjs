@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { createGas } from "./harness.mjs";
 import { seedDemo } from "./demo-data.mjs";
@@ -203,6 +204,53 @@ describe("Pengurai soal (teks)", () => {
       [1, 1],
     );
     assert.deepEqual(h.soal[0].opsi, ["karnivora", "herbivora", "omnivora"]);
+  });
+});
+
+describe("Pembuka ZIP buatan sendiri (peramban tanpa DecompressionStream deflate-raw)", () => {
+  const ctx = vm.createContext({ console });
+  vm.runInContext(SKRIP, ctx);
+  const buka = (src, ukuran) => Buffer.from(ctx.bukaDeflate(new Uint8Array(src), ukuran));
+  let benih = 12345;
+  const acak = (n) => ((benih = (benih * 1103515245 + 12345) & 0x7fffffff) >> 8) % n;
+  const { Z_DEFAULT_STRATEGY, Z_HUFFMAN_ONLY, Z_RLE, Z_FIXED } = zlib.constants;
+
+  it("hasilnya sama dengan zlib: tanpa kompresi, Huffman tetap/dinamis, salinan jarak jauh", () => {
+    const contoh = [
+      Buffer.alloc(0),
+      Buffer.from("A"),
+      Buffer.from("soal pilihan ganda ".repeat(9000)),
+      Buffer.from(Array.from({ length: 70000 }, () => acak(256))),
+      Buffer.from(Array.from({ length: 6000 }, () => `<w:r><w:t>Soal ${acak(700)}</w:t></w:r>`).join("")),
+      Buffer.concat([Buffer.from("awal"), Buffer.alloc(32764), Buffer.from("awal")]), // salinan sejauh 32 KiB
+    ];
+    for (const isi of contoh) {
+      for (const level of [0, 1, 6, 9]) {
+        for (const strategy of [Z_DEFAULT_STRATEGY, Z_HUFFMAN_ONLY, Z_RLE, Z_FIXED]) {
+          const padat = zlib.deflateRawSync(isi, { level, strategy });
+          assert.ok(buka(padat, isi.length).equals(isi), `panjang ${isi.length}, level ${level}, strategi ${strategy}`);
+        }
+      }
+      const padat = zlib.deflateRawSync(isi);
+      assert.ok(buka(padat, 0).equals(isi), "ukuran asli tidak tercatat");
+      assert.ok(buka(Buffer.concat([padat, Buffer.from("ekor")]), isi.length).equals(isi), "data sisa di belakang diabaikan");
+    }
+  });
+
+  it("data terpotong atau rusak ditolak dengan kode ZIP, tanpa berputar tanpa henti", () => {
+    const isi = Buffer.from(Array.from({ length: 3000 }, () => `<w:t>Soal ${acak(700)}</w:t>`).join(""));
+    const padat = zlib.deflateRawSync(isi);
+    const kode = (data) => { try { buka(data, isi.length); return "terbuka"; } catch (e) { return e.kode || e.message; } };
+    for (const n of [0, 1, 10, 500, padat.length - 20]) assert.equal(kode(padat.subarray(0, n)), "ZIP", "terpotong di " + n);
+    assert.equal(kode(Buffer.from([7, 0, 0])), "ZIP", "jenis blok yang tidak ada");
+    const hasil = new Set();
+    for (let i = 0; i < 300; i++) {
+      const rusak = Buffer.from(padat);
+      for (let j = 0; j < 4; j++) rusak[acak(rusak.length)] = acak(256);
+      hasil.add(kode(rusak));
+    }
+    assert.deepEqual([...hasil].filter((x) => x !== "ZIP" && x !== "terbuka"), []);
+    assert.ok(hasil.has("ZIP"));
   });
 });
 

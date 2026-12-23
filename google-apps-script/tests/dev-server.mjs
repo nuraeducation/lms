@@ -85,7 +85,8 @@ export function startDevServer({ port = 0, seed = true } = {}) {
     const pustaka = req.method === "GET" && /^\/pustaka\/([A-Za-z0-9_./-]+)$/.exec(req.url);
     const berkas = pustaka && !pustaka[1].includes("..") ? path.join(PUSTAKA, pustaka[1]) : "";
     if (berkas && fs.existsSync(berkas) && fs.statSync(berkas).isFile()) {
-      res.writeHead(200, { "Content-Type": JENIS[path.extname(berkas)] || "application/octet-stream" });
+      // Seperti GitHub Pages: boleh dipakai dari situs lain (halaman Apps Script mengambil pustakanya dari sana).
+      res.writeHead(200, { "Content-Type": JENIS[path.extname(berkas)] || "application/octet-stream", "Access-Control-Allow-Origin": "*" });
       res.end(fs.readFileSync(berkas));
       return;
     }

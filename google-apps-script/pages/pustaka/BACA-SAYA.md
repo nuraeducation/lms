@@ -13,3 +13,11 @@ Isi berasal dari paket npm resmi: `pdfjs-dist/legacy/build/{pdf,pdf.worker}.min.
 selalu dikirim sebagai JavaScript), `pdfjs-dist/wasm/*.wasm`, dua font simbol dari `pdfjs-dist/standard_fonts`, serta
 `katex/dist/katex.min.{js,css}` beserta font `woff2`-nya (rujukan `woff`/`ttf` pada CSS dibuang). Lisensi disertakan di
 setiap folder.
+
+Dua file di `pdfjs/` dibuat sendiri untuk LMS, bukan bagian pdf.js:
+
+- `tambalan.js`: fungsi pengganti untuk peramban yang belum memilikinya (Chrome 94–118, Safari 16.4–17.3), mis. `Promise.withResolvers`.
+- `pekerja.js`: pekerja (worker) yang memuat `tambalan.js` lebih dulu, lalu `pdf.worker.min.js`.
+
+Saat memperbarui pdf.js, jalankan `node --test tests/e2e-cbt-otomatis.test.mjs`: bagian "browser lama" menghapus fungsi-fungsi
+tersebut, sehingga kebutuhan baru pustaka akan ketahuan.

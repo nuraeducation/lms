@@ -13,9 +13,21 @@ var janjiPdfJs = null;
 /** Alamat lengkap folder pdf.js. (Tidak dapat dititipkan pada objek pustakanya: namespace modul tidak dapat ditambahi.) */
 function dasarPdfJs() { return new URL(ALAMAT_PUSTAKA + 'pdfjs/', document.baseURI).href; }
 
-/** Muat pdf.js sekali (±1,9 MB, hanya saat file PDF dibaca). Gagal → kode 'PDFJS' agar pemanggil memakai cara lain. */
+/** Apakah peramban mengenal sintaks pdf.js (blok static: Chrome 94, Safari 16.4, Firefox 93)? Dicoba lewat skrip kecil, tanpa mengunduh pustakanya. */
+function kenalSintaksPdfJs() {
+  var s = document.createElement('script');
+  s.textContent = '{ class A { static { window.nuraSintaksPdf = true; } } }';
+  document.head.appendChild(s);
+  document.head.removeChild(s);
+  return !!window.nuraSintaksPdf;
+}
+/**
+ * Muat pdf.js sekali (±1,9 MB, hanya saat file PDF dibaca). tambalan.js melengkapi fungsi yang belum ada di Chrome < 119
+ * dan Safari < 17.4. Gagal → kode 'PDFJS' agar pemanggil memakai cara lain.
+ */
 function muatPdfJs() {
   if (janjiPdfJs) return janjiPdfJs;
+  if (!kenalSintaksPdfJs()) return Promise.reject(galatImpor('Pembaca PDF belum didukung browser ini. Perbarui browser Anda (Chrome/Safari terbaru).', 'PDFJS'));
   janjiPdfJs = new Promise(function (ok, gagal) {
     if (!ALAMAT_PUSTAKA) { gagal(galatImpor('Pembaca PDF tidak tersedia di halaman ini.', 'PDFJS')); return; }
     var dasar = dasarPdfJs();
@@ -27,18 +39,18 @@ function muatPdfJs() {
       delete window.nuraPdfSiap;
       if (e) gagal(galatImpor('Pembaca PDF tidak dapat dimuat (' + e + ').', 'PDFJS'));
     };
-    // Peramban lama gagal mengurai pustaka modern: galatnya muncul di window, bukan di elemen skrip.
-    var diJendela = function (e) { if (String((e && e.filename) || '').indexOf(dasar) === 0) tutup('peramban belum mendukung'); };
+    // Pustaka yang gagal diurai atau dijalankan: galatnya muncul di window, bukan di elemen skrip.
+    var diJendela = function (e) { if (String((e && e.filename) || '').indexOf(dasar) === 0) tutup('browser ini belum mendukungnya; perbarui browser Anda'); };
     window.nuraPdfSiap = function (lib) {
       tutup();
-      lib.GlobalWorkerOptions.workerSrc = dasar + 'pdf.worker.min.js';
+      lib.GlobalWorkerOptions.workerSrc = dasar + 'pekerja.js';
       ok(lib);
     };
     window.addEventListener('error', diJendela);
     batas = setTimeout(function () { tutup('koneksi terlalu lambat'); }, 60000);
     s.type = 'module';
-    s.onerror = function () { tutup('koneksi internet atau peramban'); };
-    s.textContent = 'import * as p from ' + JSON.stringify(dasar + 'pdf.min.js') + '; window.nuraPdfSiap(p);';
+    s.onerror = function () { tutup('periksa koneksi internet, atau perbarui browser Anda'); };
+    s.textContent = 'import ' + JSON.stringify(dasar + 'tambalan.js') + '; import * as p from ' + JSON.stringify(dasar + 'pdf.min.js') + '; window.nuraPdfSiap(p);';
     document.head.appendChild(s);
   });
   janjiPdfJs.catch(function () { janjiPdfJs = null; });
@@ -1319,7 +1331,19 @@ function polaUlangPdf(halaman) {
 function bacaPdf(buf, kabar) {
   kabar = kabar || function () {};
   kabar('Membuka PDF…');
-  return bukaPdf(buf).then(function (x) { return bacaDokumenPdf(x.lib, x.dok, kabar); });
+  return bukaPdf(buf).then(function (x) { return bacaDokumenPdf(x.lib, x.dok, kabar); }).catch(function (e) { throw galatPdf(e); });
+}
+/**
+ * Galat pembaca PDF → pesan untuk pengguna. Yang bukan salah filenya (fungsi yang belum ada di peramban, pekerja gagal
+ * dimuat, dsb.) diberi kode 'PDFJS' agar pembacaannya dialihkan ke Google Drive.
+ */
+function galatPdf(e) {
+  if (e && e.kode) return e;
+  var nama = (e && e.name) || '';
+  if (nama === 'PasswordException') return galatImpor('PDF ini dikunci dengan kata sandi. Buka dulu kuncinya (mis. cetak ulang sebagai PDF), lalu unggah lagi.', 'SANDI');
+  if (nama === 'InvalidPDFException') return galatImpor('PDF tidak dapat dibuka: file rusak atau bukan PDF.', 'PDF');
+  if (window.console && console.warn) console.warn('Pembaca PDF gagal:', e);
+  return galatImpor('PDF tidak dapat dibaca di browser ini. Perbarui browser Anda (Chrome/Safari terbaru), atau buka LMS dari perangkat lain.', 'PDFJS');
 }
 /** Buka PDF tanpa mengurai isinya → {lib, dok}. */
 function bukaPdf(buf) {
@@ -1327,11 +1351,8 @@ function bukaPdf(buf) {
     var dasar = dasarPdfJs();
     return lib.getDocument({ data: new Uint8Array(buf), fontExtraProperties: true, wasmUrl: dasar + 'wasm/', standardFontDataUrl: dasar + 'fonts/', useSystemFonts: true, verbosity: 0 }).promise.then(function (dok) {
       return { lib: lib, dok: dok };
-    }, function (e) {
-      if (e && e.name === 'PasswordException') throw galatImpor('PDF ini dikunci dengan kata sandi. Buka dulu kuncinya (mis. cetak ulang sebagai PDF), lalu unggah lagi.', 'SANDI');
-      throw galatImpor('PDF tidak dapat dibuka: file rusak atau bukan PDF.', 'PDF');
     });
-  });
+  }).catch(function (e) { throw galatPdf(e); });
 }
 function bacaDokumenPdf(lib, dok, kabar) {
   var mentah = [];

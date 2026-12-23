@@ -83,7 +83,7 @@ function rpc(action, payload) {
  * Apps Script baru ikut berubah setelah admin menempel kode baru DAN menerapkan versi baru.
  * Nilai ini harus sama dengan package.json & APP.VERSI (diperiksa tes bundel).
  */
-var VERSI_TAMPILAN = '1.13.0';
+var VERSI_TAMPILAN = '1.13.1';
 
 /** Bandingkan dua versi "1.8.0": hasil -1, 0, atau 1. */
 function bandingVersi(a, b) {
@@ -2148,7 +2148,18 @@ function renderNotifPengingat(el, kepala, pasangKepala) {
 }
 
 /* ---------------------------------------------------------------- Mulai */
+/** Browser lama (Chrome < 84, Safari < 14.1) belum mengenal gap pada flex: jaraknya diganti margin (lihat akhir Styles.html). */
+function tandaiTanpaGap() {
+  var d = document.createElement('div');
+  d.style.cssText = 'display:flex;flex-direction:column;row-gap:1px;position:absolute;visibility:hidden';
+  d.appendChild(document.createElement('div'));
+  d.appendChild(document.createElement('div'));
+  document.body.appendChild(d);
+  if (d.scrollHeight !== 1) document.documentElement.classList.add('tanpa-gap');
+  document.body.removeChild(d);
+}
 function mulaiAplikasi() {
+  tandaiTanpaGap();
   var awal = function (hash) {
     var r = parseHash(hash);
     S.route = r;

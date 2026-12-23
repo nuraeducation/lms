@@ -262,6 +262,8 @@ Unggah file soal di menu **Evaluasi**; sistem membaca isinya dan mengubahnya men
 | `.odt`, `.rtf`, halaman web | dikonversi lewat Google Drive milik lembaga |
 | Teks `.txt` | sama seperti **Tempel soal** |
 
+**Browser untuk trainer**: Chrome atau Edge versi 94 ke atas membaca semuanya langsung, termasuk Chrome 109 (versi terakhir untuk Windows 7/8). iPhone/iPad perlu iOS 16.4 ke atas (perkiraan dari fungsi yang dipakai; belum diuji di perangkatnya). Di browser yang lebih lama, PDF otomatis dibaca lewat [Google Drive milik lembaga](#pembaca-google-drive-ocr), sedangkan Word dan Excel tetap dibaca langsung. Siswa dapat mengerjakan ujian di browser yang lebih lama lagi (diuji mulai Chrome 69).
+
 **Yang dikenali otomatis**
 
 - **Judul, mata pelajaran, waktu, dan petunjuk** dari kop soal (mis. `Mata Pelajaran : Matematika`, `Waktu : 90 menit`). Isian yang masih kosong di formulir terisi sendiri.
@@ -543,6 +545,8 @@ Tempel ulang [`google-apps-script/dist/Kode.gs`](dist/Kode.gs) dan [`google-apps
 1. Klik **Isi data awal Nura**. Bila ruang/trainer Nura sudah dibuat manual, data itu dipakai, tidak digandakan, dan Ruang 2 ditandai cadangan.
 2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
 3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
+
+**Versi 1.13.1**: file soal juga terbaca di browser lama (laptop Windows 7/8, HP dan iPhone yang tidak lagi menerima pembaruan). Sebelumnya PDF dan `.docx` gagal dibuka di Chrome di bawah versi 119. Tampilan LMS di browser lama ikut dirapikan: pilihan yang aktif terlihat jelas dan jarak antartombol kembali normal.
 
 **Versi 1.13.0**: [CBT otomatis dari file soal](#cbt-otomatis-dari-file-soal-pdf-word-excel-foto).
 - **PDF dan Word lama (`.doc`) dibaca langsung**, tanpa menyalakan layanan apa pun: dua kolom, tabel, pangkat/indeks, pecahan & akar, gambar soal, gambar pilihan, dan kunci. Hasil scan dan foto memakai OCR [Google Drive](#pembaca-google-drive-ocr), yang kini dinyalakan otomatis dan terlihat keadaannya di Pengaturan & Otomasi.

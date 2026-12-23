@@ -400,7 +400,7 @@ var SIM = (function () {
 
 ;
 /**
- * Nura LMS v1.13.0 — Google Apps Script
+ * Nura LMS v1.13.1 — Google Apps Script
  * File gabungan dari src/*.js (dibuat oleh tools/build.mjs). Jangan diedit langsung;
  * ubah file di src/ lalu jalankan ulang build.
  */
@@ -413,7 +413,7 @@ var SIM = (function () {
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.13.0',
+  VERSI: '1.13.1',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
@@ -5612,7 +5612,7 @@ function menuWhatsApp() {
  * Versi kode di file ini. Sengaja ditulis terpisah dari APP.VERSI: bila proyek Apps Script masih berisi
  * kode LMS lama di file lain (mis. Code.gs), APP.VERSI ikut tertimpa versi lama, tetapi nilai ini tidak.
  */
-var VERSI_KODE_INI_ = '1.13.0';
+var VERSI_KODE_INI_ = '1.13.1';
 
 /** Alamat server (…/exec) yang dipakai GitHub Pages & aplikasi HP. Diisi tools/build.mjs dari pages/alamat-server.txt. */
 var ALAMAT_SERVER_APLIKASI_ = 'https://script.google.com/macros/s/AKfycbwornzHI-1EanLkQzGuSaDnJfz1t64wJ98fh1HHd7uVCzyWTPNdjCQJ167vpGYmdHpl_w/exec';
@@ -10081,7 +10081,7 @@ self.onmessage = function (e) {
 
   /* ---------- Tata letak ---------- */
   .shell { display: flex; min-height: 100vh; }
-  .sidebar { width: 240px; flex-shrink: 0; background: var(--brand-darker); color: #d1fae5; display: flex; flex-direction: column; position: fixed; inset: 0 auto 0 0; z-index: 40; transition: transform 0.2s; }
+  .sidebar { width: 240px; flex-shrink: 0; background: var(--brand-darker); color: #d1fae5; display: flex; flex-direction: column; position: fixed; top: 0; bottom: 0; left: 0; z-index: 40; transition: transform 0.2s; }
   .brand { display: flex; align-items: center; gap: 10px; padding: 18px 16px; }
   .brand-logo { width: 42px; height: 42px; border-radius: 11px; background: #fff; display: grid; place-items: center; flex-shrink: 0; padding: 5px; }
   .brand-logo img { display: block; width: 100%; height: 100%; object-fit: contain; }
@@ -10115,7 +10115,7 @@ self.onmessage = function (e) {
   @media (max-width: 900px) {
     .sidebar { transform: translateX(-100%); }
     .sidebar.open { transform: none; box-shadow: 0 0 40px rgba(0, 0, 0, 0.3); }
-    .backdrop.open { display: block; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); z-index: 30; }
+    .backdrop.open { display: block; position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(15, 23, 42, 0.45); z-index: 30; }
     .main { margin-left: 0; }
     .content { padding: 16px 14px 40px; }
     .topbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; position: sticky; top: 0; z-index: 20; background: #fff; border-bottom: 1px solid var(--line); padding: 10px 14px; }
@@ -10264,7 +10264,7 @@ self.onmessage = function (e) {
   .opt > .huruf { flex: none; min-width: 30px; height: 30px; padding: 0 2px; border-radius: 15px; border: 1.5px solid #94a3b8; background: #fff; color: var(--text); display: grid; place-items: center; font-weight: 700; line-height: 1; }
   .opt.jamak > .huruf { border-radius: 8px; }
   .opt.tunggal { position: relative; }
-  .opt.tunggal > input[type=radio] { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .opt.tunggal > input[type=radio] { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
   .opt > input:focus-visible ~ .huruf { outline: 3px solid #0ea5e9; outline-offset: 2px; }
   .opt > .isi-opsi { flex: 1; min-width: 0; }
   .opt.sel > .huruf { background: var(--brand); border-color: var(--brand); color: #fff; }
@@ -10309,7 +10309,7 @@ self.onmessage = function (e) {
   .bs-baris > .bs-teks { flex: 1; min-width: 0; }
   .bs-tombol { flex: none; display: flex; gap: 6px; }
   .bs-tombol label { position: relative; cursor: pointer; }
-  .bs-tombol input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+  .bs-tombol input { position: absolute; opacity: 0; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
   .bs-tombol span { display: block; padding: 8px 14px; border-radius: 8px; border: 1.5px solid #94a3b8; background: #fff; font-weight: 700; font-size: 13px; line-height: 1.2; }
   .bs-tombol input:checked + span { background: var(--ok); border-color: var(--ok); color: #fff; }
   .bs-tombol .salah input:checked + span { background: var(--danger); border-color: var(--danger); color: #fff; }
@@ -10319,20 +10319,21 @@ self.onmessage = function (e) {
   .timer .clock.low { color: var(--danger); background: var(--danger-soft); }
 
   .seg { display: inline-flex; border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; }
-  .seg label { padding: 5px 10px; font-size: 12px; font-weight: 600; cursor: pointer; border-left: 1px solid #cbd5e1; }
+  /* Warna pilihan aktif dipasang di span, bukan lewat pemilih "has" (belum dikenal Chrome < 105 & Firefox < 121). */
+  .seg label { display: flex; font-size: 12px; font-weight: 600; cursor: pointer; border-left: 1px solid #cbd5e1; }
   .seg label:first-child { border-left: 0; }
+  .seg label > span { flex: 1 1 auto; padding: 5px 10px; }
   .seg input { display: none; }
-  .seg input:checked + span { color: #fff; }
-  .seg label:has(input:checked) { background: var(--brand); color: #fff; }
+  .seg input:checked + span { background: var(--brand); color: #fff; }
 
-  .modal-wrap { position: fixed; inset: 0; z-index: 100; background: rgba(15, 23, 42, 0.5); display: flex; align-items: flex-start; justify-content: center; padding: 40px 14px; overflow-y: auto; }
+  .modal-wrap { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 100; background: rgba(15, 23, 42, 0.5); display: flex; align-items: flex-start; justify-content: center; padding: 40px 14px; overflow-y: auto; }
   .modal { background: #fff; border-radius: 14px; width: 100%; max-width: 560px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25); }
   .modal.wide { max-width: 860px; }
   .modal-head { display: flex; justify-content: space-between; align-items: center; padding: 16px 20px; border-bottom: 1px solid var(--line); }
   .modal-body { padding: 18px 20px; }
   .modal-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--line); background: #f8fafc; border-radius: 0 0 14px 14px; }
   .embed { position: relative; padding-top: 56.25%; border-radius: 10px; overflow: hidden; background: #000; }
-  .embed iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .embed iframe { position: absolute; top: 0; right: 0; bottom: 0; left: 0; width: 100%; height: 100%; border: 0; }
   .embed.audio { padding-top: 0; height: 120px; background: #f1f5f9; }
   .wa-chat { background: #efeae2; border-radius: 12px; padding: 14px; }
   .wa-bubble { background: #d9fdd3; border-radius: 0 10px 10px 10px; padding: 10px 12px; white-space: pre-wrap; word-break: break-word; font-size: 14px; line-height: 1.45; max-width: 460px; box-shadow: 0 1px 1px rgba(0,0,0,.12); color: #111b21; }
@@ -10347,7 +10348,7 @@ self.onmessage = function (e) {
   .lamp-img img { display: block; max-width: 100%; max-height: 460px; border-radius: 10px; border: 1px solid var(--line); background: #f8fafc; }
   .lamp-img.gagal { display: none; }
   .file-btn { position: relative; overflow: hidden; cursor: pointer; }
-  .file-btn input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
+  .file-btn input[type=file] { position: absolute; top: 0; right: 0; bottom: 0; left: 0; opacity: 0; cursor: pointer; font-size: 0; }
 
   .toasts { position: fixed; right: 16px; bottom: 16px; z-index: 200; display: flex; flex-direction: column; gap: 8px; }
   .toast { background: #0f172a; color: #fff; padding: 10px 14px; border-radius: 10px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2); max-width: 360px; font-size: 13px; }
@@ -10462,11 +10463,11 @@ self.onmessage = function (e) {
   .cbt-ragu { display: inline-flex; align-items: center; gap: 8px; padding: 0 14px; height: 44px; border-radius: 8px; background: var(--accent-soft); border: 1px solid #fde68a; font-weight: 700; color: var(--warn); cursor: pointer; user-select: none; }
   .cbt-ragu input { width: 18px; height: 18px; accent-color: #f59e0b; }
   .cbt-btn-daftar, .cbt-tirai { display: none; }
-  .cbt-layar-kunci { position: fixed; inset: 0; z-index: 60; background: rgba(6, 42, 38, 0.86); display: grid; place-items: center; padding: 20px; }
+  .cbt-layar-kunci { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 60; background: rgba(6, 42, 38, 0.86); display: grid; place-items: center; padding: 20px; }
   .cbt-layar-kunci .card { max-width: 460px; width: 100%; }
   /* "Tampilan siswa": layar siswa di atas editor soal */
   body.tanpa-gulir { overflow: hidden; }
-  .pratinjau-ujian { position: fixed; inset: 0; z-index: 90; overflow: auto; background: var(--bg); overscroll-behavior: contain; }
+  .pratinjau-ujian { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 90; overflow: auto; background: var(--bg); overscroll-behavior: contain; }
   .pratinjau-ujian .cbt-head { position: static; }
   .pratinjau-ujian > .content { max-width: 900px; margin: 0 auto; }
   .cbt-coba { position: sticky; top: 0; z-index: 31; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 48px; padding: 8px 16px; background: var(--accent); color: #422006; font-size: 13px; }
@@ -10542,8 +10543,8 @@ self.onmessage = function (e) {
   .opsi-bantu { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
   .opsi-bantu .check { margin-left: auto; }
   .seg-bs { flex: none; }
-  .seg-bs label { padding: 5px 8px; }
-  .seg-bs label:last-child:has(input:checked) { background: var(--danger); }
+  .seg-bs label > span { padding: 5px 8px; }
+  .seg-bs label:last-child input:checked + span { background: var(--danger); }
   .tabel-bagian .input { height: 34px; }
   .tabel-bagian .input.angka { width: 96px; }
   fieldset.atur-cbt { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px 14px; display: grid; gap: 12px; background: var(--brand-soft); }
@@ -10576,7 +10577,7 @@ self.onmessage = function (e) {
   .pantau-token { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
   .pantau-alat { flex-wrap: wrap; gap: 10px; }
   .pantau-alat .input { height: 32px; }
-  .token-raksasa { font-family: ui-monospace, Menlo, monospace; font-size: clamp(48px, 12vw, 120px); font-weight: 800; letter-spacing: 0.15em; text-align: center; color: var(--brand-dark); padding: 20px 0 30px; word-break: break-all; }
+  .token-raksasa { font-family: ui-monospace, Menlo, monospace; font-size: 72px; font-size: clamp(48px, 12vw, 120px); font-weight: 800; letter-spacing: 0.15em; text-align: center; color: var(--brand-dark); padding: 20px 0 30px; word-break: break-all; }
   .clock.kecil { font-family: ui-monospace, Menlo, monospace; font-weight: 700; font-size: 14px; color: var(--brand-dark); background: var(--brand-soft); padding: 2px 8px; border-radius: 99px; }
   .clock.kecil.low { color: var(--danger); background: var(--danger-soft); }
   details.log-langgar summary { cursor: pointer; list-style: none; }
@@ -10593,13 +10594,13 @@ self.onmessage = function (e) {
     .cbt-body { grid-template-columns: 1fr; padding: 10px; gap: 10px; }
     .cbt-soal { padding: 14px; }
     .cbt-btn-daftar { display: inline-flex; }
-    .cbt-panel { position: fixed; top: 0; right: 0; bottom: 0; width: min(330px, 88vw); max-height: none; border-radius: 0; z-index: 50; transform: translateX(105%); transition: transform 0.2s; }
+    .cbt-panel { position: fixed; top: 0; right: 0; bottom: 0; width: 88vw; max-width: 330px; max-height: none; border-radius: 0; z-index: 50; transform: translateX(105%); transition: transform 0.2s; }
     .cbt-panel.buka { transform: none; box-shadow: 0 0 40px rgba(0, 0, 0, 0.3); }
     .cbt-panel .cbt-tutup { display: inline-flex; }
     .cbt-alat-hp { display: grid; gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
     .cbt-alat-hp .cbt-simpan { color: var(--muted); max-width: none; white-space: normal; }
     .cbt-alat-hp .cbt-simpan.gagal { color: var(--danger); }
-    .cbt-tirai.buka { display: block; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); z-index: 45; }
+    .cbt-tirai.buka { display: block; position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0, 0, 0, 0.35); z-index: 45; }
     .cbt-foot { padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); gap: 6px; }
     .cbt-foot .btn { min-width: 0; flex: 1; padding: 0 8px; }
     .cbt-ragu { padding: 0 10px; }
@@ -10615,6 +10616,13 @@ self.onmessage = function (e) {
     .bs-tombol label { flex: 1; }
     .bs-tombol span { text-align: center; padding: 10px; }
   }
+
+  /* ---------- Browser tanpa jarak (gap) pada flex: Chrome < 84, Safari < 14.1. Kelas tanpa-gap dipasang tandaiTanpaGap di App.html. ---------- */
+  .tanpa-gap .brand > * + *, .tanpa-gap .side-foot > * + *, .tanpa-gap .topbar > * + *, .tanpa-gap .topbar-aksi > * + *, .tanpa-gap .card-head > * + *, .tanpa-gap .check > * + *, .tanpa-gap .list > li > * + *, .tanpa-gap .q-head > * + *, .tanpa-gap .bs-baris > * + *, .tanpa-gap .bs-tombol > * + *, .tanpa-gap .timer > * + *, .tanpa-gap .checklist label > * + *, .tanpa-gap .cbt-head > * + *, .tanpa-gap .cbt-alat > * + *, .tanpa-gap .cbt-kemajuan > * + *, .tanpa-gap .cbt-foot > * + *, .tanpa-gap .cbt-ragu > * + *, .tanpa-gap .cbt-coba > * + *, .tanpa-gap .opsi-edit > * + *, .tanpa-gap .impor-proses > * + *, .tanpa-gap .impor-kepala > * + *, .tanpa-gap .banner-notif > * + *, .tanpa-gap .tabs > * + *, .tanpa-gap .baris-token > * + * { margin-left: 8px; }
+  .tanpa-gap .page-head > *, .tanpa-gap .actions > *, .tanpa-gap .toolbar > *, .tanpa-gap .modal-foot > *, .tanpa-gap .pill-list > *, .tanpa-gap .tambah-soal > *, .tanpa-gap .alat-teks > *, .tanpa-gap .q-alat > *, .tanpa-gap .cbt-soal-head > *, .tanpa-gap .cbt-legenda > *, .tanpa-gap .saring-bahas > *, .tanpa-gap .lamp > *, .tanpa-gap .item-gambar > *, .tanpa-gap .file-kini > *, .tanpa-gap .aksi-server > *, .tanpa-gap .notif-judul > *, .tanpa-gap .hp-cek li > *, .tanpa-gap .hp-coba > *, .tanpa-gap .banner-apk > *, .tanpa-gap .notif-izin > *, .tanpa-gap .bunyi-notif > *, .tanpa-gap .rumus-templat > *, .tanpa-gap .rumus-simbol > *, .tanpa-gap .halaman-alat > *, .tanpa-gap .opsi-bantu > *, .tanpa-gap .kartu-otomatis .card-body > *, .tanpa-gap .cek-impor > *, .tanpa-gap .pantau-token > * { margin-top: 3px; margin-right: 8px; margin-bottom: 3px; }
+  .tanpa-gap .nav a > svg, .tanpa-gap .opt > .huruf, .tanpa-gap .opt:not(.tunggal) > input { margin-right: 10px; }
+  .tanpa-gap .btn:not(.icon) > svg:first-child { margin-right: 6px; }
+  .tanpa-gap .toasts > * + *, .tanpa-gap .menu-aksi > * + *, .tanpa-gap .mcard .card-body > * + * { margin-top: 8px; }
 </style>
   </head>
   <body>
@@ -10709,7 +10717,7 @@ function rpc(action, payload) {
  * Apps Script baru ikut berubah setelah admin menempel kode baru DAN menerapkan versi baru.
  * Nilai ini harus sama dengan package.json & APP.VERSI (diperiksa tes bundel).
  */
-var VERSI_TAMPILAN = '1.13.0';
+var VERSI_TAMPILAN = '1.13.1';
 
 /** Bandingkan dua versi "1.8.0": hasil -1, 0, atau 1. */
 function bandingVersi(a, b) {
@@ -12774,7 +12782,18 @@ function renderNotifPengingat(el, kepala, pasangKepala) {
 }
 
 /* ---------------------------------------------------------------- Mulai */
+/** Browser lama (Chrome < 84, Safari < 14.1) belum mengenal gap pada flex: jaraknya diganti margin (lihat akhir Styles.html). */
+function tandaiTanpaGap() {
+  var d = document.createElement('div');
+  d.style.cssText = 'display:flex;flex-direction:column;row-gap:1px;position:absolute;visibility:hidden';
+  d.appendChild(document.createElement('div'));
+  d.appendChild(document.createElement('div'));
+  document.body.appendChild(d);
+  if (d.scrollHeight !== 1) document.documentElement.classList.add('tanpa-gap');
+  document.body.removeChild(d);
+}
 function mulaiAplikasi() {
+  tandaiTanpaGap();
   var awal = function (hash) {
     var r = parseHash(hash);
     S.route = r;
@@ -14562,7 +14581,7 @@ function bacaZip(buf) {
     var nama = dek.decode(u8.subarray(p + 46, p + 46 + nNama)).replace(/\\/g, '/').replace(/^\/+/, '');
     if (lokal + 30 <= u8.length) {
       var mulai = lokal + 30 + dv.getUint16(lokal + 26, true) + dv.getUint16(lokal + 28, true);
-      isi[nama] = { metode: dv.getUint16(p + 10, true), data: u8.subarray(mulai, mulai + dv.getUint32(p + 20, true)) };
+      isi[nama] = { metode: dv.getUint16(p + 10, true), data: u8.subarray(mulai, mulai + dv.getUint32(p + 20, true)), ukuran: dv.getUint32(p + 24, true) };
     }
     p += 46 + nNama + nEkstra + nKomentar;
   }
@@ -14579,9 +14598,134 @@ function bukaEntriZip(e) {
   if (!e) return Promise.resolve(null);
   if (e.metode === 0) return Promise.resolve(e.data);
   if (e.metode !== 8) return Promise.reject(galatImpor('Metode kompresi file tidak didukung.', 'ZIP'));
-  if (typeof DecompressionStream === 'undefined') return Promise.reject(galatImpor('Peramban ini belum dapat membuka file Office secara langsung.', 'PERAMBAN'));
-  var aliran = new Blob([e.data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Response(aliran).arrayBuffer().then(function (b) { return new Uint8Array(b); });
+  var pembuka = null;
+  try { pembuka = new DecompressionStream('deflate-raw'); } catch (x) { pembuka = null; } // baru ada di Chrome 103, Safari 16.4, Firefox 113
+  if (!pembuka) return new Promise(function (ok) { ok(bukaDeflate(e.data, e.ukuran)); });
+  return new Response(new Blob([e.data]).stream().pipeThrough(pembuka)).arrayBuffer().then(function (b) { return new Uint8Array(b); }, function () {
+    return bukaDeflate(e.data, e.ukuran); // pembuka bawaan menolak dokumen yang berekor data sisa; yang benar-benar rusak → kode 'ZIP'
+  });
+}
+/** Tabel pencarian kode Huffman (kanonis, bit dibalik) dari panjang kodenya → {t: (simbol << 4 | panjang), b: panjang terbesar}. */
+function tabelHuffman(pjg) {
+  var jml = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+  var kodeAwal = [0];
+  var maks = 0;
+  var i;
+  for (i = 0; i < pjg.length; i++) if (pjg[i]) { jml[pjg[i]]++; maks = Math.max(maks, pjg[i]); }
+  for (i = 1; i <= 15; i++) kodeAwal[i] = (kodeAwal[i - 1] + jml[i - 1]) << 1;
+  var t = new Uint16Array(1 << maks);
+  for (i = 0; i < pjg.length; i++) {
+    var p = pjg[i];
+    if (!p) continue;
+    var kode = kodeAwal[p]++;
+    var balik = 0;
+    for (var b = 0; b < p; b++) balik |= ((kode >> b) & 1) << (p - 1 - b);
+    for (; balik < t.length; balik += 1 << p) t[balik] = (i << 4) | p;
+  }
+  return { t: t, b: maks };
+}
+var DEFLATE_PANJANG = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+var DEFLATE_JARAK = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+var DEFLATE_URUTAN = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+/** Buka data DEFLATE (RFC 1951) untuk peramban tanpa DecompressionStream('deflate-raw'). ukuran = perkiraan hasil. */
+function bukaDeflate(src, ukuran) {
+  var out = new Uint8Array(Math.min(Math.max(ukuran || 0, 256), Math.max(65536, src.length * 1100)));
+  var op = 0;
+  var ip = 0;
+  var bit = 0;
+  var nbit = 0;
+  var rusak = function () { throw galatImpor('File tidak dapat dibuka: isi dokumen rusak.', 'ZIP'); };
+  var muat = function (n) {
+    if (op + n <= out.length) return;
+    var b = new Uint8Array(Math.max(out.length * 2, op + n));
+    b.set(out);
+    out = b;
+  };
+  var ambil = function (n) {
+    while (nbit < n) { if (ip >= src.length) rusak(); bit |= src[ip++] << nbit; nbit += 8; }
+    var v = bit & ((1 << n) - 1);
+    bit >>>= n;
+    nbit -= n;
+    return v;
+  };
+  var simbol = function (h) {
+    while (nbit < h.b) { bit |= (ip < src.length ? src[ip] : 0) << nbit; ip++; nbit += 8; }
+    var e = h.t[bit & ((1 << h.b) - 1)];
+    if (!e || ip > src.length + 3) rusak();
+    bit >>>= e & 15;
+    nbit -= e & 15;
+    return e >> 4;
+  };
+  var tetap = null;
+  for (;;) {
+    var akhir = ambil(1);
+    var jenis = ambil(2);
+    var i;
+    if (jenis === 0) { // disimpan tanpa kompresi, mulai di batas byte berikutnya
+      ip -= nbit >> 3;
+      bit = nbit = 0;
+      var n = src[ip] | (src[ip + 1] << 8);
+      ip += 4;
+      if (!(ip + n <= src.length)) rusak();
+      muat(n);
+      out.set(src.subarray(ip, ip + n), op);
+      op += n;
+      ip += n;
+    } else if (jenis === 3) rusak();
+    else {
+      var huruf;
+      var jarak;
+      if (jenis === 1) {
+        if (!tetap) {
+          var a = [];
+          for (i = 0; i < 288; i++) a.push(i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8);
+          var d = [];
+          for (i = 0; i < 30; i++) d.push(5);
+          tetap = { huruf: tabelHuffman(a), jarak: tabelHuffman(d) };
+        }
+        huruf = tetap.huruf;
+        jarak = tetap.jarak;
+      } else {
+        var nh = ambil(5) + 257;
+        var nj = ambil(5) + 1;
+        var nk = ambil(4) + 4;
+        var pk = [];
+        for (i = 0; i < 19; i++) pk.push(0);
+        for (i = 0; i < nk; i++) pk[DEFLATE_URUTAN[i]] = ambil(3);
+        var hk = tabelHuffman(pk);
+        var pjg = [];
+        while (pjg.length < nh + nj) {
+          var s = simbol(hk);
+          if (s < 16) { pjg.push(s); continue; }
+          if (s === 16 && !pjg.length) rusak();
+          var isi = s === 16 ? pjg[pjg.length - 1] : 0;
+          for (var ul = s === 16 ? 3 + ambil(2) : s === 17 ? 3 + ambil(3) : 11 + ambil(7); ul > 0; ul--) pjg.push(isi);
+        }
+        if (pjg.length > nh + nj) rusak();
+        huruf = tabelHuffman(pjg.slice(0, nh));
+        jarak = tabelHuffman(pjg.slice(nh));
+      }
+      for (;;) {
+        var c = simbol(huruf);
+        if (c < 256) {
+          if (op >= out.length) muat(1);
+          out[op++] = c;
+          continue;
+        }
+        if (c === 256) break;
+        c -= 257;
+        if (c > 28) rusak();
+        var pj = DEFLATE_PANJANG[c] + (c < 8 || c === 28 ? 0 : ambil((c - 4) >> 2));
+        var j = simbol(jarak);
+        if (j > 29) rusak();
+        var mundur = DEFLATE_JARAK[j] + (j < 4 ? 0 : ambil((j - 2) >> 1));
+        if (mundur > op) rusak();
+        muat(pj);
+        for (; pj > 0; pj--, op++) out[op] = out[op - mundur];
+      }
+    }
+    if (akhir) return out.subarray(0, op);
+  }
 }
 function xmlZip(zip, nama) {
   return bukaEntriZip(entriZip(zip, nama)).then(function (u) {
@@ -16491,7 +16635,7 @@ function bacaFileSoal(f, kabar) {
   var eks = eksFileImpor(f.name);
   return bacaBufferImpor(f).then(function (buf) {
     var jenis = jenisIsiImpor(buf, eks);
-    var server = function (e) { return function (g) { if (g && ['PERAMBAN', 'ZIP', 'DOCX', 'DOC', 'DOCLAMA', 'PDFJS'].indexOf(g.kode) < 0) throw g; return konversiFileSoal(f, e, kabar, g); }; };
+    var server = function (e) { return function (g) { if (g && ['ZIP', 'DOCX', 'DOC', 'DOCLAMA', 'PDFJS'].indexOf(g.kode) < 0) throw g; return konversiFileSoal(f, e, kabar, g); }; };
     if (jenis === 'docx') return bacaDocx(buf, { sumber: 'docx' }).catch(server('docx'));
     if (jenis === 'xlsx') return bacaXlsx(buf);
     if (jenis === 'pdf') return bacaPdfSoal(buf, kabar).catch(server('pdf'));
@@ -16717,9 +16861,7 @@ function ocrHalamanSoal(dok, perlu, kabar, semua) {
 /** Jawaban server {docx} atau {teks} → baris-baris dokumen (gambar halaman yang ikut tersalin diabaikan). */
 function barisHasilKonversi(r) {
   if (!r.docx) return barisTeksImpor(r.teks || '');
-  return bacaDocx(bytesBase64(r.docx), { sumber: 'gambar' }).then(function (d) { return d.baris; }, function (e) {
-    throw e.kode === 'PERAMBAN' ? galatImpor('Browser ini belum dapat membaca hasil konversi. Perbarui browser Anda (Chrome/Safari terbaru), lalu coba lagi.', 'PERAMBAN') : e;
-  });
+  return bacaDocx(bytesBase64(r.docx), { sumber: 'gambar' }).then(function (d) { return d.baris; });
 }
 function bytesBase64(b64) {
   var bin = atob(b64);
@@ -16870,9 +17012,21 @@ var janjiPdfJs = null;
 /** Alamat lengkap folder pdf.js. (Tidak dapat dititipkan pada objek pustakanya: namespace modul tidak dapat ditambahi.) */
 function dasarPdfJs() { return new URL(ALAMAT_PUSTAKA + 'pdfjs/', document.baseURI).href; }
 
-/** Muat pdf.js sekali (±1,9 MB, hanya saat file PDF dibaca). Gagal → kode 'PDFJS' agar pemanggil memakai cara lain. */
+/** Apakah peramban mengenal sintaks pdf.js (blok static: Chrome 94, Safari 16.4, Firefox 93)? Dicoba lewat skrip kecil, tanpa mengunduh pustakanya. */
+function kenalSintaksPdfJs() {
+  var s = document.createElement('script');
+  s.textContent = '{ class A { static { window.nuraSintaksPdf = true; } } }';
+  document.head.appendChild(s);
+  document.head.removeChild(s);
+  return !!window.nuraSintaksPdf;
+}
+/**
+ * Muat pdf.js sekali (±1,9 MB, hanya saat file PDF dibaca). tambalan.js melengkapi fungsi yang belum ada di Chrome < 119
+ * dan Safari < 17.4. Gagal → kode 'PDFJS' agar pemanggil memakai cara lain.
+ */
 function muatPdfJs() {
   if (janjiPdfJs) return janjiPdfJs;
+  if (!kenalSintaksPdfJs()) return Promise.reject(galatImpor('Pembaca PDF belum didukung browser ini. Perbarui browser Anda (Chrome/Safari terbaru).', 'PDFJS'));
   janjiPdfJs = new Promise(function (ok, gagal) {
     if (!ALAMAT_PUSTAKA) { gagal(galatImpor('Pembaca PDF tidak tersedia di halaman ini.', 'PDFJS')); return; }
     var dasar = dasarPdfJs();
@@ -16884,18 +17038,18 @@ function muatPdfJs() {
       delete window.nuraPdfSiap;
       if (e) gagal(galatImpor('Pembaca PDF tidak dapat dimuat (' + e + ').', 'PDFJS'));
     };
-    // Peramban lama gagal mengurai pustaka modern: galatnya muncul di window, bukan di elemen skrip.
-    var diJendela = function (e) { if (String((e && e.filename) || '').indexOf(dasar) === 0) tutup('peramban belum mendukung'); };
+    // Pustaka yang gagal diurai atau dijalankan: galatnya muncul di window, bukan di elemen skrip.
+    var diJendela = function (e) { if (String((e && e.filename) || '').indexOf(dasar) === 0) tutup('browser ini belum mendukungnya; perbarui browser Anda'); };
     window.nuraPdfSiap = function (lib) {
       tutup();
-      lib.GlobalWorkerOptions.workerSrc = dasar + 'pdf.worker.min.js';
+      lib.GlobalWorkerOptions.workerSrc = dasar + 'pekerja.js';
       ok(lib);
     };
     window.addEventListener('error', diJendela);
     batas = setTimeout(function () { tutup('koneksi terlalu lambat'); }, 60000);
     s.type = 'module';
-    s.onerror = function () { tutup('koneksi internet atau peramban'); };
-    s.textContent = 'import * as p from ' + JSON.stringify(dasar + 'pdf.min.js') + '; window.nuraPdfSiap(p);';
+    s.onerror = function () { tutup('periksa koneksi internet, atau perbarui browser Anda'); };
+    s.textContent = 'import ' + JSON.stringify(dasar + 'tambalan.js') + '; import * as p from ' + JSON.stringify(dasar + 'pdf.min.js') + '; window.nuraPdfSiap(p);';
     document.head.appendChild(s);
   });
   janjiPdfJs.catch(function () { janjiPdfJs = null; });
@@ -18176,7 +18330,19 @@ function polaUlangPdf(halaman) {
 function bacaPdf(buf, kabar) {
   kabar = kabar || function () {};
   kabar('Membuka PDF…');
-  return bukaPdf(buf).then(function (x) { return bacaDokumenPdf(x.lib, x.dok, kabar); });
+  return bukaPdf(buf).then(function (x) { return bacaDokumenPdf(x.lib, x.dok, kabar); }).catch(function (e) { throw galatPdf(e); });
+}
+/**
+ * Galat pembaca PDF → pesan untuk pengguna. Yang bukan salah filenya (fungsi yang belum ada di peramban, pekerja gagal
+ * dimuat, dsb.) diberi kode 'PDFJS' agar pembacaannya dialihkan ke Google Drive.
+ */
+function galatPdf(e) {
+  if (e && e.kode) return e;
+  var nama = (e && e.name) || '';
+  if (nama === 'PasswordException') return galatImpor('PDF ini dikunci dengan kata sandi. Buka dulu kuncinya (mis. cetak ulang sebagai PDF), lalu unggah lagi.', 'SANDI');
+  if (nama === 'InvalidPDFException') return galatImpor('PDF tidak dapat dibuka: file rusak atau bukan PDF.', 'PDF');
+  if (window.console && console.warn) console.warn('Pembaca PDF gagal:', e);
+  return galatImpor('PDF tidak dapat dibaca di browser ini. Perbarui browser Anda (Chrome/Safari terbaru), atau buka LMS dari perangkat lain.', 'PDFJS');
 }
 /** Buka PDF tanpa mengurai isinya → {lib, dok}. */
 function bukaPdf(buf) {
@@ -18184,11 +18350,8 @@ function bukaPdf(buf) {
     var dasar = dasarPdfJs();
     return lib.getDocument({ data: new Uint8Array(buf), fontExtraProperties: true, wasmUrl: dasar + 'wasm/', standardFontDataUrl: dasar + 'fonts/', useSystemFonts: true, verbosity: 0 }).promise.then(function (dok) {
       return { lib: lib, dok: dok };
-    }, function (e) {
-      if (e && e.name === 'PasswordException') throw galatImpor('PDF ini dikunci dengan kata sandi. Buka dulu kuncinya (mis. cetak ulang sebagai PDF), lalu unggah lagi.', 'SANDI');
-      throw galatImpor('PDF tidak dapat dibuka: file rusak atau bukan PDF.', 'PDF');
     });
-  });
+  }).catch(function (e) { throw galatPdf(e); });
 }
 function bacaDokumenPdf(lib, dok, kabar) {
   var mentah = [];

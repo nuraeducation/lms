@@ -68,6 +68,15 @@ test("cekVersi: memeriksa versi yang DITERAPKAN di alamat server aplikasi, bukan
   assert.match(g.ui.alerts.at(-1).msg, /tidak dapat diperiksa: HTTP 403/);
 });
 
+test("gaya tampilan & skrip tetap dikenal browser lama (HP dan laptop yang tidak lagi menerima pembaruan)", () => {
+  // Pemilih/properti berikut baru dikenal Chrome 87–105+: aturan yang memuatnya diabaikan utuh oleh browser lama.
+  const css = fs.readFileSync(new URL("../src/Styles.html", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.deepEqual(css.match(/:has\(|:is\(|:where\(|[;{\s]inset:|\d(?:dvh|svh|lvh)\b|@container|@layer|color-mix\(/g) || [], []);
+  // Regex lookbehind membuat seluruh skrip gagal diurai di Safari < 16.4.
+  const app = fs.readFileSync(DIST + "/Index.html", "utf8");
+  assert.equal(/\(\?<[=!]/.test(app), false);
+});
+
 test("cekVersi: mendeteksi kode LMS lama di file lain yang menimpa kode baru", () => {
   const g = createGas({ bundle: true, withUi: true });
   seedDemo(g);

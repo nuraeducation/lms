@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import { startDevServer } from "./dev-server.mjs";
+import { docxDariTeks } from "./docx-tulis.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -332,5 +333,86 @@ describe("CBT otomatis dari file soal (E2E)", () => {
     assert.deepEqual(hp.errors, []);
     assert.deepEqual(tp.errors, []);
     await hp.context().close();
+  });
+
+  describe("browser lama & pustaka dari situs lain", () => {
+    /** Fungsi yang belum ada di Chrome 95 / Safari 16.4, dihapus sebelum skrip halaman berjalan. */
+    const HAPUS = `(function (g) {
+      delete Promise.withResolvers; delete Array.prototype.findLast; delete Array.prototype.toSpliced; delete ArrayBuffer.prototype.transferToFixedLength;
+      delete Response.prototype.bytes; delete Blob.prototype.bytes; delete g.structuredClone; delete g.DecompressionStream;
+    })(self);\n`;
+    const DOCX = docxDariTeks("ULANGAN KIMIA\n1. Lambang unsur besi adalah ....\nA. Fe\nB. Au\n2. Lambang unsur emas adalah ....\nA. Fe\nB. Au\nKUNCI JAWABAN\n1. A 2. B");
+    const drive = () => srv.g.driveApi.permintaan.filter((x) => /drive\/v3/.test(x.url)).length;
+    const konversi = "1. Ibu kota Jepang adalah ....\nA. Tokyo\nB. Kyoto\n2. Ibu kota Mesir adalah ....\nA. Kairo\nB. Giza\n3. Ibu kota Peru adalah ....\nA. Lima\nB. Quito\nKUNCI\n1. A 2. A 3. A";
+
+    /** Halaman baru dengan peramban tiruan → jumlah soal yang terbaca dari sebuah file. */
+    async function peramban({ awal, tambalan } = {}) {
+      const page = await halaman({ width: 1280, height: 860 });
+      page.tambalan = 0;
+      if (tambalan !== undefined) {
+        // Pekerja (worker) pdf.js punya lingkungan sendiri: fungsinya dihapus lewat file pertama yang dimuatnya.
+        await page.route("**/pustaka/pdfjs/tambalan.js", (r) => { page.tambalan++; return r.fulfill({ contentType: "text/javascript", headers: { "Access-Control-Allow-Origin": "*" }, body: tambalan }); });
+      }
+      if (awal) await page.addInitScript(awal);
+      await page.goto(srv.url);
+      await masuk(page, "rina", "trainer123");
+      page.baca = async (file) => {
+        await daftar(page);
+        await page.setInputFiles("#file-cbt", file);
+        await hasil(page);
+        return [await page.locator("#daftar-soal > .q").count(), (await page.locator("#daftar-soal [data-kunci]:checked").evaluateAll((x) => x.map((y) => "ABCDE"[y.dataset.kunci]).join("")))];
+      };
+      return page;
+    }
+    const ISI_TAMBALAN = fs.readFileSync(new URL("../pages/pustaka/pdfjs/tambalan.js", import.meta.url), "utf8");
+    const file = { name: "kimia.docx", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: DOCX };
+
+    it("Chrome 95 / Safari 16.4 tiruan: PDF & Word dibaca langsung berkat fungsi pengganti", async () => {
+      const sebelum = drive();
+      const page = await peramban({ awal: HAPUS, tambalan: HAPUS + ISI_TAMBALAN });
+      assert.deepEqual(await page.evaluate(() => [typeof Promise.withResolvers, typeof DecompressionStream, typeof Blob.prototype.bytes]), ["undefined", "undefined", "undefined"]);
+      assert.deepEqual(await page.baca(berkas("ulangan-ipa.pdf")), [7, "BCCBCB"]);
+      assert.equal(page.tambalan, 2, "dimuat di halaman dan di pekerja pdf.js");
+      assert.deepEqual(await page.baca(file), [2, "AB"]);
+      assert.equal(drive(), sebelum, "tanpa Google Drive");
+      assert.deepEqual(page.errors, []);
+      await page.context().close();
+    });
+
+    it("pustaka PDF tidak dapat berjalan: dibaca lewat Google Drive; hasil .docx-nya dibuka tanpa DecompressionStream", async () => {
+      srv.g.driveApi.ocr = () => konversi;
+      const page = await peramban({ awal: HAPUS, tambalan: HAPUS }); // fungsi penggantinya tidak ada
+      assert.deepEqual(await page.baca(berkas("ulangan-ipa.pdf")), [3, "AAA"]);
+      await page.context().close();
+
+      // Sintaksnya pun tidak dikenal (Chrome < 94, Safari < 16.4): pustakanya bahkan tidak diunduh.
+      const lama = await peramban({ awal: HAPUS });
+      const diunduh = [];
+      lama.on("request", (r) => /\/pustaka\/pdfjs\//.test(r.url()) && diunduh.push(r.url()));
+      await lama.evaluate(() => { window.kenalSintaksPdfJs = () => false; });
+      assert.deepEqual(await lama.baca(berkas("ulangan-ipa.pdf")), [3, "AAA"]);
+      assert.deepEqual(diunduh, []);
+      assert.deepEqual(lama.errors, []);
+      await lama.context().close();
+      srv.g.driveApi.ocr = null;
+    });
+
+    it("tanpa pekerja berjenis modul (Firefox < 114) dan dengan pustaka dari situs lain (halaman Apps Script)", async () => {
+      const sebelum = drive();
+      const page = await peramban({ awal: "window.Worker = function () { throw new TypeError('module worker'); };" });
+      assert.deepEqual(await page.baca(berkas("ulangan-ipa.pdf")), [7, "BCCBCB"]);
+      await page.context().close();
+
+      const lain = srv.url.replace("localhost", "127.0.0.1") + "/pustaka/";
+      const gas = await peramban({ awal: `Object.defineProperty(window, "NURA_PUSTAKA", { value: ${JSON.stringify(lain)}, writable: false });` });
+      const asal = new Set();
+      gas.on("request", (r) => /\/pustaka\//.test(r.url()) && asal.add(new URL(r.url()).hostname));
+      assert.deepEqual(await gas.baca(berkas("matematika-rumus.pdf")), [6, "AAAAAA"]);
+      await gas.locator("#daftar-soal .pratinjau-soal .katex").first().waitFor();
+      assert.deepEqual([...asal], ["127.0.0.1"]);
+      assert.equal(drive(), sebelum, "tanpa Google Drive");
+      assert.deepEqual(gas.errors, []);
+      await gas.context().close();
+    });
   });
 });
