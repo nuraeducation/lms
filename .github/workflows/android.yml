@@ -60,11 +60,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       # Build "uji" = kode dan pengoptimalan (R8) yang sama dengan rilis, ditambah pintu uji .UjiDebug (src/uji, tidak ada
-      # di APK rilis).
+      # di APK rilis). Lint tidak diulang di sini: sudah dijalankan penuh di pekerjaan "rilis" (lintRelease).
       # Tampilan LMS dibuka dari server uji di komputer ini (uji-push-android.mjs), bukan dari GitHub Pages.
       - name: Susun APK uji
         working-directory: google-apps-script/android
-        run: ./gradlew --no-daemon assembleUji -PnuraUjiLokal=http://127.0.0.1:8377
+        run: ./gradlew --no-daemon assembleUji -x lintVitalUji -PnuraUjiLokal=http://127.0.0.1:8377
 
       - name: Aktifkan akselerasi emulator (KVM)
         run: |
