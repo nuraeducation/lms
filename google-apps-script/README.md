@@ -496,6 +496,10 @@ Bila halaman bertombol tidak terbuka, langkah yang sama dapat dijawab langsung d
 
 Tidak perlu dilakukan bila [pembaruan otomatis](#pembaruan-otomatis-sekali-atur-bisa-dari-hp) sudah aktif.
 
+**Dari HP:** buka [`nuraeducation.github.io/lms/kode.html`](https://nuraeducation.github.io/lms/kode.html). Halaman itu menyalin `Kode.gs` dengan satu ketukan dan memuat langkahnya. Untuk aplikasi Android dan GitHub Pages cukup `Kode.gs`; `Index.html` hanya dipakai bila LMS dibuka lewat alamat `script.google.com/…/exec`.
+
+**Muncul "Maaf, saat ini tidak dapat membuka file" di script.google.com?** Biasanya karena beberapa akun Google masuk di browser yang sama. Buka `script.google.com/home` di tab samaran dan masuk dengan akun pemasang LMS saja.
+
 Tempel ulang [`google-apps-script/dist/Kode.gs`](dist/Kode.gs) dan [`google-apps-script/dist/Index.html`](dist/Index.html) (klik **Copy raw file** untuk menyalin semuanya), simpan, lalu **Terapkan → Kelola penerapan → ✏️ → Versi: Versi baru → Terapkan**. URL tetap sama. Data lama aman: tab dan kolom baru ditambahkan otomatis.
 
 **Dari versi 1.0 ke 1.1** (lampiran & WhatsApp): setelah menempel kode, jalankan fungsi **`setup`** sekali dari editor dan **berikan izin baru** *"Terhubung ke layanan eksternal"*. Izin ini dibutuhkan untuk mengirim WhatsApp. Tanpa langkah ini, pengiriman WhatsApp akan gagal karena izin belum diberikan.
@@ -749,6 +753,7 @@ tools/build-pages.mjs menyusun pages/dist/ (tampilan GitHub Pages; alamat server
 assets/             logo asli Nura Education (sumber semua turunan logo)
 tools/buat-logo.mjs membuat src/Logo.html, ikon GitHub Pages, ikon aplikasi Android & iPhone dari logo asli (jalankan bila logo berganti)
 pages/static/       favicon & ikon aplikasi untuk GitHub Pages (hasil tools/buat-logo.mjs)
+pages/kode.html     halaman menyalin Kode.gs/Index.html dari HP (pembaruan manual), terbit sebagai kode.html
 pages/sw-push.js    penerima notifikasi push di service worker GitHub Pages (disisipkan ke sw.js oleh tools/build-pages.mjs)
 android/            aplikasi Android (Java, WebView) yang membuka tampilan GitHub Pages; tes unit di app/src/test
 ios/                aplikasi iPhone (Swift, WKWebView; proyek XcodeGen project.yml); tes unit & uji tampilan

@@ -93,6 +93,7 @@ test("lewat halaman web: izin → proyek → server diperbarui → secret GitHub
   await u.jawab(s, u.izin(s));
 
   s = await u.tugas("Pilih proyek");
+  assert.equal(s.tugas.tautan.url, "https://script.google.com/home?authuser=pemilik%40contoh.id");
   await u.jawab(s, "https://docs.google.com/spreadsheets/d/1abcabcabcabcabcabcabcabcabcabcabcabcabc/edit");
   s = await u.tugas("Pilih proyek", (x) => /Spreadsheet/.test(x.galat));
   await u.jawab(s, TAUTAN);

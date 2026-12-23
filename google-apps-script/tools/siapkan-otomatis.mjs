@@ -304,17 +304,22 @@ async function izinGoogle({ papan, tmp, clasp, ambil }) {
 
 /** Langkah 2: proyek yang benar-benar menjalankan LMS. */
 async function pilihProyek({ papan, token, alamat, ambil }) {
+  const saya = await ambil("https://www.googleapis.com/oauth2/v2/userinfo", { headers: { Authorization: "Bearer " + token } })
+    .then((r) => r.json())
+    .catch(() => ({}));
+  // Bila beberapa akun Google masuk di browser yang sama, Apps Script sering membuka akun yang salah.
+  const daftar = "https://script.google.com/home" + (saya.email ? "?authuser=" + encodeURIComponent(saya.email) : "");
   let galat = "";
   for (;;) {
     const j = await papan.tanya({
       judul: "Pilih proyek Apps Script LMS",
       galat,
       petunjuk: [
-        "Ketuk tombol biru. Daftar proyek Apps Script Anda akan terbuka.",
+        "Ketuk tombol biru. Daftar proyek Apps Script Anda akan terbuka. Bila muncul \"Maaf, saat ini tidak dapat membuka file\", buka script.google.com/home di tab samaran dan masuk dengan akun LMS saja.",
         "Ketuk proyek LMS, sampai kodenya (Kode.gs) terlihat.",
         "Salin alamat halaman itu dari kotak alamat browser, lalu tempel di bawah ini.",
       ],
-      tautan: { teks: "Buka daftar proyek", url: "https://script.google.com/home" },
+      tautan: { teks: "Buka daftar proyek", url: daftar },
       isian: "Tempel tautan proyek di sini",
     });
     if (/^ganti$/i.test(j)) return null;
@@ -325,9 +330,6 @@ async function pilihProyek({ papan, token, alamat, ambil }) {
     for (;;) {
       try {
         const { proyek } = await periksaProyek(api, alamat);
-        const saya = await ambil("https://www.googleapis.com/oauth2/v2/userinfo", { headers: { Authorization: "Bearer " + token } })
-          .then((r) => r.json())
-          .catch(() => ({}));
         const pembuat = proyek.creator?.email;
         // Aplikasi web berjalan atas nama akun yang memasangnya: akun lain bisa membuat LMS kehilangan akses ke datanya.
         if (pembuat && saya.email && pembuat.toLowerCase() !== saya.email.toLowerCase()) {

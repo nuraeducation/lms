@@ -410,6 +410,33 @@ describe("Versi GitHub Pages (E2E lintas origin)", () => {
     await ctx.close();
   });
 
+  it("kode.html: Kode.gs & Index.html tersalin utuh dengan satu ketukan, dan tidak menjadi cadangan luring LMS", async () => {
+    const ctx = await browser.newContext({ viewport: { width: 412, height: 839 }, permissions: ["clipboard-read", "clipboard-write"] });
+    const page = await ctx.newPage();
+    const galat = [];
+    page.on("pageerror", (e) => galat.push(e.message));
+    page.on("console", (m) => m.type() === "error" && galat.push(m.text()));
+    await page.goto(web.url);
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload();
+    await page.goto(new URL("kode.html", web.url).href);
+    for (const [tombol, berkas] of [["Salin Kode.gs", "Kode.gs"], ["Salin Index.html", "Index.html"]]) {
+      if (berkas === "Index.html") await page.locator("summary").click();
+      await page.getByRole("button", { name: tombol }).click();
+      await page.getByText("✓ " + berkas + " tersalin").waitFor();
+      const isi = await page.evaluate(() => navigator.clipboard.readText());
+      assert.ok(isi === fs.readFileSync(path.join(ROOT, "dist", berkas), "utf8"), berkas + " utuh");
+    }
+    const versi = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
+    assert.ok((await page.locator("main").innerText()).includes("Nura LMS v" + versi));
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "muat di layar HP");
+    const cadangan = await page.evaluate(async () => (await caches.match("./")).text());
+    assert.ok(cadangan.includes("NURA_CONFIG"), "cadangan luring tetap halaman LMS");
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, "kode.png"), fullPage: true });
+    assert.deepEqual(galat, []);
+    await ctx.close();
+  });
+
   it("alamat server belum diatur atau server tidak terjangkau: petunjuk tampil", async () => {
     const kosong = await serverStatis(susunPages(""));
     const page = await halaman(kosong.url);

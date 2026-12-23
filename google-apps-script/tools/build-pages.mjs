@@ -111,6 +111,19 @@ fs.rmSync(keluaran, { recursive: true, force: true });
 fs.mkdirSync(keluaran, { recursive: true });
 fs.writeFileSync(path.join(keluaran, "index.html"), html);
 for (const f of fs.readdirSync(statis)) fs.copyFileSync(path.join(statis, f), path.join(keluaran, f));
+
+// ------------------------------------------------------------------ kode.html: menyalin kode server dari HP
+fs.mkdirSync(path.join(keluaran, "kode"), { recursive: true });
+fs.copyFileSync(path.join(root, "dist/Kode.gs"), path.join(keluaran, "kode/Kode.txt"));
+fs.copyFileSync(path.join(root, "dist/Index.html"), path.join(keluaran, "kode/Index.txt"));
+const idServer = /\/s\/([A-Za-z0-9_-]+)\/exec$/.exec(apiUrl)?.[1] || "";
+fs.writeFileSync(
+  path.join(keluaran, "kode.html"),
+  fs
+    .readFileSync(path.join(root, "pages/kode.html"), "utf8")
+    .replaceAll("__VERSI__", JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version)
+    .replaceAll("__PENERAPAN__", idServer ? "…" + idServer.slice(-8) : "yang dipakai LMS"),
+);
 fs.writeFileSync(
   path.join(keluaran, "manifest.webmanifest"),
   JSON.stringify(
@@ -138,7 +151,7 @@ fs.writeFileSync(
 // koneksi, sehingga ikon di layar utama tetap terbuka dan menampilkan pesan "Gagal terhubung" beserta tombol coba lagi.
 // Permintaan ke server Apps Script (origin lain) tidak pernah disentuh.
 const versiCache = crypto.createHash("sha256");
-for (const f of fs.readdirSync(keluaran).sort()) versiCache.update(f).update(fs.readFileSync(path.join(keluaran, f)));
+for (const f of fs.readdirSync(keluaran).filter((f) => fs.statSync(path.join(keluaran, f)).isFile()).sort()) versiCache.update(f).update(fs.readFileSync(path.join(keluaran, f)));
 const INTI = ["./", "manifest.webmanifest", ...fs.readdirSync(statis).filter((f) => f.endsWith(".png")).sort()];
 // Penerima notifikasi push (lihat pages/sw-push.js & src/18_Push.js).
 const swPush = fs.readFileSync(path.join(root, "pages/sw-push.js"), "utf8");
@@ -157,6 +170,7 @@ self.addEventListener("activate", (e) => {
       .then(() => self.clients.claim()),
   );
 });
+const BERANDA = ["./", "index.html"].map((x) => new URL(x, self.location).pathname);
 self.addEventListener("fetch", (e) => {
   const r = e.request;
   if (r.method !== "GET" || new URL(r.url).origin !== location.origin) return;
@@ -164,7 +178,8 @@ self.addEventListener("fetch", (e) => {
     e.respondWith(
       fetch(r)
         .then((res) => {
-          if (res.ok) { const salinan = res.clone(); caches.open(CACHE).then((c) => c.put("./", salinan)); }
+          // Hanya halaman LMS yang disimpan sebagai cadangan, bukan halaman lain (mis. kode.html).
+          if (res.ok && BERANDA.includes(new URL(r.url).pathname)) { const salinan = res.clone(); caches.open(CACHE).then((c) => c.put("./", salinan)); }
           return res;
         })
         .catch(() => caches.match("./")),

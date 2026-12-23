@@ -1,0 +1,94 @@
+<!doctype html>
+<!-- Halaman bantu memperbarui server secara manual dari HP: menyalin Kode.gs / Index.html dengan satu ketukan.
+     Disusun ke GitHub Pages (kode.html) oleh tools/build-pages.mjs; __VERSI__ dan __PENERAPAN__ diisi saat disusun. -->
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<link rel="icon" href="favicon-32.png">
+<title>Salin kode server Nura LMS</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.55 system-ui, sans-serif; background: #f5f8f8; color: #0f172a; }
+  main { max-width: 600px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  p { margin: 0 0 14px; }
+  ol { margin: 0; padding: 0; list-style: none; counter-reset: n; display: grid; gap: 12px; }
+  ol > li { counter-increment: n; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; }
+  ol > li > b:first-child::before { content: counter(n) ". "; }
+  li > div { margin-top: 4px; }
+  code { background: #eef2f2; border-radius: 5px; padding: 1px 5px; overflow-wrap: anywhere; }
+  button { display: block; width: 100%; min-height: 50px; margin-top: 12px; padding: 12px; border: 0; border-radius: 10px; background: #146d5e; color: #fff; font: inherit; font-weight: 700; }
+  button.kedua { background: #e6f4f1; color: #0b3d35; }
+  button:disabled { opacity: .55; }
+  .hasil { margin-top: 8px; font-size: 14px; color: #065f46; }
+  .hasil.galat { color: #991b1b; }
+  details { margin-top: 16px; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; }
+  summary { font-weight: 700; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Memperbarui server LMS dari HP</h1>
+  <p>Versi <b>__VERSI__</b>. Cukup <b>Kode.gs</b> yang diganti. Pakai Chrome.</p>
+  <ol>
+    <li><b>Buka Apps Script di tab samaran</b>
+      <div>Chrome → <b>⋮</b> → <b>Tab Samaran baru</b>. Ketik <code>script.google.com/home</code>, lalu masuk dengan akun Google pemasang LMS saja. Buka proyek LMS. Bila tampilannya sempit: <b>⋮</b> → <b>Situs desktop</b>.</div></li>
+    <li><b>Salin kodenya di sini</b>
+      <button type="button" data-berkas="kode/Kode.txt" data-nama="Kode.gs" disabled>Memuat Kode.gs…</button>
+      <div class="hasil" role="status"></div></li>
+    <li><b>Tempel ke file baru</b>
+      <div>Kembali ke tab samaran. Di samping <b>File</b>, ketuk <b>＋ → Skrip</b> dan beri nama <code>KodeBaru</code>. Hapus tiga baris contoh di dalamnya, lalu tekan lama → <b>Tempel</b>. Baris atasnya harus memuat <code>Nura LMS v__VERSI__</code>.</div></li>
+    <li><b>Hapus file kode yang lama</b>
+      <div>Ketuk <b>⋮</b> di samping <code>Kode.gs</code> yang lama → <b>Hapus</b>. Biarkan <code>Index.html</code>. Lalu ketuk <b>Simpan</b> (ikon disket).</div></li>
+    <li><b>Terapkan versi baru</b>
+      <div><b>Terapkan → Kelola penerapan</b> → pilih yang ID-nya berakhiran <code>__PENERAPAN__</code> → <b>✏️</b> → Versi: <b>Versi baru</b> → <b>Terapkan</b>. Jangan pilih <i>Penerapan baru</i>, karena alamatnya akan berubah.</div></li>
+    <li><b>Periksa</b>
+      <div>Tutup lalu buka lagi Nura LMS sebagai admin. Peringatan kuning hilang bila server sudah diperbarui.</div></li>
+  </ol>
+  <details>
+    <summary>Perlu Index.html juga?</summary>
+    <div>Hanya bila LMS dibuka lewat alamat <code>script.google.com/…/exec</code>. Aplikasi Android dan <code>nuraeducation.github.io/lms</code> tidak memakainya.</div>
+    <button type="button" class="kedua" data-berkas="kode/Index.txt" data-nama="Index.html" disabled>Memuat Index.html…</button>
+    <div class="hasil" role="status"></div>
+  </details>
+</main>
+<script>
+(function () {
+  function salinLama(teks) {
+    var t = document.createElement('textarea');
+    t.value = teks; t.readOnly = true; t.style.position = 'fixed'; t.style.opacity = '0';
+    document.body.appendChild(t); t.select(); t.setSelectionRange(0, teks.length);
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    t.remove();
+    return ok ? Promise.resolve() : Promise.reject(new Error('ditolak browser'));
+  }
+  function salin(teks) {
+    return navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(teks).catch(function () { return salinLama(teks); }) : salinLama(teks);
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-berkas]'), function (b) {
+    var nama = b.getAttribute('data-nama'), hasil = b.nextElementSibling;
+    function tulis(t, galat) { hasil.className = 'hasil' + (galat ? ' galat' : ''); hasil.textContent = t; }
+    fetch(b.getAttribute('data-berkas') + '?v=__VERSI__', { cache: 'no-cache' }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.text();
+    }).then(function (teks) {
+      b.textContent = 'Salin ' + nama;
+      b.disabled = false;
+      b.onclick = function () {
+        salin(teks).then(function () {
+          tulis('✓ ' + nama + ' tersalin (' + teks.length.toLocaleString('id-ID') + ' karakter). Langsung tempel, jangan menyalin teks lain dulu.');
+        }, function (e) { tulis('Gagal menyalin: ' + e.message, true); });
+      };
+    }).catch(function (e) {
+      b.textContent = nama + ' gagal dimuat';
+      tulis('Periksa internet, lalu muat ulang halaman ini. (' + e.message + ')', true);
+    });
+  });
+})();
+</script>
+</body>
+</html>
