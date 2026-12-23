@@ -79,7 +79,8 @@ public class MainActivity extends Activity {
      */
     private static final String JS_SESI = "(function(){try{var c=window.NURA_CONFIG||{};window.NuraHP=%s;"
             + "try{window.dispatchEvent(new Event('nurahp'));}catch(e){}"
-            + "return JSON.stringify({t:localStorage.getItem('nura_lms_token')||'',a:c.apiUrl||'',"
+            + "if(!c.apiUrl)return '';" // baru mulai dimuat, atau bukan halaman LMS: keadaan login belum diketahui
+            + "return JSON.stringify({t:localStorage.getItem('nura_lms_token')||'',a:c.apiUrl,"
             + "u:String((window.S&&S.user&&S.user.id)||''),h:localStorage.getItem('nura_lms_habis')||''});}catch(e){return '';}})()";
     private static final String STATUS_CADANGAN = "{\"notifikasi\":true,\"izin\":false}";
     private static final String JS_BUKA_NOTIFIKASI = "(function(){if(window.S&&S.user&&typeof go==='function'){go('notifikasi',{});}else{location.hash='notifikasi';}})()";

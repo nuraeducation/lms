@@ -8,9 +8,10 @@
  * Aplikasi membuka tampilan LMS yang sebenarnya (susunan GitHub Pages) dari server uji ini lewat `adb reverse`, lalu
  * skrip ini masuk sebagai siswa di halamannya (alat pengembang WebView). Setelah aplikasi mendaftar sendiri ke Google,
  * admin mengirim pesan dan diukur berapa detik sampai pesan itu muncul saat aplikasi: terbuka, ditutup, HP tidur
- * (Doze), prosesnya sudah dihentikan, push datang tanpa isi, dan sesi loginnya sudah habis. Terakhir: login lagi, keluar
- * dari akun (HP tidak lagi terdaftar), lalu login sekali lagi dari awal. Server LMS sungguhan tidak pernah dihubungi;
- * akun, kunci, dan alamat push-nya hanya dipakai sekali di emulator ini dan tidak ditulis ke log.
+ * (Doze), prosesnya sudah dihentikan, push datang tanpa isi, dan sesi loginnya sudah habis. Aplikasi juga dibuka lagi
+ * beberapa kali setelah prosesnya dihentikan (HP harus tetap terdaftar). Terakhir: login lagi, keluar dari akun (HP tidak
+ * lagi terdaftar), lalu login sekali lagi dari awal. Server LMS sungguhan tidak pernah dihubungi; akun, kunci, dan alamat
+ * push-nya hanya dipakai sekali di emulator ini dan tidak ditulis ke log.
  *
  * APK debug harus disusun dengan -PnuraUjiLokal=http://127.0.0.1:8377 (lihat android/app/build.gradle).
  * Pemakaian: node .github/scripts/uji-push-android.mjs <app-debug.apk> <api-level>
@@ -314,6 +315,15 @@ async function masukSampaiAktif(h, ket) {
   return hasilnya();
 }
 
+/** Hentikan proses aplikasi yang sedang ditutup, seperti saat memori HP penuh. Hasil: true bila benar-benar berhenti. */
+async function hentikanProses() {
+  for (let i = 0; i < 4 && (await prosesHp()).length; i++) {
+    await hp(i % 2 ? `run-as ${PAKET} kill -9 ${(await prosesHp()).join(" ")}` : `am kill ${PAKET}`);
+    await tidur(1500);
+  }
+  return !(await prosesHp()).length;
+}
+
 /** Tombol Keluar di halaman LMS, sampai halaman login tampil. */
 async function keluarAkun(h) {
   await h.js("document.querySelector('#btn-keluar').click()");
@@ -372,15 +382,10 @@ async function utama() {
   await hp("dumpsys battery reset");
   await layarNyala();
 
-  // 4. Proses aplikasi sudah dihentikan, seperti saat memori HP penuh.
+  // 4. Proses aplikasi sudah dihentikan.
   await beranda();
   await tidur(1000);
-  for (let i = 0; i < 4 && (await prosesHp()).length; i++) {
-    await hp(i % 2 ? `run-as ${PAKET} kill -9 ${(await prosesHp()).join(" ")}` : `am kill ${PAKET}`);
-    await tidur(1500);
-  }
-  const mati = !(await prosesHp()).length;
-  await ukur(`proses ${mati ? "dihentikan" : "masih hidup"}`, uid, adaDiBilah);
+  await ukur(`proses ${(await hentikanProses()) ? "dihentikan" : "masih hidup"}`, uid, adaDiBilah);
 
   // 5. Push tanpa isi (HP yang belum melapor siap): aplikasi yang ditutup mengambil isinya dari server.
   const [baris] = langganan();
@@ -393,6 +398,21 @@ async function utama() {
   tanpaPengodean = true;
   const polos = await ukur("berisi tanpa header Content-Encoding", uid, adaDiBilah, { wajib: false });
   tanpaPengodean = false;
+
+  // Dibuka lagi setelah prosesnya dihentikan, beberapa kali: aplikasi membaca halaman sejak baru mulai dimuat, dan itu
+  // tidak boleh dikira keluar dari akun (pendaftarannya akan terhapus).
+  const pendaftaran = () => JSON.stringify([aksi.filter((x) => x.aksi === "push.daftar").length, ...langganan().map((l) => l.endpoint)]);
+  const semula = pendaftaran();
+  for (let i = 0; i < 4; i++) {
+    await hentikanProses();
+    h = await bukaAplikasi();
+    await h.sampai("window.S&&S.user&&document.getElementById('view')", 30, "LMS terbuka lagi tanpa login");
+    await tidur(500);
+    h.tutup();
+    await beranda();
+    await tidur(1000);
+  }
+  if (pendaftaran() !== semula) gagal.push("dibuka lagi setelah proses dihentikan: pendaftaran HP berubah");
 
   // 6. Sesi login habis sendiri: aplikasi dibuka, tampil halaman login, ditutup lagi. Notifikasi tetap datang.
   h = await bukaAplikasi();
@@ -448,6 +468,8 @@ async function utama() {
   const riwayat = (await laporanAplikasi()).split("\n");
   fs.writeFileSync(`${LUARAN}/laporan-push-api${API}.txt`, riwayat.join("\n"));
   if (riwayat.some((b) => /127\.0\.0\.1|fcm\.googleapis|script\.google/.test(b))) gagal.push("Laporan notifikasi memuat alamat");
+  const dikiraKeluar = riwayat.filter((b) => /dihentikan: keluar dari LMS/.test(b)).length - 1;
+  if (dikiraKeluar) gagal.push(dikiraKeluar > 0 ? `aplikasi ${dikiraKeluar}x mengira pengguna keluar dari akun` : "keluar dari akun tidak tercatat di aplikasi");
   // Pesan juga dapat muncul lewat pemeriksaan berkala: pastikan push-nya sendiri yang tiba, sesuai catatan aplikasi.
   const tiba = (pola) => riwayat.filter((b) => pola.test(b)).length;
   const berisi = hasil.filter((x) => x.wajib && x.detik >= 0 && x.nama !== "push tanpa isi").length;

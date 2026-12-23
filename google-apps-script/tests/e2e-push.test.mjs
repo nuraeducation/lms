@@ -670,6 +670,12 @@ describe("Notifikasi push di GitHub Pages (E2E)", () => {
     assert.match(s1.t, /^[0-9a-f]{64}$/);
     assert.deepEqual({ ...s1, t: "" }, { t: "", a: api.url, u: uid, h: "" });
     await sampai(() => dibaca.t === s1.t && dibaca.u === uid, "aplikasi mengetahui sesi setelah login");
+    // Dibaca saat halaman baru mulai dimuat (skripnya belum berjalan): belum diketahui, bukan "keluar dari akun".
+    await ctx.addInitScript(`try { window.__sesiAwal = ${js.sesi(status)}; } catch (e) { window.__sesiAwal = String(e); }`);
+    await page.reload();
+    await page.locator("#btn-notif").waitFor();
+    assert.equal(await page.evaluate(() => window.__sesiAwal), "");
+    assert.deepEqual(await sesi(), s1);
     assert.equal(await page.evaluate(() => jedaNotif()), 90000, "dengan push langsung, halaman cukup sesekali memeriksa server");
     await sesi({ ...status, push: "gagal" });
     assert.equal(await page.evaluate(() => jedaNotif()), 30000);

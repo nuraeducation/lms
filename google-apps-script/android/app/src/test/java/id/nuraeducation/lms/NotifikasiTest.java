@@ -31,6 +31,19 @@ public class NotifikasiTest {
     }
 
     @Test
+    public void halamanYangBelumSelesaiDimuatBukanTandaKeluarDariAkun() {
+        String api = "https://script.google.com/macros/s/AKfycbx1234567890abcdefghij/exec";
+        assertEquals(Notifikasi.Sesi.MASUK, Notifikasi.keadaanSesi(TOKEN, api, false));
+        assertEquals(Notifikasi.Sesi.HABIS, Notifikasi.keadaanSesi("", api, true));
+        assertEquals(Notifikasi.Sesi.KELUAR, Notifikasi.keadaanSesi("", api, false));
+        // Alamat server belum terbaca: pendaftaran notifikasi tidak boleh dilepas, apa pun isi yang lain.
+        assertEquals(Notifikasi.Sesi.BELUM_TERBACA, Notifikasi.keadaanSesi(TOKEN, "", false));
+        assertEquals(Notifikasi.Sesi.BELUM_TERBACA, Notifikasi.keadaanSesi("", "", false));
+        assertEquals(Notifikasi.Sesi.BELUM_TERBACA, Notifikasi.keadaanSesi("", "", true));
+        assertEquals(Notifikasi.Sesi.BELUM_TERBACA, Notifikasi.keadaanSesi("", null, false));
+    }
+
+    @Test
     public void pengalihanHanyaKeGoogleUserContent() {
         assertTrue(Notifikasi.alihanSah("https://script.googleusercontent.com/macros/echo?user_content_key=abc&lib=xyz"));
         assertTrue(Notifikasi.alihanSah("https://Script.GoogleUserContent.com:443/macros/echo?x=1"));

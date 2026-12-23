@@ -60,6 +60,20 @@ final class Notifikasi {
         return token != null && TOKEN.matcher(token).matches();
     }
 
+    /** Keadaan login menurut halaman LMS yang dibuka di aplikasi (lihat JS_SESI di MainActivity). */
+    enum Sesi { BELUM_TERBACA, MASUK, HABIS, KELUAR }
+
+    /**
+     * Tanpa alamat server, halamannya baru mulai dimuat (konfigurasinya belum dijalankan) atau bukan halaman LMS (mis.
+     * halaman galat GitHub). Itu bukan tanda pengguna keluar dari akun: catatan yang tersimpan tidak boleh diubah.
+     * @param habis sesi login berakhir sendiri, bukan karena pengguna menekan Keluar
+     */
+    static Sesi keadaanSesi(String token, String api, boolean habis) {
+        if (!alamatApiSah(api)) return Sesi.BELUM_TERBACA;
+        if (tokenSah(token)) return Sesi.MASUK;
+        return habis ? Sesi.HABIS : Sesi.KELUAR;
+    }
+
     static boolean waktuSah(String waktu) {
         return waktu != null && WAKTU.matcher(waktu).matches();
     }

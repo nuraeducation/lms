@@ -526,13 +526,11 @@ public class LayananNotifikasi extends JobService {
      */
     static boolean simpanSesi(Context c, String token, String api, String uid, boolean habis) {
         SharedPreferences sp = simpanan(c);
-        if (!Notifikasi.tokenSah(token) || !Notifikasi.alamatApiSah(api)) {
+        Notifikasi.Sesi keadaan = Notifikasi.keadaanSesi(token, api, habis);
+        if (keadaan != Notifikasi.Sesi.MASUK) {
             boolean ada = !sp.getString(K_TOKEN, "").isEmpty();
-            if (habis) {
-                if (ada) sesiBerakhir(c);
-            } else if (ada || PushLangsung.terdaftar(c)) {
-                lupakanSesi(c);
-            }
+            if (keadaan == Notifikasi.Sesi.HABIS && ada) sesiBerakhir(c);
+            if (keadaan == Notifikasi.Sesi.KELUAR && (ada || PushLangsung.terdaftar(c))) lupakanSesi(c);
             return false;
         }
         if (PushLangsung.aturAkun(c, uid)) bersihkanBilah(c); // notifikasi akun sebelumnya
