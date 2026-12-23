@@ -35,9 +35,10 @@ function daftarRute_() {
     'notif.pengingat': { peran: HANYA_ADMIN, fn: notifPengingat_ },
     'notif.pengingat.simpan': { peran: HANYA_ADMIN, tulis: true, fn: notifPengingatSimpan_ },
     'notif.pengingat.jalankan': { peran: HANYA_ADMIN, fn: notifPengingatJalankan_ },
-    // Notifikasi push (Web Push) untuk iPhone/iPad dari Layar Utama serta Chrome, Edge, Firefox. Lihat 18_Push.js.
+    // Notifikasi push untuk aplikasi Android, iPhone/iPad dari Layar Utama, Chrome, Edge, Firefox. Lihat 18_Push.js.
     'push.kunci': { peran: SEMUA, fn: pushKunciApi_ },
     'push.daftar': { peran: SEMUA, tulis: true, fn: pushDaftar_ },
+    'push.siap': { peran: SEMUA, tulis: true, fn: pushSiap_ },
     'push.hapus': { peran: SEMUA, tulis: true, fn: pushHapus_ },
     'push.uji': { peran: SEMUA, fn: pushUji_ },
     // Unggah lampiran (tanpa kunci: tidak menulis ke database, hanya ke Google Drive)
@@ -142,6 +143,7 @@ function daftarRute_() {
 function api(req) {
   dbReset_();
   PUSH.antre = [];
+  PUSH.konfirmasi = [];
   try {
     req = req || {};
     var rute = daftarRute_()[String(req.action || '')];
@@ -157,7 +159,7 @@ function api(req) {
     }
     var data = rute.tulis ? denganKunci_(function () { dbPastikanModeTulis_(); return rute.fn(ctx); }) : rute.fn(ctx);
     // Notifikasi yang dibuat aksi ini: kirim push ke perangkat penerima setelah kunci tulis dilepas.
-    if (PUSH.antre.length) pushKirimAntrean_();
+    if (PUSH.antre.length || PUSH.konfirmasi.length) pushKirimAntrean_();
     return { ok: true, data: jsonAman_(data === undefined ? null : data) };
   } catch (e) {
     if (e instanceof AppError_ || (e && e.name === 'AppError')) {
@@ -170,6 +172,7 @@ function api(req) {
     return { ok: false, error: 'Terjadi kesalahan pada server (kode ' + ref + '). Coba lagi atau hubungi admin.' };
   } finally {
     PUSH.antre = [];
+    PUSH.konfirmasi = [];
     dbReset_();
   }
 }

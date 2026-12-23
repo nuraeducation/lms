@@ -137,7 +137,7 @@ function setup() {
   } else {
     pesan.push('Akun admin sudah ada. Lupa kata sandinya? Gunakan menu Nura LMS → Atur ulang sandi admin.');
   }
-  if (pastikanPemicuBerkala_(true)) pesan.push('Pengingat les otomatis aktif (diperiksa setiap 10 menit).');
+  if (pastikanPemicuBerkala_(true)) pesan.push('Pengingat les otomatis aktif.');
   catatLog_(null, 'SETUP', 'Database disiapkan');
   dbReset_();
   var teks = pesan.join('\n');

@@ -752,7 +752,7 @@ VIEWS.pengaturan = {
         '<label class="field"><span>Jam (perkiraan)</span><select class="input" name="jamHarian">' + jamOpsi(o.jamHarian) + '</select></label>' +
         '<div class="actions"><button class="btn" type="submit">Simpan otomasi</button><button class="btn out" type="button" data-jalankan="mingguan">Jalankan jadwal sekarang</button><button class="btn out" type="button" data-jalankan="harian">Jalankan pemeliharaan</button></div>' +
         '<p class="muted small">Terakhir berjalan — mingguan: ' + (o.terakhirMingguan ? fmtWaktu(o.terakhirMingguan) : '–') + ' · harian: ' + (o.terakhirHarian ? fmtWaktu(o.terakhirHarian) : '–') + '</p>' +
-        (o.berkala !== undefined ? '<p class="muted small">Pengingat les & WhatsApp (setiap 10 menit): <b>' + (o.berkala ? 'aktif' : 'tidak aktif') + '</b>' + (o.terakhirBerkala ? ' · terakhir ' + fmtWaktu(o.terakhirBerkala) : '') + '</p>' : '') +
+        (o.berkala !== undefined ? '<p class="muted small">Pengingat les & WhatsApp: <b>' + (o.berkala ? 'aktif' : 'tidak aktif') + '</b>' + (o.terakhirBerkala ? ' · terakhir ' + fmtWaktu(o.terakhirBerkala) : '') + '</p>' : '') +
         '</form></div></div>' +
         '<div class="card"><div class="card-head"><h2>Data awal Nura Education</h2></div><div class="card-body stack small">' +
         '<p>Membuat akun 7 trainer (Mr. Miswar, Mr. Asmar, Ms. Wahyuni, Mr. Yoga, Riana, Ms. Novita, Ms. Meylissa), ruang Ruang 1, Ruang 4, Teras Cafe (utama) & Ruang 2 (cadangan), serta pengampu tiap mapel. Aman dijalankan ulang.</p>' +

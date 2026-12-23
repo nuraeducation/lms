@@ -112,6 +112,7 @@ var FITUR_VERSI = [
  */
 var FITUR_TAMBAHAN = [
   ['1.11.0', 'notifikasi push saat LMS ditutup (iPhone dari Layar Utama, Chrome, Edge, Firefox)'],
+  ['1.12.0', 'notifikasi yang langsung tiba di aplikasi Android dan iPhone beserta isi pesannya; pesan terjadwal dan pengingat les tepat waktu'],
 ];
 /** Versi server terendah agar LMS berjalan normal dengan tampilan ini (perubahan tampilan saja tidak menuntut server baru). */
 var SERVER_MINIMAL = FITUR_VERSI[FITUR_VERSI.length - 1][0];
@@ -1014,12 +1015,13 @@ VIEWS.profil = {
 
 /* ---------------------------------------------------------------- Notifikasi */
 /*
- * Lencana jumlah notifikasi baru diperbarui dengan bertanya ke server secara berkala (hanya saat halaman
- * terlihat) dan setiap berpindah halaman. Notifikasi yang baru masuk saat aplikasi terbuka tampil sebagai
- * kotak kecil yang dapat diketuk. Di aplikasi Android, notifikasi juga muncul di HP walau aplikasi ditutup.
+ * Notifikasi baru tiba lewat push (service worker di bawah, atau aplikasi Android) dan langsung tampil di halaman ini
+ * lewat notifTiba(). Sebagai cadangan, halaman yang terlihat juga bertanya ke server secara berkala dan setiap
+ * berpindah halaman. Notifikasi yang baru masuk saat aplikasi terbuka tampil sebagai kotak kecil yang dapat diketuk.
  */
-var NOTIF = { baru: 0, terakhir: '', contoh: null, sudah: false, sibuk: false, waktuCek: 0, timer: 0, uid: '', tidakAda: false };
-var NOTIF_JEDA_MS = 90000;
+var NOTIF = { baru: 0, terakhir: '', contoh: null, sudah: false, sibuk: false, ulang: false, waktuCek: 0, timer: 0, uid: '', tidakAda: false };
+var NOTIF_JEDA_MS = 30000; // tanpa push: pesan baru terlihat paling lambat 30 detik kemudian
+var NOTIF_JEDA_JARANG_MS = 90000; // push aktif di perangkat ini, atau sedang ujian CBT (server ramai)
 var NOTIF_JEDA_MIN_MS = 20000;
 var NOTIF_JEDA_LATAR_MS = 180000; // saat halaman di latar belakang (hanya bila notifikasi perangkat diizinkan)
 var NOTIF_IKON = { PESAN: '📢', JADWAL: '🗓️', PENGINGAT: '⏰', PTS: '🎓', MATERI: '📚', NILAI: '🏆', SISTEM: '🔔' };
@@ -1042,6 +1044,8 @@ function aturLencanaNotif(n) {
 }
 /** Angka di ikon aplikasi (LMS di Layar Utama iPhone/iPad, aplikasi web terpasang di komputer/Android). */
 function lencanaIkonAplikasi(n) {
+  // Service worker melanjutkan hitungannya dari angka ini saat push berikutnya tiba.
+  if (S.user && pushLs(PUSH_WEB.aktif) === S.user.id) pushSimpanIdb({ lencana: n }).catch(function () {});
   if (MODE_GAS || !navigator.setAppBadge) return;
   try {
     var p = n > 0 ? navigator.setAppBadge(n) : navigator.clearAppBadge();
@@ -1059,8 +1063,15 @@ function mulaiNotif() {
   NOTIF.uid = S.user ? S.user.id : '';
   pushSegarkan();
   if (NOTIF.timer) return;
-  NOTIF.timer = setInterval(function () { cekNotif(false); }, NOTIF_JEDA_MS);
+  NOTIF.timer = setInterval(function () { if (Date.now() - NOTIF.waktuCek >= jedaNotif() - 1000) cekNotif(false); }, 10000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) cekNotif(false); });
+}
+
+/** Jarak pemeriksaan berkala. Dengan push, pesan baru tiba sendiri: cukup sesekali untuk berjaga-jaga. */
+function jedaNotif() {
+  var hp = window.NuraHP;
+  var push = hp && hp.notifikasi ? hp.push === 'aktif' : izinNotifPerangkat() === 'granted' && !!S.user && pushLs(PUSH_WEB.aktif) === S.user.id;
+  return push || document.body.classList.contains('mode-ujian') ? NOTIF_JEDA_JARANG_MS : NOTIF_JEDA_MS;
 }
 
 /** Tampilan GitHub Pages bisa lebih baru dari kode Apps Script: server < 1.6 belum mengenal notifikasi. */
@@ -1069,7 +1080,11 @@ function serverTanpaNotif(e) {
 }
 
 function cekNotif(paksa) {
-  if (!S.user || S.user.wajibGantiSandi || NOTIF.sibuk || NOTIF.tidakAda || !$('#view')) return;
+  if (!S.user || S.user.wajibGantiSandi || NOTIF.tidakAda || !$('#view')) return;
+  if (NOTIF.sibuk) {
+    if (paksa) NOTIF.ulang = true; // jawaban yang sedang ditunggu mungkin belum memuat pesan terbaru
+    return;
+  }
   var latar = document.hidden;
   if (!paksa) {
     if (latar && izinNotifPerangkat() !== 'granted') return;
@@ -1089,22 +1104,44 @@ function cekNotif(paksa) {
     if (r.item.length) NOTIF.contoh = r.item[0];
     aturLencanaNotif(r.baru);
     if (pertama || !r.item.length) return;
-    // Yang sudah dimunculkan notifikasi push (service worker) tidak dibunyikan atau ditampilkan dua kali.
-    var segar = r.item.filter(function (n) { return !PUSH_WEB.dariPush[n.id]; });
-    // Di latar belakang dengan izin notifikasi perangkat, bunyi berasal dari notifikasi sistem itu sendiri.
-    if (segar.length) {
-      if (document.hidden && izinNotifPerangkat() === 'granted') segar.slice(0, 3).forEach(tampilkanNotifPerangkat);
-      else bunyikanNotif(jenisBunyi(segar));
-    }
-    if (S.route.name === 'notifikasi') {
-      if (!S.route.params.tab || S.route.params.tab === 'masuk') renderView();
-      return;
-    }
-    segar.slice(0, 2).forEach(toastNotif);
+    // Yang sudah tiba lewat push tidak dibunyikan atau ditampilkan dua kali.
+    munculkanNotif(r.item.filter(function (n) { return !PUSH_WEB.dariPush[n.id]; }));
+    if (S.route.name === 'notifikasi' && (!S.route.params.tab || S.route.params.tab === 'masuk')) renderView();
   }).catch(function (e) {
     if (serverTanpaNotif(e)) NOTIF.tidakAda = true; // jangan bertanya terus sampai halaman dimuat ulang
     /* galat lain: coba lagi pada pemeriksaan berikutnya */
-  }).then(function () { NOTIF.sibuk = false; });
+  }).then(function () {
+    NOTIF.sibuk = false;
+    if (!NOTIF.ulang) return;
+    NOTIF.ulang = false;
+    cekNotif(true);
+  });
+}
+
+/** Bunyikan & tampilkan notifikasi baru di halaman ini (atau sebagai notifikasi sistem bila halaman tidak terlihat). */
+function munculkanNotif(item) {
+  if (!item.length) return;
+  // Di latar belakang dengan izin notifikasi perangkat, bunyi berasal dari notifikasi sistem itu sendiri.
+  if (document.hidden && izinNotifPerangkat() === 'granted') item.slice(0, 3).forEach(tampilkanNotifPerangkat);
+  else bunyikanNotif(jenisBunyi(item));
+  if (S.route.name !== 'notifikasi') item.slice(0, 2).forEach(toastNotif);
+}
+
+/**
+ * Notifikasi baru tiba lewat push untuk pengguna uid: lencana & pita Beranda berubah saat itu juga, lalu daftar
+ * dicocokkan dengan server. tampil = belum dimunculkan sebagai notifikasi perangkat, jadi halaman ini yang memunculkannya.
+ * Dipanggil service worker (pesan "push") dan aplikasi Android yang sedang terbuka.
+ */
+function notifTiba(item, uid, tampil) {
+  if (!S.user || !$('#view') || (uid && uid !== S.user.id)) return;
+  var segar = (item || []).filter(function (n) { return n && n.id && !PUSH_WEB.dariPush[n.id]; });
+  segar.forEach(function (n) { PUSH_WEB.dariPush[n.id] = 1; });
+  if (segar.length) {
+    NOTIF.contoh = segar[0];
+    aturLencanaNotif(NOTIF.baru + segar.length);
+    if (tampil) munculkanNotif(segar);
+  }
+  cekNotif(true);
 }
 
 function toastNotif(n) {
@@ -1156,11 +1193,10 @@ function tampilkanNotifPerangkat(n) {
 if (!MODE_GAS && navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
   navigator.serviceWorker.addEventListener('message', function (e) {
     if (e.data && e.data.nura === 'buka-notifikasi' && S.user) go('notifikasi', {});
-    if (e.data && e.data.nura === 'push') {
-      // Sudah dimunculkan service worker sebagai notifikasi push: jangan dibunyikan/ditampilkan lagi oleh halaman.
-      (e.data.ids || []).forEach(function (id) { PUSH_WEB.dariPush[id] = 1; });
-      if (S.user) cekNotif(true);
-    }
+    // Sudah dimunculkan service worker sebagai notifikasi perangkat. iPhone/iPad bisa tidak menampilkannya selama aplikasi
+    // sedang dilihat, jadi di sana halaman ikut memunculkan kotak & bunyi.
+    if (e.data && e.data.nura === 'push') notifTiba(e.data.item, e.data.u, pushIos() && !document.hidden);
+    if (e.data && e.data.nura === 'push-siap') isiKartuPush();
   });
 }
 function mintaIzinNotifPerangkat() {
@@ -1185,10 +1221,12 @@ function mintaIzinNotifPerangkat() {
 /*
  * Notifikasi push (Web Push): pesan baru & pengingat les muncul walaupun LMS ditutup. iPhone/iPad: LMS harus dibuka
  * dari ikon Layar Utama (iOS/iPadOS 16.4+); juga Chrome, Edge, Firefox di komputer & Android. Hanya versi GitHub Pages
- * (service worker ada di sana). Server mengirim "ketukan" push tanpa isi; service worker (sw.js) mengambil isinya
- * dengan token yang disimpan di IndexedDB perangkat ini. Aplikasi Android memakai pemeriksaan latar belakangnya sendiri.
+ * (service worker ada di sana). Isi pesan ikut di dalam push, terenkripsi dengan kunci perangkat ini, sehingga service
+ * worker (sw.js) langsung menampilkannya. Server baru menyertakan isi setelah perangkat membuktikan dapat membukanya
+ * (push konfirmasi → push.siap); sebelum itu push datang tanpa isi dan service worker mengambilnya dengan token yang
+ * disimpan di IndexedDB perangkat ini. Aplikasi Android menerima push lewat Layanan Google Play, bukan lewat halaman ini.
  */
-var PUSH_WEB = { aktif: 'nura_push', kunci: 'nura_push_kunci', segar: 'nura_push_segar', kunciServer: '', dariPush: {}, SEGAR_MS: 12 * 3600000 };
+var PUSH_WEB = { aktif: 'nura_push', kunci: 'nura_push_kunci', segar: 'nura_push_segar', tanda: 'nura_push_tanda', kunciServer: '', dariPush: {}, SEGAR_MS: 12 * 3600000, SW: 2 };
 
 function pushIos() {
   var ua = navigator.userAgent || '';
@@ -1304,11 +1342,44 @@ function pushLangganan(kunci) {
     });
   });
 }
+/**
+ * Service worker yang aktif sudah mengenal push berisi? Setelah pembaruan, service worker lama masih aktif beberapa
+ * saat; ditunggu sebentar, karena yang lama mengabaikan isi push.
+ */
+function pushSwBaru() {
+  var mulai = Date.now();
+  var periksa = function () {
+    return pushIdb('readonly', function (s) {
+      var h = {};
+      var q = s.get('sw');
+      q.onsuccess = function () { h.versi = q.result; };
+      return h;
+    }).then(function (h) {
+      if (h.versi >= PUSH_WEB.SW) return true;
+      if (Date.now() - mulai > 10000) return false;
+      return new Promise(function (ok) { setTimeout(ok, 400); }).then(periksa);
+    });
+  };
+  return periksa().catch(function () { return false; });
+}
+/** Kunci enkripsi perangkat ini {p256dh, auth} (dibuat browser saat berlangganan). */
+function pushKunciPerangkat(sub) {
+  try {
+    return sub.toJSON().keys || {};
+  } catch (e) {
+    return {};
+  }
+}
+/** Pendaftaran diulang bila tampilan/server berganti versi atau pengguna masuk lagi (sesi baru). */
+function pushTanda() { return [VERSI_TAMPILAN, S.info && S.info.versi || '', String(S.token || '').slice(-8)].join('|'); }
 /** Simpan token & alamat server untuk service worker, lalu daftarkan langganan perangkat ini di server. */
 function pushDaftarkan(sub, kunci, ulang) {
   var nama = pushNamaPerangkat();
-  return pushSimpanIdb({ token: S.token, api: ALAMAT_API, kunci: kunci, perangkat: nama }).then(function () {
-    return rpc('push.daftar', { endpoint: sub.endpoint, kunci: kunci, perangkat: nama, asal: location.origin });
+  var berisi = false;
+  return pushSimpanIdb({ token: S.token, api: ALAMAT_API, kunci: kunci, perangkat: nama, uid: S.user.id, lencana: NOTIF.baru }).then(pushSwBaru).then(function (siap) {
+    var k = siap ? pushKunciPerangkat(sub) : {};
+    berisi = !!(k.p256dh && k.auth);
+    return rpc('push.daftar', { endpoint: sub.endpoint, kunci: kunci, p256dh: k.p256dh || '', auth: k.auth || '', perangkat: nama, asal: location.origin });
   }).then(function (r) {
     if (r.kunciBerubah) {
       // Kunci server berganti: langganan lama tidak berlaku lagi, berlangganan ulang dengan kunci baru.
@@ -1319,6 +1390,7 @@ function pushDaftarkan(sub, kunci, ulang) {
     pushLs(PUSH_WEB.aktif, S.user.id);
     pushLs(PUSH_WEB.kunci, kunci);
     pushLs(PUSH_WEB.segar, Date.now());
+    pushLs(PUSH_WEB.tanda, berisi ? pushTanda() : null);
     return pushSejakIdb(r.terakhir > NOTIF.terakhir ? r.terakhir : NOTIF.terakhir);
   });
 }
@@ -1354,6 +1426,7 @@ function pushMatikan() {
   var aktif = pushLs(PUSH_WEB.aktif);
   pushLs(PUSH_WEB.aktif, null);
   pushLs(PUSH_WEB.segar, null);
+  pushLs(PUSH_WEB.tanda, null);
   lencanaIkonAplikasi(0);
   if (pushDukungan() !== 'ok') return Promise.resolve();
   var tugas = pushSubSaatIni().then(function (sub) {
@@ -1364,7 +1437,8 @@ function pushMatikan() {
       aktif && S.token ? rpc('push.hapus', { endpoint: alamat }).catch(function () {}) : null,
     ]);
   }).catch(function () {}).then(function () {
-    return pushSimpanIdb({ token: null, sejak: null }).catch(function () {});
+    // uid '-': push yang masih menyusul tidak boleh menampilkan isi pesan akun yang sudah keluar.
+    return pushSimpanIdb({ token: null, sejak: null, uid: '-', lencana: null, tampil: null }).catch(function () {});
   });
   return Promise.race([tugas, new Promise(function (ok) { setTimeout(ok, 4000); })]);
 }
@@ -1392,10 +1466,12 @@ function pushSegarkan() {
     return;
   }
   var kunci = pushLs(PUSH_WEB.kunci);
+  if (!kunci) return;
   pushSubSaatIni().then(function (sub) {
-    if (!sub || !kunci) return null;
-    var perluServer = Date.now() - (Number(pushLs(PUSH_WEB.segar)) || 0) > PUSH_WEB.SEGAR_MS;
-    return perluServer ? pushDaftarkan(sub, kunci, false) : pushSimpanIdb({ token: S.token, api: ALAMAT_API });
+    // Langganan dicabut browser (mis. data situs dibersihkan) padahal izinnya masih ada: berlangganan lagi.
+    if (!sub) return pushLangganan(kunci).then(function (baru) { return pushDaftarkan(baru, kunci, false); });
+    var perluServer = pushLs(PUSH_WEB.tanda) !== pushTanda() || Date.now() - (Number(pushLs(PUSH_WEB.segar)) || 0) > PUSH_WEB.SEGAR_MS;
+    return perluServer ? pushDaftarkan(sub, kunci, false) : pushSimpanIdb({ token: S.token, api: ALAMAT_API, uid: S.user.id });
   }).catch(function () { /* coba lagi saat aplikasi dibuka berikutnya */ });
 }
 function aksiPush(aksi, btn) {
@@ -1413,7 +1489,7 @@ function aksiPush(aksi, btn) {
 }
 function kartuPushHtml(st) {
   var kotak = function (tipe, isi, tombol) {
-    return '<div class="alert ' + tipe + ' notif-izin kartu-push" data-status="' + esc(st.status) + '"><span class="grow">' + isi + '</span>' + (tombol || '') + '</div>';
+    return '<div class="alert ' + tipe + ' notif-izin kartu-push" data-status="' + esc(st.status) + '"' + (st.siap ? ' data-siap="1"' : '') + '><span class="grow">' + isi + '</span>' + (tombol || '') + '</div>';
   };
   var btn = function (aksi, teks, kelas) { return '<button type="button" class="' + (kelas || 'btn sm') + '" data-push="' + aksi + '">' + teks + '</button>'; };
   if (st.status === 'ios-safari') {
@@ -1428,7 +1504,7 @@ function kartuPushHtml(st) {
   }
   if (st.status === 'aktif') {
     var uji = st.uji && st.uji.waktu ? ' Uji terakhir ' + esc(fmtWaktuSingkat(st.uji.waktu)) + ': ' + (st.uji.kode >= 200 && st.uji.kode < 300 ? 'diterima layanan push.' : 'ditolak (HTTP ' + esc(st.uji.kode) + ').') : '';
-    return kotak('ok', '🔔 <b>Notifikasi push aktif</b> di perangkat ini: pesan baru &amp; pengingat les muncul walaupun Nura LMS ditutup.' + uji,
+    return kotak('ok', '🔔 <b>Notifikasi push aktif</b> di perangkat ini: pesan baru &amp; pengingat les ' + (st.siap ? 'langsung ' : '') + 'muncul walaupun Nura LMS ditutup.' + uji,
       btn('uji', 'Kirim uji', 'btn sm out') + btn('matikan', 'Matikan', 'linkbtn'));
   }
   return kotak('info', '🔔 Terima pesan baru &amp; pengingat les sebagai notifikasi walaupun Nura LMS ditutup?' + (st.galat ? ' <span class="small">(' + esc(st.galat) + ')</span>' : ''),
@@ -1458,7 +1534,7 @@ function isiKartuPush() {
       PUSH_WEB.kunciServer = r.kunci;
       var aktif = !!sub && izin === 'granted' && r.terdaftar && pushKunciSama(sub, r.kunci);
       if (aktif && pushLs(PUSH_WEB.aktif) !== S.user.id) pushLs(PUSH_WEB.aktif, S.user.id);
-      pasang({ status: aktif ? 'aktif' : 'belum', uji: r.uji });
+      pasang({ status: aktif ? 'aktif' : 'belum', uji: r.uji, siap: aktif && r.siap });
     });
   }).catch(function (e) {
     pasang(e && e.kode === 'VERSI' ? { status: 'server-lama' } : { status: 'belum', galat: e && e.message });
@@ -1952,7 +2028,7 @@ function renderNotifTerkirim(el, kepala, pasangKepala) {
 /* Notifikasi → Pengingat les (admin) */
 var PENGINGAT_STATUS = {
   TERKIRIM: ['b-ok', 'Terkirim'],
-  SEGERA: ['b-info', 'Dikirim ≤ 10 menit'],
+  SEGERA: ['b-info', 'Segera dikirim'],
   MENUNGGU: ['b-brand', 'Terjadwal'],
   LEWAT: ['', 'Sudah dimulai'],
   TANPA_PENERIMA: ['b-warn', 'Tidak ada siswa aktif'],
@@ -1965,7 +2041,7 @@ function renderNotifPengingat(el, kepala, pasangKepala) {
     var menitOpsi = PENGINGAT_MENIT.indexOf(d.menit) < 0 ? PENGINGAT_MENIT.concat([d.menit]).sort(function (a, b) { return a - b; }) : PENGINGAT_MENIT;
     var kondisi = !d.aktif ? alertHtml('Pengingat les sedang <b>nonaktif</b>. Siswa tidak menerima pengingat sebelum kelas.', 'warn')
       : !d.pemicuAktif ? alertHtml('Pemicu otomatis belum terpasang, jadi pengingat belum terkirim sendiri. Klik <b>Simpan</b> sekali untuk memasangnya (bila diminta, berikan izin di Google).', 'warn')
-      : alertHtml('✅ Berjalan otomatis setiap 10 menit' + (d.terakhir ? ' · terakhir ' + fmtWaktu(d.terakhir) : '') + '.', 'ok');
+      : alertHtml('✅ Berjalan otomatis' + (d.terakhir ? ' · terakhir ' + fmtWaktu(d.terakhir) : '') + '.', 'ok');
     var baris = d.jadwal.map(function (x) {
       var st = PENGINGAT_STATUS[x.status] || ['', x.status];
       return '<tr><td><b>' + esc(x.kelas) + '</b><div class="small muted">' + esc(x.mapel) + (x.trainer ? ' · ' + esc(x.trainer) : '') + '</div></td>' +
@@ -1976,7 +2052,7 @@ function renderNotifPengingat(el, kepala, pasangKepala) {
     }).join('');
     el.innerHTML = kepala + '<div class="grid g2"><div class="card"><div class="card-head"><h2>⏰ Pengingat les otomatis</h2></div><div class="card-body"><form class="form" id="form-pengingat">' +
       kondisi +
-      '<label class="check"><input type="checkbox" name="aktif"' + (d.aktif ? ' checked' : '') + '><span><b>Kirim pengingat sebelum setiap kelas dimulai</b><br><span class="muted small">Muncul di lonceng notifikasi aplikasi, dan sebagai notifikasi HP di aplikasi Android walau aplikasi ditutup.</span></span></label>' +
+      '<label class="check"><input type="checkbox" name="aktif"' + (d.aktif ? ' checked' : '') + '><span><b>Kirim pengingat sebelum setiap kelas dimulai</b><br><span class="muted small">Muncul di lonceng notifikasi aplikasi, dan sebagai notifikasi HP (aplikasi Android, iPhone dari Layar Utama) walau aplikasi ditutup.</span></span></label>' +
       '<label class="field"><span>Waktu pengingat</span><select class="input" name="menit">' + menitOpsi.map(function (n) {
         return '<option value="' + n + '"' + (n === d.menit ? ' selected' : '') + '>' + labelMenit(n) + ' sebelum kelas dimulai</option>';
       }).join('') + '</select></label>' +
@@ -1984,7 +2060,7 @@ function renderNotifPengingat(el, kepala, pasangKepala) {
       '<div class="actions"><button class="btn" type="submit">Simpan</button><button class="btn out" type="button" id="periksa-pengingat"' + (d.aktif ? '' : ' disabled') + '>Periksa & kirim sekarang</button></div>' +
       '</form></div></div>' +
       '<div class="card"><div class="card-head"><h2>Cara kerja</h2></div><div class="card-body small stack">' +
-      '<p>Setiap 10 menit server memeriksa jadwal. Pertemuan yang akan dimulai dalam ' + labelMenit(d.menit) + ' dan belum diingatkan langsung dikirimi pengingat ke <b>siswa kelas itu</b>' + (d.trainer ? ' dan <b>trainer pengajarnya</b>' : '') + '. Sesi PTS diingatkan ke siswa & trainernya saja.</p>' +
+      '<p>Tepat ' + labelMenit(d.menit) + ' sebelum setiap pertemuan dimulai, server mengirim pengingat ke <b>siswa kelas itu</b>' + (d.trainer ? ' dan <b>trainer pengajarnya</b>' : '') + '. Sesi PTS diingatkan ke siswa & trainernya saja. Pertemuan yang baru dibuat atau dipindah kurang dari ' + labelMenit(d.menit) + ' sebelum dimulai diingatkan dalam ±10 menit.</p>' +
       '<p>Isi pengingat: jam, mata pelajaran, ruang & lokasi, trainer, serta catatan pertemuan. Pertemuan kelas yang sama yang berurutan (jeda ≤ 30 menit) digabung dalam satu pengingat.</p>' +
       '<p>Pertemuan yang <b>dibatalkan</b> tidak diingatkan. Bila jadwal <b>dipindah</b>, pengingat dikirim lagi sesuai waktu barunya.</p>' +
       '<p class="muted">Pengingat ke grup WhatsApp kelas diatur terpisah di menu WhatsApp.</p></div></div></div>' +

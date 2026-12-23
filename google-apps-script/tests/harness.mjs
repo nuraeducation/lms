@@ -420,7 +420,37 @@ export function createGas(options = {}) {
   // Seperti layanan aslinya, header VAPID diperiksa: JWT ES256 sah untuk kunci k, aud = origin alamat langganan,
   // exp paling lama 24 jam, sub berupa URL https/mailto. Jawaban bawaan 201; dapat diatur lewat pushApi.balas.
   // pushApi.kirim(req) (opsional) dipanggil setiap push diterima, mis. untuk meneruskannya ke browser uji.
-  const pushApi = { permintaan: [], balas: null, kirim: null };
+  // pushApi.perangkat(alamat) membuat kunci perangkat {p256dh, auth}; push berisi ke alamat itu dibuka seperti yang
+  // dilakukan browser (RFC 8291, dengan kripto Node) dan isinya dicatat di req.isi.
+  const kunciPerangkat = new Map();
+  const pushApi = {
+    permintaan: [],
+    balas: null,
+    kirim: null,
+    perangkat: (alamat) => {
+      const ecdh = crypto.createECDH("prime256v1");
+      ecdh.generateKeys();
+      const k = { ecdh, auth: crypto.randomBytes(16) };
+      kunciPerangkat.set(alamat, k);
+      return { p256dh: ecdh.getPublicKey("base64url"), auth: k.auth.toString("base64url") };
+    },
+  };
+  /** Buka badan push aes128gcm dengan kunci perangkat. Melempar galat bila tidak dapat dibuka. */
+  function bukaPush(b, { ecdh, auth }) {
+    const garam = b.subarray(0, 16);
+    if (b.readUInt32BE(16) !== 4096 || b[20] !== 65) throw new Error("Kepala aes128gcm tidak sah");
+    const pub = b.subarray(21, 86);
+    const isi = b.subarray(86);
+    const hkdf = (ikm, salt, info, n) => Buffer.from(crypto.hkdfSync("sha256", ikm, salt, info, n));
+    const ikm = hkdf(ecdh.computeSecret(pub), auth, Buffer.concat([Buffer.from("WebPush: info\0"), ecdh.getPublicKey(), pub]), 32);
+    const d = crypto.createDecipheriv("aes-128-gcm", hkdf(ikm, garam, Buffer.from("Content-Encoding: aes128gcm\0"), 16), hkdf(ikm, garam, Buffer.from("Content-Encoding: nonce\0"), 12));
+    d.setAuthTag(isi.subarray(-16));
+    const polos = Buffer.concat([d.update(isi.subarray(0, -16)), d.final()]);
+    let i = polos.length - 1;
+    while (i >= 0 && polos[i] === 0) i--;
+    if (polos[i] !== 2) throw new Error("Pembatas rekaman tidak ada");
+    return polos.subarray(0, i).toString("utf8");
+  }
   const POLA_PUSH = /^https:\/\/(web\.push\.apple\.com|fcm\.googleapis\.com|android\.googleapis\.com|([a-z0-9-]+\.)*push\.services\.mozilla\.com|[a-z0-9-]+\.notify\.windows\.com)\//;
   const dariB64url = (s) => Buffer.from(String(s), "base64url");
   function periksaVapid(url, kepala) {
@@ -456,10 +486,19 @@ export function createGas(options = {}) {
     const vapid = periksaVapid(url, kepala);
     const req = { url, method: String(opsi.method || "get").toLowerCase(), headers: kepala, payload: opsi.payload, vapid };
     pushApi.permintaan.push(req);
+    req.isi = "";
+    let tolak = "";
+    if (req.payload !== undefined && req.payload !== "") {
+      // Isi push berupa Byte[] Apps Script (bertanda) dan wajib dienkripsi; push tanpa isi boleh polos.
+      if (typeof req.payload === "string" || !Array.from(req.payload).every((x) => Number.isInteger(x) && x >= -128 && x <= 127)) throw new Error("Payload push harus berupa Byte[]");
+      const badan = keBuffer(req.payload);
+      req.bita = badan.length;
+      if (kepala["Content-Encoding"] !== "aes128gcm") tolak = "Payload tanpa enkripsi";
+      else if (badan.length > 4096) tolak = "Payload terlalu besar";
+      else if (kunciPerangkat.has(url)) req.isi = JSON.parse(bukaPush(badan, kunciPerangkat.get(url)));
+    }
     let r = pushApi.balas ? pushApi.balas(req) : null;
-    // Isi push wajib dienkripsi (RFC 8291); push tanpa isi boleh polos.
-    const isiPolos = req.payload !== undefined && String(req.payload).length > 0 && !kepala["Content-Encoding"];
-    if (!r) r = req.method !== "post" ? { kode: 405, isi: "" } : vapid.alasan ? { kode: 403, isi: { reason: vapid.alasan } } : isiPolos ? { kode: 400, isi: { reason: "Payload tanpa enkripsi" } } : { kode: 201, isi: "" };
+    if (!r) r = req.method !== "post" ? { kode: 405, isi: "" } : vapid.alasan ? { kode: 403, isi: { reason: vapid.alasan } } : tolak ? { kode: 400, isi: { reason: tolak } } : { kode: 201, isi: "" };
     if (r instanceof Error) throw r;
     if (r.kode >= 200 && r.kode < 300 && pushApi.kirim) pushApi.kirim(req);
     const teks = typeof r.isi === "string" ? r.isi : JSON.stringify(r.isi);
@@ -572,6 +611,7 @@ export function createGas(options = {}) {
           onWeekDay: (d) => ({ atHour: (h) => ({ create: () => Object.assign(spec, { day: d, hour: h }) && create() }) }),
           everyDays: (n) => ({ atHour: (h) => ({ create: () => Object.assign(spec, { every: n, hour: h }) && create() }) }),
           everyMinutes: (n) => ({ create: () => Object.assign(spec, { everyMinutes: n }) && create() }),
+          at: (d) => ({ create: () => Object.assign(spec, { at: d.getTime() }) && create() }),
         }),
       };
     },

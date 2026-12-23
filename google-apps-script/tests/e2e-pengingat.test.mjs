@@ -60,7 +60,7 @@ describe("UI pengingat les (E2E)", () => {
     await page.locator(".tabs button[data-tab=pengingat]").click();
     const form = page.locator("#form-pengingat");
     await form.waitFor();
-    assert.match(await form.locator(".alert").innerText(), /Berjalan otomatis setiap 10 menit/);
+    assert.match(await form.locator(".alert").innerText(), /✅ Berjalan otomatis/);
     assert.equal(await form.locator("[name=menit]").inputValue(), "180");
     assert.equal(await form.locator("[name=aktif]").isChecked(), true);
     await foto(page, "pengingat-1-admin");

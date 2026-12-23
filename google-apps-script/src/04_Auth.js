@@ -70,10 +70,14 @@ function authLogout_(token) {
   if (!token) return;
   CacheService.getScriptCache().remove('sesi:' + token);
   dbHapus_('Sesi', token);
+  var sidik = pushSidikSesi_(token);
+  pushLepasSesi_(function (l) { return l.sesi === sidik; });
 }
 
-/** Akhiri semua sesi milik pengguna (kecuali token yang dikecualikan). */
+/** Akhiri semua sesi milik pengguna (kecuali token yang dikecualikan), beserta notifikasi push di perangkatnya. */
 function authAkhiriSesi_(userId, kecualiToken) {
+  var tetap = pushSidikSesi_(kecualiToken);
+  pushLepasSesi_(function (l) { return l.userId === userId && l.sesi !== tetap; });
   var sesi = dbFilter_('Sesi', function (s) { return s.userId === userId && s.token !== kecualiToken; });
   if (!sesi.length) return;
   CacheService.getScriptCache().removeAll(sesi.map(function (s) { return 'sesi:' + s.token; }));

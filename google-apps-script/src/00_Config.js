@@ -153,11 +153,13 @@ var SKEMA = {
     kolom: ['userId', 'terakhir'],
     tipe: { terakhir: 'ts' },
   },
-  /** Perangkat penerima notifikasi push (Web Push: iPhone/iPad dari Layar Utama, Chrome, Edge, Firefox). */
+  /** Perangkat penerima notifikasi push (aplikasi Android; iPhone/iPad dari Layar Utama; Chrome, Edge, Firefox). */
   LanggananPush: {
     kunci: 'id',
-    kolom: ['id', 'userId', 'endpoint', 'perangkat', 'dibuat', 'diperbarui', 'gagal', 'kodeTerakhir', 'ujiTerakhir'],
-    tipe: { dibuat: 'ts', diperbarui: 'ts', gagal: 'num', kodeTerakhir: 'num', ujiTerakhir: 'ts' },
+    // p256dh & auth: kunci enkripsi perangkat; siap: perangkat sudah terbukti dapat membuka push yang berisi;
+    // sesi: sidik jari sesi login yang mendaftarkannya (lihat pushLepasSesi_).
+    kolom: ['id', 'userId', 'endpoint', 'perangkat', 'dibuat', 'diperbarui', 'gagal', 'kodeTerakhir', 'ujiTerakhir', 'p256dh', 'auth', 'siap', 'sesi'],
+    tipe: { dibuat: 'ts', diperbarui: 'ts', gagal: 'num', kodeTerakhir: 'num', ujiTerakhir: 'ts', siap: 'bool' },
   },
   Log: {
     kunci: 'waktu',

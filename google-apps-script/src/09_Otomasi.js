@@ -11,6 +11,14 @@ var PEMICU = { mingguan: 'otomasiMingguan', harian: 'otomasiHarian' };
  */
 var PEMICU_BERKALA = { fungsi: 'otomasiPengingat', lama: 'otomasiWhatsApp', menit: 10, cache: 'pemicuBerkalaOk' };
 
+/**
+ * Pemicu tepat waktu (sekali jalan): agar pesan terjadwal & pengingat les datang pada waktunya tanpa menunggu putaran
+ * 10 menit berikutnya, setiap putaran memasang satu pemicu untuk jatuh tempo berikutnya dalam `jendela` ke depan.
+ * Google dapat menjalankan pemicu sedikit setelah waktunya, jadi pemicu dipasang `awal` lebih dini, lalu menunggu.
+ * Lebih hemat daripada pemicu setiap menit (kuota waktu pemicu akun gratis 90 menit per hari).
+ */
+var PEMICU_TEPAT = { fungsi: 'otomasiTepatWaktu', prop: 'PEMICU_TEPAT', jendela: 25 * 60000, awal: 60000 };
+
 function jumlahSiswaPerKelas_() {
   var out = {};
   dbSemua_('Pengguna').forEach(function (u) {
@@ -197,7 +205,7 @@ function otomasiHarian() {
 }
 
 /**
- * Satu putaran otomasi berkala (pemicu 10 menit): buat pengingat les di aplikasi yang jatuh tempo, kirim notifikasi
+ * Satu putaran otomasi berkala (pemicu 10 menit & pemicu tepat waktu): buat pengingat les di aplikasi yang jatuh tempo, kirim notifikasi
  * push (pengingat les baru & notifikasi terjadwal yang waktunya tiba), buat pengingat WhatsApp (bila aktif), lalu kirim
  * antrean WhatsApp. now dapat diisi untuk pengujian.
  */
@@ -240,7 +248,23 @@ function jalankanBerkala_(user, now) {
 function otomasiPengingat() {
   dbReset_();
   try {
-    return jalankanBerkala_(null);
+    var hasil = jalankanBerkala_(null);
+    aturPemicuTepat_(Date.now());
+    return hasil;
+  } finally {
+    dbReset_();
+  }
+}
+
+/** Dipanggil pemicu sekali jalan (PEMICU_TEPAT): tunggu sampai jatuh temponya tiba, lalu jalankan satu putaran. */
+function otomasiTepatWaktu() {
+  dbReset_();
+  try {
+    var sisa = (Number(PropertiesService.getScriptProperties().getProperty(PEMICU_TEPAT.prop)) || 0) - Date.now();
+    if (sisa > 0 && sisa <= PEMICU_TEPAT.awal + 30000) Utilities.sleep(sisa + 200);
+    var hasil = jalankanBerkala_(null);
+    aturPemicuTepat_(Date.now(), true);
+    return hasil;
   } finally {
     dbReset_();
   }
@@ -312,6 +336,42 @@ function pastikanPemicuBerkala_(paksa) {
   }
 }
 
+/** Jatuh tempo berikutnya (ms) sesudah now, paling jauh PEMICU_TEPAT.jendela: pesan terjadwal atau pengingat les. 0 = tidak ada. */
+function tepatBerikut_(now) {
+  var sampai = now + PEMICU_TEPAT.jendela;
+  var set = pengaturanSemua_();
+  var waktu = dbSemua_('Notifikasi').map(function (n) { return notifMs_(n.tampil); });
+  if (set.notif.pengingat.aktif) waktu = waktu.concat(notifWaktuPengingat_(set, now, sampai));
+  return waktu.reduce(function (a, t) { return t > now && t <= sampai && (!a || t < a) ? t : a; }, 0);
+}
+
+/**
+ * Pasang pemicu sekali jalan untuk jatuh tempo berikutnya. terpakai = dipanggil oleh pemicu itu sendiri, yang lalu
+ * dilepas. Hasil: jatuh tempo yang ditunggu (ms) atau 0. Tidak pernah melempar galat: bila gagal, pemicu 10 menit
+ * tetap mengirimnya, hanya lebih lambat.
+ */
+function aturPemicuTepat_(now, terpakai) {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var terpasang = Number(props.getProperty(PEMICU_TEPAT.prop)) || 0;
+    var berikut = tepatBerikut_(now);
+    if (!terpakai) {
+      if (!terpasang && !berikut) return 0;
+      if (terpasang > now && (!berikut || terpasang <= berikut)) return terpasang; // pemicu itu akan menghitung ulang
+    }
+    ScriptApp.getProjectTriggers().forEach(function (t) {
+      if (t.getHandlerFunction() === PEMICU_TEPAT.fungsi) ScriptApp.deleteTrigger(t);
+    });
+    props.deleteProperty(PEMICU_TEPAT.prop);
+    if (!berikut) return 0;
+    ScriptApp.newTrigger(PEMICU_TEPAT.fungsi).timeBased().at(new Date(Math.max(now + 5000, berikut - PEMICU_TEPAT.awal))).create();
+    props.setProperty(PEMICU_TEPAT.prop, String(berikut));
+    return berikut;
+  } catch (e) {
+    console.warn('Pemicu tepat waktu belum dapat dipasang: ' + (e && e.message ? e.message : e));
+    return 0;
+  }
+}
 
 function statusOtomasi_() {
   var props = PropertiesService.getScriptProperties();

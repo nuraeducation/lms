@@ -6,7 +6,8 @@
  *     bisa diteruskan ke grup WhatsApp kelas;
  *   - pemberitahuan otomatis: perubahan/pembatalan pertemuan dan status permintaan PTS;
  *   - pengingat les otomatis: beberapa jam (bawaan 3 jam) sebelum setiap pertemuan dimulai, untuk siswa kelas
- *     dan trainer pengajarnya. Dibuat oleh pemicu waktu berkala (otomasiPengingat, setiap 10 menit).
+ *     dan trainer pengajarnya. Dibuat oleh pemicu waktu (otomasiTepatWaktu, dengan cadangan otomasiPengingat
+ *     setiap 10 menit; lihat 09_Otomasi.js).
  *
  * Penyimpanan:
  *   - tab Notifikasi: satu baris per pesan beserta sasarannya (SEMUA / PERAN / KELAS / PENGGUNA);
@@ -14,8 +15,9 @@
  *     Notifikasi yang tampil setelah waktu itu dihitung "baru". Cukup satu baris per pengguna, jadi
  *     tabel tidak membengkak walau siswa dan pesannya banyak.
  *
- * Aplikasi web menanyakan jumlah notifikasi baru secara berkala (notif.ringkas). Aplikasi Android
- * memakai aksi yang sama di latar belakang untuk menampilkan notifikasi di HP.
+ * Setiap notifikasi langsung dikirim ke perangkat penerimanya lewat push (18_Push.js). Halaman yang terbuka juga
+ * menanyakan jumlah notifikasi baru secara berkala (notif.ringkas); aplikasi Android memakai aksi yang sama sebagai
+ * cadangan bila push tidak sampai.
  */
 
 var NOTIF = {
@@ -298,6 +300,8 @@ function notifKirim_(ctx) {
     return { n: n, penerima: penerima.length, tanpaGrup: tanpaGrup };
   });
 
+  pushKirimAntrean_(); // notifikasi HP lebih dulu; gateway WhatsApp bisa lambat
+  if (terjadwal) aturPemicuTepat_(Date.now());
   var wa = null;
   if (hasil.n.waIds.length && !terjadwal) {
     var k = waProsesAntrean_({ ids: hasil.n.waIds });
@@ -583,6 +587,23 @@ function notifPengingatJatuhTempo_(set, now) {
     sent: sent,
   });
   return { due: due, kandidat: kandidat };
+}
+
+/** Waktu kirim (ms) pengingat les yang jatuh tempo sesudah `dari` sampai `sampai` dan belum pernah dikirim. */
+function notifWaktuPengingat_(set, dari, sampai) {
+  var lama = set.notif.pengingat.menit * 60000;
+  var tz = zonaWaktu_();
+  var awal = Utilities.formatDate(new Date(dari + lama), tz, 'yyyy-MM-dd');
+  var akhir = Utilities.formatDate(new Date(sampai + lama), tz, 'yyyy-MM-dd');
+  var calon = dbFilter_('Pertemuan', function (m) {
+    return m.tanggal >= awal && m.tanggal <= akhir && (m.status === 'TERJADWAL' || m.status === 'KONFLIK') && logicIsTime_(m.mulai);
+  });
+  if (!calon.length) return [];
+  var sudah = notifPetaPengingat_();
+  return calon
+    .filter(function (m) { return !sudah[notifKunciPertemuan_(m)]; })
+    .map(function (m) { return waMs_(m.tanggal, m.mulai) - lama; })
+    .filter(function (t) { return t > dari && t <= sampai; });
 }
 
 /**

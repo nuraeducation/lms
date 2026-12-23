@@ -1,7 +1,8 @@
 /**
- * Tes notifikasi push v1.11 (Web Push untuk iPhone/iPad dari Layar Utama, Chrome, Edge, Firefox):
- * kriptografi VAPID (ECDSA P-256, RFC 6979) di Apps Script, langganan per perangkat, push kosong ke perangkat
- * penerima saat notifikasi dibuat, notifikasi terjadwal & pengingat les lewat pemicu berkala, dan pembersihan.
+ * Tes notifikasi push (Web Push untuk aplikasi Android, iPhone/iPad dari Layar Utama, Chrome, Edge, Firefox):
+ * kriptografi VAPID (ECDSA P-256, RFC 6979) dan enkripsi isi (RFC 8291) di Apps Script, langganan per perangkat,
+ * push ke perangkat penerima saat notifikasi dibuat (berisi, atau kosong untuk perangkat yang belum siap), notifikasi
+ * terjadwal & pengingat les lewat pemicu waktu, dan pembersihan.
  */
 import { describe, it, before } from "node:test";
 import assert from "node:assert/strict";
@@ -291,7 +292,7 @@ describe("Notifikasi push (Web Push)", () => {
     err(g.call("push.uji", t.ahmad, { endpoint: apple("R1") }), /belum terdaftar/, "perangkat milik akun lain");
     const { alamat, hasil } = pushSelama(() => ok(g.call("push.uji", t.ahmad, { endpoint: apple("A1"), tunda: 3 })));
     assert.deepEqual(alamat, [apple("A1")], "hanya perangkat ini");
-    assert.deepEqual(hasil, { kode: 201, ok: true, alasan: "", layanan: "web.push.apple.com" });
+    assert.deepEqual(hasil, { kode: 201, ok: true, isi: false, alasan: "", layanan: "web.push.apple.com" });
     const masuk = ok(g.call("notif.daftar", t.ahmad)).item;
     assert.equal(masuk[0].judul, "Uji notifikasi push");
     assert.equal(masuk[0].pengirim, "Sistem");
@@ -319,12 +320,343 @@ describe("Notifikasi push (Web Push)", () => {
     assert.equal(ok(g.call("push.kunci", t.rina, { endpoint: apple("R1") })).terdaftar, false);
 
     const nabila = ok(g.call("admin.pengguna", t.admin, {})).find((u) => u.username === "nabila");
+    const barisN = langganan().find((l) => l.userId === nabila.id);
+    assert.match(barisN.sesi, /^[0-9a-f]{32}$/);
     ok(g.call("admin.pengguna.simpan", t.admin, { ...nabila, aktif: false }));
+    assert.ok(!langganan().some((l) => l.userId === nabila.id), "akun dinonaktifkan: perangkatnya langsung dilepas");
+    // Langganan dari versi 1.11 belum mencatat sesinya: dipangkas pemeliharaan harian.
+    g.ctx.dbReset_();
+    g.ctx.denganKunci_(() => g.ctx.dbTambah_("LanggananPush", { ...barisN, sesi: "" }));
     g.ctx.dbReset_();
     const h = JSON.parse(JSON.stringify(g.ctx.denganKunci_(() => g.ctx.jalankanOtomasiHarian_(null))));
     g.ctx.dbReset_();
     assert.equal(h.langgananPushDipangkas, 1);
     assert.ok(!langganan().some((l) => l.userId === nabila.id));
     assert.ok(langganan().some((l) => l.userId === id.ahmad));
+  });
+});
+
+describe("Isi pesan di dalam push (RFC 8291) & pengiriman tepat waktu", () => {
+  const g = createGas();
+  const t = {};
+  const id = {};
+  let kunci = "";
+  const HP = chrome("HP");
+  const IP = apple("IP");
+  const masuk = (u, p) => {
+    const r = ok(g.call("auth.login", null, { username: u, sandi: p }));
+    if (!r.user.wajibGantiSandi) return r.token;
+    ok(g.call("auth.gantiSandi", r.token, { sandiLama: p, sandiBaru: "belajar123", konfirmasi: "belajar123" }));
+    return ok(g.call("auth.login", null, { username: u, sandi: "belajar123" })).token;
+  };
+  const langganan = () => {
+    g.ctx.dbReset_();
+    const rows = JSON.parse(JSON.stringify(g.ctx.dbSemua_("LanggananPush")));
+    g.ctx.dbReset_();
+    return rows;
+  };
+  const pushSelama = (fn) => {
+    const awal = g.pushApi.permintaan.length;
+    const hasil = fn();
+    return { hasil, permintaan: g.pushApi.permintaan.slice(awal) };
+  };
+  const daftar = (tok, endpoint, kunciHp, perangkat = "Aplikasi Android") => ok(g.call("push.daftar", tok, { endpoint, kunci, ...kunciHp, perangkat }));
+  /** Daftarkan perangkat, buka push konfirmasinya, lalu lapor siap (seperti service worker / aplikasi Android). */
+  const daftarSiap = (tok, endpoint, kunciHp = g.pushApi.perangkat(endpoint)) => {
+    const { hasil, permintaan } = pushSelama(() => daftar(tok, endpoint, kunciHp));
+    assert.equal(hasil.siap, false);
+    assert.equal(permintaan.length, 1);
+    assert.deepEqual(ok(g.call("push.siap", tok, { id: permintaan[0].isi.siap })), { siap: true });
+    return permintaan[0];
+  };
+  const kirim = (isi = {}) => ok(g.call("notif.kirim", t.admin, { judul: "Les pindah ruang", pesan: "Ruang Ibnu Sina, 16.00.", sasaran: "PENGGUNA", sasaranIds: [id.ahmad], ...isi }));
+
+  before(() => {
+    t.demo = seedDemo(g);
+    t.admin = masuk("admin", "admin123");
+    t.rina = masuk("rina", "trainer123");
+    for (const u of ["ahmad", "siti", "fajar"]) t[u] = masuk(u, "siswa123");
+    for (const u of ["admin", "rina", "ahmad", "siti", "fajar"]) id[u] = ok(g.call("auth.saya", t[u], {})).user.id;
+    kunci = ok(g.call("push.kunci", t.ahmad, {})).kunci;
+  });
+
+  it("enkripsi sama dengan contoh RFC 8291 lampiran A; SHA-256, HMAC, AES-128-GCM sama dengan Node; kunci perangkat palsu ditolak", () => {
+    const b64 = (b) => Buffer.from(Array.from(b)).toString("base64url");
+    const sementara = {
+      d: Buffer.from("yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw", "base64url").toString("hex"),
+      pub: "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8",
+    };
+    const p256dh = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
+    const garam = Array.from(Buffer.from("DGv6ra1nlYgDCS1FRnbzlw", "base64url"));
+    assert.equal(
+      b64(g.ctx.pushEnkripsi_("When I grow up, I want to be a watermelon", p256dh, "BTBZMqHH6r4Tts7J_aSIgg", sementara, garam)),
+      "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN",
+    );
+    for (let i = 0; i < 80; i++) {
+      const [d, k, kunciAes, iv] = [crypto.randomBytes(i * 3), crypto.randomBytes(i + 1), crypto.randomBytes(16), crypto.randomBytes(12)];
+      assert.equal(b64(g.ctx.pushSha256Bita_([...d])), crypto.createHash("sha256").update(d).digest("base64url"));
+      assert.equal(b64(g.ctx.pushHmacBita_([...k], [...d])), crypto.createHmac("sha256", k).update(d).digest("base64url"));
+      const e = crypto.createCipheriv("aes-128-gcm", kunciAes, iv);
+      assert.equal(b64(g.ctx.pushAesGcm_([...kunciAes], [...iv], [...d])), Buffer.concat([e.update(d), e.final(), e.getAuthTag()]).toString("base64url"));
+    }
+    assert.ok(g.ctx.pushTitik_(p256dh));
+    const rusak = Buffer.from(p256dh, "base64url");
+    rusak[40] ^= 1;
+    for (const x of [rusak.toString("base64url"), p256dh.slice(0, 86), "", null, 5, Buffer.concat([Buffer.from([4]), Buffer.alloc(64)]).toString("base64url")]) assert.equal(g.ctx.pushTitik_(x), null, String(x));
+    for (const x of ["", "pendek", null, "BTBZMqHH6r4Tts7J_aSIggAA"]) assert.equal(g.ctx.pushRahasia_(x), null);
+  });
+
+  it("perangkat baru: push konfirmasi terenkripsi; isi pesan baru ikut setelah perangkat melapor dapat membukanya", () => {
+    const kunciHp = g.pushApi.perangkat(HP);
+    const { hasil, permintaan } = pushSelama(() => daftar(t.ahmad, HP, kunciHp));
+    assert.equal(hasil.siap, false);
+    assert.equal(permintaan.length, 1, "langsung dikirimi push konfirmasi");
+    const [k] = permintaan;
+    assert.equal(k.url, HP);
+    assert.equal(k.vapid.alasan, "");
+    assert.equal(k.headers["Content-Encoding"], "aes128gcm");
+    assert.equal(k.isi.v, 1);
+    assert.equal(k.isi.u, id.ahmad);
+    assert.deepEqual(k.isi.item, []);
+    const l = langganan().find((x) => x.endpoint === HP);
+    assert.equal(k.isi.siap, l.id);
+    assert.deepEqual([l.p256dh, l.auth, l.siap], [kunciHp.p256dh, kunciHp.auth, false]);
+
+    // Belum melapor: push tetap kosong, perangkat mengambil isinya sendiri.
+    const a = pushSelama(() => kirim());
+    assert.equal(a.permintaan.length, 1);
+    assert.equal(a.permintaan[0].payload, "");
+    assert.equal(a.permintaan[0].headers.Topic, "nura-lms");
+
+    // Hanya pemilik langganan yang dapat melapor.
+    assert.deepEqual(ok(g.call("push.siap", t.siti, { id: l.id })), { siap: false });
+    assert.deepEqual(ok(g.call("push.siap", t.ahmad, { id: "LPtidakada" })), { siap: false });
+    assert.deepEqual(ok(g.call("push.siap", t.ahmad, {})), { siap: false });
+    assert.equal(ok(g.call("push.kunci", t.ahmad, { endpoint: HP })).siap, false);
+    assert.deepEqual(ok(g.call("push.siap", t.ahmad, { id: l.id })), { siap: true });
+    assert.equal(ok(g.call("push.kunci", t.ahmad, { endpoint: HP })).siap, true);
+
+    const sebelum = Date.now();
+    const b = pushSelama(() => kirim({ tautan: "jadwal" }));
+    assert.equal(b.permintaan.length, 1);
+    const r = b.permintaan[0];
+    assert.equal(r.vapid.alasan, "");
+    assert.equal(r.headers.TTL, "86400");
+    assert.equal(r.headers.Urgency, "high");
+    assert.equal(r.headers.Topic, undefined, "pesan berisi tidak saling menggantikan");
+    assert.ok(!Buffer.from(Array.from(r.payload, (x) => x & 255)).toString("latin1").includes("Ibnu"), "terenkripsi");
+    assert.equal(r.isi.u, id.ahmad);
+    assert.ok(r.isi.w >= sebelum && r.isi.w <= Date.now());
+    const [n] = ok(g.call("notif.ringkas", t.ahmad, {})).item;
+    assert.deepEqual(r.isi.item, [{ id: n.id, jenis: "PESAN", judul: "Les pindah ruang", pesan: "Ruang Ibnu Sina, 16.00.", pengirim: n.pengirim, tampil: n.tampil, tautan: "jadwal", tautanId: "" }]);
+
+    // Daftar ulang dengan kunci yang sama: tetap siap, tanpa konfirmasi lagi. Kunci baru: konfirmasi diulang.
+    const c = pushSelama(() => daftar(t.ahmad, HP, kunciHp));
+    assert.equal(c.hasil.siap, true);
+    assert.equal(c.permintaan.length, 0);
+    daftarSiap(t.ahmad, HP, g.pushApi.perangkat(HP));
+    // Kunci tidak sah diabaikan: perangkat tetap terdaftar dan mendapat push kosong.
+    const d = pushSelama(() => daftar(t.ahmad, HP, { p256dh: "BB", auth: "x" }));
+    assert.equal(d.hasil.terdaftar, true);
+    assert.equal(d.permintaan.length, 0);
+    assert.equal(pushSelama(() => kirim()).permintaan[0].payload, "");
+    daftarSiap(t.ahmad, HP);
+  });
+
+  it("beberapa perangkat & penerima: setiap orang hanya menerima isi untuknya; satu putaran dengan beberapa notifikasi digabung", () => {
+    daftarSiap(t.ahmad, IP);
+    daftarSiap(t.rina, apple("RN"));
+    const { permintaan } = pushSelama(() => kirim({ judul: "Khusus Ahmad" }));
+    assert.deepEqual(permintaan.map((r) => r.url).sort(), [HP, IP].sort());
+    for (const r of permintaan) assert.equal(r.isi.item[0].judul, "Khusus Ahmad");
+
+    // Dua pengingat dalam satu putaran: Rina mengajar keduanya, Ahmad hanya ikut satu.
+    let D = g.ctx.logicAddDays_(g.today(), 1);
+    while (g.ctx.logicWeekday_(D) !== 6) D = g.ctx.logicAddDays_(D, 1);
+    const { kA, kB } = t.demo.kelas;
+    for (const kelasId of [kA, kB]) ok(g.call("admin.pertemuan.simpan", t.admin, { ruangId: "AUTO", paksa: true, kelasId, tanggal: D, mulai: "16:00", selesai: "17:30", mapel: "Matematika", trainerId: id.rina }));
+    g.ctx.dbReset_();
+    const p = pushSelama(() => g.ctx.jalankanBerkala_(null, g.ctx.waMs_(D, "13:00")));
+    g.ctx.dbReset_();
+    const milik = Object.fromEntries(p.permintaan.map((r) => [r.url, r.isi.item.map((n) => n.jenis)]));
+    assert.deepEqual(milik, { [HP]: ["PENGINGAT"], [IP]: ["PENGINGAT"], [apple("RN")]: ["PENGINGAT", "PENGINGAT"] });
+    g.props.delete("PUSH_JADWAL_TERAKHIR");
+    ok(g.call("push.hapus", t.ahmad, { endpoint: IP }));
+    ok(g.call("push.hapus", t.rina, { endpoint: apple("RN") }));
+  });
+
+  it("isi push selalu muat (≤ 4096 bita): pesan panjang dipotong tanpa membelah emoji, paling banyak 5 notifikasi", () => {
+    const { permintaan } = pushSelama(() => kirim({ judul: "J".repeat(100), pesan: "a".repeat(398) + "\u{1F4E2}".repeat(200) }));
+    const [n] = permintaan[0].isi.item;
+    assert.equal(n.pesan, "a".repeat(398) + "\u2026", "emoji yang tidak muat utuh dibuang");
+    const daftarN = Array.from({ length: 9 }, (_, i) => ({ id: "N" + i, jenis: "PESAN", judul: "\u0001\u6f22".repeat(50), pesan: "\u{1F4E2}".repeat(900), pengirimNama: "P", tampil: new Date(1.7e12 + i * 1000).toISOString() }));
+    for (let i = 1; i <= 9; i++) {
+      const teks = g.ctx.pushIsi_(id.ahmad, daftarN.slice(0, i));
+      assert.ok(Buffer.byteLength(teks) <= 3000, i + " notifikasi: " + Buffer.byteLength(teks));
+      const isi = JSON.parse(teks);
+      assert.ok(isi.item.length >= 1 && isi.item.length <= 5);
+      assert.equal(isi.item[0].id, "N" + (i - 1), "terbaru lebih dulu");
+      assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])/.test(isi.item[0].pesan));
+    }
+  });
+
+  it("isi ditolak atau gangguan sementara: diulang sekali sebagai push kosong; alamat mati & kiriman dibatasi tidak diulang", () => {
+    const uji = (balas) => {
+      g.pushApi.balas = balas;
+      const p = pushSelama(() => kirim()).permintaan.map((r) => (r.payload === "" ? "kosong" : "isi"));
+      g.pushApi.balas = null;
+      return p;
+    };
+    const baris = () => langganan().find((l) => l.endpoint === HP);
+    for (const kode of [400, 413, 415, 500, 503]) {
+      assert.deepEqual(uji((r) => (r.payload === "" ? null : { kode, isi: "ditolak" })), ["isi", "kosong"], "HTTP " + kode);
+      assert.equal(baris().gagal, 0);
+    }
+    assert.deepEqual(uji((r) => (r.payload === "" ? null : new Error("Attribute provided with invalid value: Header"))).at(-1), "kosong", "UrlFetchApp menolak kepala push berisi");
+    assert.deepEqual(uji(() => ({ kode: 429, isi: "" })), ["isi"]);
+    assert.deepEqual(uji(() => ({ kode: 403, isi: { reason: "BadJwtToken" } })), ["isi"]);
+    assert.equal(baris().gagal, 1);
+    assert.deepEqual(uji(null), ["isi"]);
+    assert.equal(baris().gagal, 0);
+    // Uji dari perangkat ikut memberi tahu apakah isinya sampai.
+    const u = ok(g.call("push.uji", t.ahmad, { endpoint: HP }));
+    assert.deepEqual([u.ok, u.isi], [true, true]);
+    assert.equal(g.pushApi.permintaan.at(-1).isi.item[0].judul, "Uji notifikasi push");
+    assert.equal(uji(() => ({ kode: 410, isi: "" })).length, 1);
+    assert.equal(baris(), undefined, "410: dihapus");
+    daftarSiap(t.ahmad, HP);
+  });
+
+  it("push dikirim sebelum pesan diteruskan ke gateway WhatsApp", () => {
+    ok(g.call("admin.wa.simpan", t.admin, { aktif: true, penyedia: "FONNTE", token: "token-uji", h1Aktif: false, h1Jam: "19:00", hariHAktif: false, hariHMenit: 120, kabarPerubahan: true }));
+    ok(g.call("admin.wa.kelas", t.admin, { kelasId: t.demo.kelas.kA, waGrup: "120363000000000001@g.us", waDijeda: false }));
+    const urut = [];
+    const balas = g.wa.balas;
+    g.pushApi.kirim = () => urut.push("push");
+    g.wa.balas = (r) => (urut.push("wa"), balas(r));
+    const h = kirim({ sasaran: "KELAS", sasaranIds: [t.demo.kelas.kA], kirimWa: true });
+    g.pushApi.kirim = null;
+    g.wa.balas = balas;
+    assert.equal(h.wa.terkirim, 1);
+    assert.deepEqual(urut, ["push", "wa"]);
+  });
+
+  it("sesi diakhiri = perangkatnya dilepas; sesi yang habis sendiri tetap menerima notifikasi", () => {
+    const punya = (ep) => langganan().some((l) => l.endpoint === ep);
+    // Keluar dari akun tanpa sempat melepas langganan.
+    const s1 = masuk("siti", "siswa123");
+    daftarSiap(s1, chrome("S1"));
+    daftarSiap(t.siti, chrome("S2"));
+    ok(g.call("auth.logout", s1, {}));
+    assert.deepEqual([punya(chrome("S1")), punya(chrome("S2"))], [false, true]);
+    // Sandi diganti dari satu perangkat: perangkat lain keluar, perangkat itu sendiri tetap.
+    const s3 = masuk("siti", "siswa123");
+    daftarSiap(s3, chrome("S3"));
+    ok(g.call("auth.gantiSandi", s3, { sandiLama: "siswa123", sandiBaru: "rahasia456", konfirmasi: "rahasia456" }));
+    assert.deepEqual([punya(chrome("S2")), punya(chrome("S3"))], [false, true]);
+    // Sandi direset admin: semua perangkatnya dilepas; perangkat orang lain tidak tersentuh.
+    ok(g.call("admin.pengguna.resetSandi", t.admin, { id: id.siti }));
+    assert.equal(punya(chrome("S3")), false);
+    assert.equal(punya(HP), true);
+    // Sesi 14 hari habis lalu dibersihkan pemeliharaan harian: notifikasi tetap sampai, lengkap dengan isinya.
+    const fajar = masuk("fajar", "belajar123");
+    daftarSiap(fajar, chrome("J1"));
+    g.ctx.dbReset_();
+    g.ctx.denganKunci_(() => {
+      g.ctx.dbUbah_("Sesi", fajar, { kedaluwarsa: new Date(Date.now() - 1000).toISOString() });
+      g.ctx.jalankanOtomasiHarian_(null);
+    });
+    g.ctx.dbReset_();
+    g.cacheStore.delete("sesi:" + fajar);
+    assert.equal(g.call("notif.ringkas", fajar, {}).kode, "AUTH");
+    const { permintaan } = pushSelama(() => kirim({ sasaranIds: [id.fajar], judul: "Tetap sampai" }));
+    assert.equal(permintaan.length, 1);
+    assert.equal(permintaan[0].isi.item[0].judul, "Tetap sampai");
+  });
+
+  it("pesan terjadwal & pengingat les: pemicu sekali jalan dipasang untuk jatuh tempo berikutnya, lalu dilepas", () => {
+    const tepat = () => g.triggers.filter((x) => x.fn === "otomasiTepatWaktu");
+    const atur = (now, terpakai) => {
+      g.ctx.dbReset_();
+      const r = g.ctx.aturPemicuTepat_(now, terpakai);
+      g.ctx.dbReset_();
+      return r;
+    };
+    ok(g.call("notif.pengingat.simpan", t.admin, { aktif: false, menit: 180, trainer: true }));
+    assert.equal(atur(Date.now()), 0);
+    assert.equal(tepat().length, 0);
+
+    // Lebih dari 25 menit lagi: menunggu putaran berkala.
+    const jauh = kirim({ judul: "Nanti sore", tampil: lokalNanti(90) });
+    assert.equal(tepat().length, 0);
+    // Sebentar lagi: pemicu dipasang saat pesan disimpan, semenit lebih dini daripada waktunya.
+    const dekat = kirim({ judul: "Sebentar lagi", tampil: lokalNanti(15) });
+    const waktu = Date.parse(dekat.terjadwal);
+    assert.deepEqual(tepat().map((x) => x.at), [waktu - 60000]);
+    assert.equal(Number(g.props.get("PEMICU_TEPAT")), waktu);
+    // Pesan yang lebih awal menggantikan pemicunya; yang lebih lambat tidak mengubah apa pun.
+    const lebihAwal = Date.parse(kirim({ judul: "Lebih awal", tampil: lokalNanti(8) }).terjadwal);
+    kirim({ judul: "Lebih lambat", tampil: lokalNanti(20) });
+    assert.deepEqual(tepat().map((x) => x.at), [lebihAwal - 60000]);
+    assert.equal(atur(Date.now()), lebihAwal, "putaran berkala membiarkan pemicu yang masih menunggu");
+
+    // Setelah terpakai: pemicu untuk jatuh tempo sesudahnya, terakhir dilepas bersih.
+    assert.equal(atur(lebihAwal, true), waktu);
+    assert.deepEqual(tepat().map((x) => x.at), [waktu - 60000]);
+    assert.equal(atur(waktu + 11 * 60000, true), 0);
+    assert.equal(tepat().length, 0);
+    assert.equal(g.props.get("PEMICU_TEPAT"), undefined);
+    assert.equal(atur(Date.parse(jauh.terjadwal) - 10 * 60000), Date.parse(jauh.terjadwal));
+    atur(Date.parse(jauh.terjadwal) + 1, true);
+
+    // Pengingat les: 3 jam sebelum mulai; dua kelas yang menyambung cukup satu pemicu.
+    ok(g.call("notif.pengingat.simpan", t.admin, { aktif: true, menit: 180, trainer: true }));
+    let D = g.ctx.logicAddDays_(g.today(), 8);
+    while (g.ctx.logicWeekday_(D) !== 7) D = g.ctx.logicAddDays_(D, 1);
+    ok(g.call("admin.pertemuan.simpan", t.admin, { ruangId: "AUTO", paksa: true, kelasId: t.demo.kelas.kA, tanggal: D, mulai: "15:40", selesai: "17:00", mapel: "Fisika", trainerId: id.rina }));
+    const jam = (x) => g.ctx.waMs_(D, x);
+    assert.equal(atur(jam("12:00")), 0, "masih 40 menit lagi");
+    assert.equal(atur(jam("12:20")), jam("12:40"));
+    assert.deepEqual(tepat().map((x) => x.at), [jam("12:39")]);
+    g.ctx.dbReset_();
+    const r = pushSelama(() => g.ctx.jalankanBerkala_(null, jam("12:40")));
+    g.ctx.dbReset_();
+    assert.equal(r.hasil.pengingatAplikasi, 1);
+    assert.ok(r.permintaan.some((x) => x.url === HP && x.isi.item[0].jenis === "PENGINGAT"));
+    assert.equal(atur(jam("12:40"), true), 0, "sudah diingatkan");
+    assert.equal(tepat().length, 0);
+    g.props.delete("PUSH_JADWAL_TERAKHIR");
+  });
+
+  it("otomasiTepatWaktu: menunggu sampai waktunya, mengirim push terjadwal, lalu melepas pemicunya", () => {
+    let jam = 0;
+    const tidur = [];
+    const TanggalServer = g.ctx.api.constructor("return Date")(); // Date milik konteks server
+    const asli = { sleep: g.ctx.Utilities.sleep, now: TanggalServer.now };
+    for (const n of ok(g.call("notif.terkirim", t.admin)).item.filter((x) => x.terjadwal)) ok(g.call("notif.hapus", t.admin, { id: n.id }));
+    // Tanpa pengingat les: jadwal data contoh hari ini bisa saja sedang jatuh tempo saat tes dijalankan.
+    ok(g.call("notif.pengingat.simpan", t.admin, { aktif: false, menit: 180, trainer: true }));
+    const h = kirim({ judul: "Tepat waktu", tampil: lokalNanti(5) });
+    const waktu = Date.parse(h.terjadwal);
+    assert.equal(g.triggers.filter((x) => x.fn === "otomasiTepatWaktu").length, 1);
+    jam = waktu - 42000; // Google menjalankan pemicunya 18 detik setelah waktu yang diminta
+    TanggalServer.now = () => jam;
+    g.ctx.Utilities.sleep = (ms) => {
+      tidur.push(ms);
+      jam += ms;
+    };
+    try {
+      const { permintaan } = pushSelama(() => g.ctx.otomasiTepatWaktu());
+      assert.deepEqual(tidur, [42200]);
+      const p = permintaan.filter((x) => x.url === HP);
+      assert.equal(p.length, 1);
+      assert.equal(p[0].isi.item[0].judul, "Tepat waktu");
+      assert.ok(p[0].isi.w - waktu < 1000, "dikirim pada waktunya");
+      assert.equal(g.triggers.filter((x) => x.fn === "otomasiTepatWaktu").length, 0);
+      assert.equal(pushSelama(() => g.ctx.otomasiPengingat()).permintaan.length, 0, "tidak dikirim dua kali");
+    } finally {
+      g.ctx.Utilities.sleep = asli.sleep;
+      TanggalServer.now = asli.now;
+    }
   });
 });
