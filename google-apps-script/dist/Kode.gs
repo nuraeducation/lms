@@ -1,5 +1,5 @@
 /**
- * Nura LMS v1.12.0 — Google Apps Script
+ * Nura LMS v1.12.1 — Google Apps Script
  * File gabungan dari src/*.js (dibuat oleh tools/build.mjs). Jangan diedit langsung;
  * ubah file di src/ lalu jalankan ulang build.
  */
@@ -12,7 +12,7 @@
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.12.0',
+  VERSI: '1.12.1',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
@@ -5095,7 +5095,7 @@ function menuWhatsApp() {
  * Versi kode di file ini. Sengaja ditulis terpisah dari APP.VERSI: bila proyek Apps Script masih berisi
  * kode LMS lama di file lain (mis. Code.gs), APP.VERSI ikut tertimpa versi lama, tetapi nilai ini tidak.
  */
-var VERSI_KODE_INI_ = '1.12.0';
+var VERSI_KODE_INI_ = '1.12.1';
 
 /** Alamat server (…/exec) yang dipakai GitHub Pages & aplikasi HP. Diisi tools/build.mjs dari pages/alamat-server.txt. */
 var ALAMAT_SERVER_APLIKASI_ = 'https://script.google.com/macros/s/AKfycbwornzHI-1EanLkQzGuSaDnJfz1t64wJ98fh1HHd7uVCzyWTPNdjCQJ167vpGYmdHpl_w/exec';
@@ -7768,6 +7768,10 @@ var PUSH = {
   PANJANG_PESAN: [400, 200, 100, 40], // dipendekkan bertahap sampai muat dalam satu push
   // Jawaban yang menyangkut alamat langganannya sendiri atau batas kiriman: mengulang push tidak ada gunanya.
   KODE_TETAP: [401, 403, 404, 410, 429],
+  // Layanan push Google bisa menjawab 404/410 untuk alamat yang baru saja dibuatnya, lalu mengenalinya beberapa detik
+  // kemudian: push konfirmasi diulang dengan jeda (detik) ini, dan alamatnya belum dihapus selama BARU_MENIT.
+  JEDA_KONFIRMASI: [2, 4, 6],
+  BARU_MENIT: 10,
   // Hanya layanan push resmi browser, agar server tidak dapat dipakai mengirim permintaan ke alamat sembarang.
   POLA_ALAMAT: /^https:\/\/(?:web\.push\.apple\.com|fcm\.googleapis\.com|android\.googleapis\.com|(?:[a-z0-9-]+\.)*push\.services\.mozilla\.com|[a-z0-9-]+\.notify\.windows\.com)\/[A-Za-z0-9._~:\/?#@!$&'()*+,;=%-]{8,1000}$/,
   antre: [], // notifikasi yang dibuat pada eksekusi ini; push dikirim setelah kunci tulis dilepas
@@ -8261,10 +8265,14 @@ function pushNamaPerangkat_(v) {
   return String(v || '').replace(/[^\w .,()\/·+-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Perangkat';
 }
 
+function pushAlamatMati_(kode) {
+  return kode === 404 || kode === 410;
+}
+
 /**
- * Catat hasil pengiriman: alamat yang sudah tidak berlaku (404/410) dihapus; galat tetap (400/401/403) dihitung dan
- * langganan dihapus setelah PUSH.MAKS_GAGAL kali berturut-turut. Penulisan hanya terjadi bila ada yang berubah.
- * uji = hasil uji (selalu dicatat); sesudah (opsional) dijalankan di dalam kunci yang sama.
+ * Catat hasil pengiriman: alamat yang sudah tidak berlaku (404/410) dihapus, kecuali baru saja didaftarkan; galat tetap
+ * (400/401/403) dihitung dan langganan dihapus setelah PUSH.MAKS_GAGAL kali berturut-turut. Penulisan hanya terjadi
+ * bila ada yang berubah. uji = hasil uji (selalu dicatat); sesudah (opsional) dijalankan di dalam kunci yang sama.
  */
 function pushCatatHasil_(langganan, hasil, uji, sesudah) {
   var hapus = [];
@@ -8273,7 +8281,7 @@ function pushCatatHasil_(langganan, hasil, uji, sesudah) {
   hasil.forEach(function (h, i) {
     var l = langganan[i];
     var gagal = Number(l.gagal) || 0;
-    if (h.kode === 404 || h.kode === 410) {
+    if (pushAlamatMati_(h.kode) && Date.now() - notifMs_(l.diperbarui) >= PUSH.BARU_MENIT * 60000) {
       hapus.push(l.id);
     } else if (h.kode === 400 || h.kode === 401 || h.kode === 403) {
       if (gagal + 1 >= PUSH.MAKS_GAGAL) hapus.push(l.id);
@@ -8333,13 +8341,21 @@ function pushKirimNotif_(daftar) {
 /**
  * Push konfirmasi untuk langganan yang baru didaftarkan: berisi id langganannya, terenkripsi. Perangkat yang berhasil
  * membukanya melapor lewat push.siap. Tidak diulang sebagai push kosong, karena tidak ada pesan yang perlu diambil.
+ * Alamat baru yang belum dikenal layanan push dicoba lagi beberapa detik kemudian (dijalankan di luar kunci tulis).
  */
 function pushKirimKonfirmasi_() {
   var daftar = PUSH.konfirmasi;
   PUSH.konfirmasi = [];
   if (!daftar.length) return;
   try {
-    var hasil = pushKirimKe_(daftar, function (l) { return pushIsi_(l.userId, [], l.id); }, true);
+    var kirim = function (d) { return pushKirimKe_(d, function (l) { return pushIsi_(l.userId, [], l.id); }, true); };
+    var hasil = kirim(daftar);
+    PUSH.JEDA_KONFIRMASI.forEach(function (detik) {
+      var ulang = daftar.map(function (l, i) { return i; }).filter(function (i) { return pushAlamatMati_(hasil[i].kode); });
+      if (!ulang.length) return;
+      Utilities.sleep(detik * 1000);
+      kirim(ulang.map(function (i) { return daftar[i]; })).forEach(function (h, j) { hasil[ulang[j]] = h; });
+    });
     // Isi yang ditolak (400/413/415) bukan kesalahan alamatnya: perangkat tetap dilayani dengan push kosong.
     pushCatatHasil_(daftar, hasil.map(function (h) { return h.kode === 400 || h.kode === 413 || h.kode === 415 ? { kode: 0, ok: false } : h; }), false);
   } catch (e) {

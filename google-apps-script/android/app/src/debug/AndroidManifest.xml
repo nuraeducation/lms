@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- HANYA build debug: pintu uji otomatis di emulator (.github/scripts/uji-latar-android.sh dan uji-push-android.mjs).
-     Tidak ada di APK rilis. -->
+     Tidak ada di APK rilis. Kelompok tugasnya sendiri (taskAffinity kosong): bila sekelompok dengan MainActivity, Android
+     hanya memunculkan aplikasi yang sudah terbuka tanpa menjalankan perintah di layar ini. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application android:networkSecurityConfig="@xml/uji_lokal">
         <activity
@@ -8,6 +9,7 @@
             android:exported="true"
             android:excludeFromRecents="true"
             android:noHistory="true"
+            android:taskAffinity=""
             android:theme="@android:style/Theme.NoDisplay" />
     </application>
 </manifest>

@@ -476,6 +476,7 @@ describe("Notifikasi push di GitHub Pages (E2E)", () => {
 
   it("setelah pembaruan atau masuk lagi: perangkat mendaftar ulang sendiri dengan kunci enkripsinya; langganan yang dicabut browser dibuat lagi", async () => {
     const { ctx, page } = await konteks();
+    const kirimPush = await pengirimPush(ctx, page);
     await masuk(page, "ahmad", "siswa123");
     await keNotifikasi(page);
     const alamat = await aktifkan(page);
@@ -505,6 +506,29 @@ describe("Notifikasi push di GitHub Pages (E2E)", () => {
     assert.equal(k.isi.siap, baris(alamat).id);
     assert.match(baris(alamat).sesi, /^[0-9a-f]{32}$/);
 
+    // Push konfirmasinya tidak pernah tiba: diminta lagi saat LMS dibuka beberapa menit kemudian, bukan 12 jam lagi.
+    const jumlahDaftar = () => api.aksi.filter((a) => a === "push.daftar").length;
+    const belum = () => page.evaluate(() => localStorage.getItem("nura_push_belum"));
+    const mundurkan = (menit) => page.evaluate((x) => localStorage.setItem("nura_push_segar", Date.now() - x * 60000), menit);
+    await sampai(async () => (await belum()) === "1", "ditandai menunggu konfirmasi");
+    n = jumlahDaftar();
+    await muatUlang();
+    await tidur(700);
+    assert.equal(jumlahDaftar(), n, "baru saja mendaftar");
+    await mundurkan(6);
+    const [k2] = await pushSelama(async () => {
+      await muatUlang();
+      await sampai(() => jumlahDaftar() > n, "mendaftar lagi");
+    });
+    await kirimPush(k2);
+    await sampai(() => baris(alamat).siap, "dikonfirmasi");
+    await sampai(async () => (await belum()) === null, "tidak menunggu lagi");
+    n = jumlahDaftar();
+    await mundurkan(6);
+    await muatUlang();
+    await tidur(700);
+    assert.equal(jumlahDaftar(), n, "sudah dikonfirmasi: cukup dicocokkan setiap 12 jam");
+
     // Service worker lama masih aktif sesaat setelah pembaruan: kunci baru dikirim setelah yang baru mengambil alih.
     await lamakan();
     await page.evaluate(() => pushSimpanIdb({ sw: null }));
@@ -526,6 +550,9 @@ describe("Notifikasi push di GitHub Pages (E2E)", () => {
     await muatUlang();
     await sampai(async () => (await alamatLangganan(page)) && baris(await alamatLangganan(page)), "langganan pengganti");
     assert.notEqual(await alamatLangganan(page), alamat);
+    g.ctx.dbReset_();
+    g.ctx.denganKunci_(() => g.ctx.dbUbah_("LanggananPush", baris(alamat).id, { diperbarui: new Date(Date.now() - 11 * 60000).toISOString() }));
+    g.ctx.dbReset_();
     g.pushApi.balas = (r) => (r.url === alamat ? { kode: 410, isi: "" } : null);
     kirimPesan({ judul: "Alamat lama", pesan: "Sudah tidak berlaku.", sasaranIds: [baris(alamat).userId] });
     g.pushApi.balas = null;
@@ -629,7 +656,10 @@ describe("Notifikasi push di GitHub Pages (E2E)", () => {
     const status = { notifikasi: true, versi: "1.6.0", izin: true, bunyi: true, latar: true, otomatis: false, uji: true, cekHasil: "ok", push: "aktif", pushWaktu: 0, pushJeda: -1, pushKet: "", pushUji: 0, pushUjiKet: "" };
     const { ctx, page } = await konteks({ userAgent: ANDROID + " NuraLMS-Android/1.6.0" });
     const sesi = async (s = status) => JSON.parse(await page.evaluate(js.sesi(s)));
-    const tiba = (item, uid, sampai) => page.evaluate(js.tiba(item, uid, sampai));
+    const tiba = (item, uid, waktu) => page.evaluate(js.tiba(item, uid, waktu));
+    // Aplikasi membaca sesi hanya saat riwayat halaman berubah (doUpdateVisitedHistory), bukan terus-menerus.
+    let dibaca = {};
+    page.on("framenavigated", (f) => { if (f === page.mainFrame()) sesi().then((s) => { dibaca = s; }, () => {}); });
 
     // Sebelum masuk: tanpa sesi, dan halaman menolak pesan (aplikasi menampilkannya sebagai notifikasi HP).
     assert.deepEqual(await sesi(), { t: "", a: api.url, u: "", h: "" });
@@ -639,6 +669,7 @@ describe("Notifikasi push di GitHub Pages (E2E)", () => {
     const s1 = await sesi();
     assert.match(s1.t, /^[0-9a-f]{64}$/);
     assert.deepEqual({ ...s1, t: "" }, { t: "", a: api.url, u: uid, h: "" });
+    await sampai(() => dibaca.t === s1.t && dibaca.u === uid, "aplikasi mengetahui sesi setelah login");
     assert.equal(await page.evaluate(() => jedaNotif()), 90000, "dengan push langsung, halaman cukup sesekali memeriksa server");
     await sesi({ ...status, push: "gagal" });
     assert.equal(await page.evaluate(() => jedaNotif()), 30000);
@@ -676,17 +707,24 @@ describe("Notifikasi push di GitHub Pages (E2E)", () => {
     g.ctx.dbReset_();
     await page.evaluate(() => cekNotif(true));
     await page.locator("#form-login").waitFor();
+    await sampai(() => dibaca.t === "" && dibaca.h === "1", "aplikasi langsung mengetahui sesinya habis");
     assert.deepEqual(await sesi(), { t: "", a: api.url, u: "", h: "1" });
     assert.equal(await tiba([item], uid), 0);
     await page.reload();
     await page.locator("#form-login").waitFor();
     assert.equal((await sesi()).h, "1", "tetap ditandai setelah aplikasi dibuka lagi");
-    // Masuk lagi menghapus tandanya; keluar dari akun tidak menandai.
+    // Masuk lagi menghapus tandanya; keluar dari akun tidak menandai. Halamannya tetap #beranda, tetapi aplikasi harus
+    // langsung mengetahui keduanya: HP didaftarkan atau dilepas saat itu juga, bukan setelah aplikasinya ditinggalkan.
+    await sesi();
+    const hash = await page.evaluate(() => location.hash);
     await masuk(page, "siti", "siswa123");
+    assert.equal(await page.evaluate(() => location.hash), hash);
+    await sampai(() => dibaca.t && dibaca.t !== s1.t && dibaca.u === uid && !dibaca.h, "aplikasi mengetahui sesi setelah login lagi");
     assert.equal((await sesi()).h, "");
     await page.evaluate(() => document.querySelector("#btn-keluar").click());
     await page.locator(".modal .btn", { hasText: "Keluar" }).last().click();
     await page.locator("#form-login").waitFor();
+    await sampai(() => dibaca.t === "" && dibaca.u === "" && !dibaca.h, "aplikasi mengetahui pengguna keluar");
     assert.deepEqual(await sesi(), { t: "", a: api.url, u: "", h: "" });
     assert.deepEqual(page.galat, []);
     await ctx.close();

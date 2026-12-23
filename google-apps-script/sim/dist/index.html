@@ -393,7 +393,7 @@ var SIM = (function () {
 
 ;
 /**
- * Nura LMS v1.12.0 — Google Apps Script
+ * Nura LMS v1.12.1 — Google Apps Script
  * File gabungan dari src/*.js (dibuat oleh tools/build.mjs). Jangan diedit langsung;
  * ubah file di src/ lalu jalankan ulang build.
  */
@@ -406,7 +406,7 @@ var SIM = (function () {
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.12.0',
+  VERSI: '1.12.1',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
@@ -5489,7 +5489,7 @@ function menuWhatsApp() {
  * Versi kode di file ini. Sengaja ditulis terpisah dari APP.VERSI: bila proyek Apps Script masih berisi
  * kode LMS lama di file lain (mis. Code.gs), APP.VERSI ikut tertimpa versi lama, tetapi nilai ini tidak.
  */
-var VERSI_KODE_INI_ = '1.12.0';
+var VERSI_KODE_INI_ = '1.12.1';
 
 /** Alamat server (…/exec) yang dipakai GitHub Pages & aplikasi HP. Diisi tools/build.mjs dari pages/alamat-server.txt. */
 var ALAMAT_SERVER_APLIKASI_ = 'https://script.google.com/macros/s/AKfycbwornzHI-1EanLkQzGuSaDnJfz1t64wJ98fh1HHd7uVCzyWTPNdjCQJ167vpGYmdHpl_w/exec';
@@ -8162,6 +8162,10 @@ var PUSH = {
   PANJANG_PESAN: [400, 200, 100, 40], // dipendekkan bertahap sampai muat dalam satu push
   // Jawaban yang menyangkut alamat langganannya sendiri atau batas kiriman: mengulang push tidak ada gunanya.
   KODE_TETAP: [401, 403, 404, 410, 429],
+  // Layanan push Google bisa menjawab 404/410 untuk alamat yang baru saja dibuatnya, lalu mengenalinya beberapa detik
+  // kemudian: push konfirmasi diulang dengan jeda (detik) ini, dan alamatnya belum dihapus selama BARU_MENIT.
+  JEDA_KONFIRMASI: [2, 4, 6],
+  BARU_MENIT: 10,
   // Hanya layanan push resmi browser, agar server tidak dapat dipakai mengirim permintaan ke alamat sembarang.
   POLA_ALAMAT: /^https:\/\/(?:web\.push\.apple\.com|fcm\.googleapis\.com|android\.googleapis\.com|(?:[a-z0-9-]+\.)*push\.services\.mozilla\.com|[a-z0-9-]+\.notify\.windows\.com)\/[A-Za-z0-9._~:\/?#@!<head>'()*+,;=%-]{8,1000}$/,
   antre: [], // notifikasi yang dibuat pada eksekusi ini; push dikirim setelah kunci tulis dilepas
@@ -8655,10 +8659,14 @@ function pushNamaPerangkat_(v) {
   return String(v || '').replace(/[^\w .,()\/·+-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Perangkat';
 }
 
+function pushAlamatMati_(kode) {
+  return kode === 404 || kode === 410;
+}
+
 /**
- * Catat hasil pengiriman: alamat yang sudah tidak berlaku (404/410) dihapus; galat tetap (400/401/403) dihitung dan
- * langganan dihapus setelah PUSH.MAKS_GAGAL kali berturut-turut. Penulisan hanya terjadi bila ada yang berubah.
- * uji = hasil uji (selalu dicatat); sesudah (opsional) dijalankan di dalam kunci yang sama.
+ * Catat hasil pengiriman: alamat yang sudah tidak berlaku (404/410) dihapus, kecuali baru saja didaftarkan; galat tetap
+ * (400/401/403) dihitung dan langganan dihapus setelah PUSH.MAKS_GAGAL kali berturut-turut. Penulisan hanya terjadi
+ * bila ada yang berubah. uji = hasil uji (selalu dicatat); sesudah (opsional) dijalankan di dalam kunci yang sama.
  */
 function pushCatatHasil_(langganan, hasil, uji, sesudah) {
   var hapus = [];
@@ -8667,7 +8675,7 @@ function pushCatatHasil_(langganan, hasil, uji, sesudah) {
   hasil.forEach(function (h, i) {
     var l = langganan[i];
     var gagal = Number(l.gagal) || 0;
-    if (h.kode === 404 || h.kode === 410) {
+    if (pushAlamatMati_(h.kode) && Date.now() - notifMs_(l.diperbarui) >= PUSH.BARU_MENIT * 60000) {
       hapus.push(l.id);
     } else if (h.kode === 400 || h.kode === 401 || h.kode === 403) {
       if (gagal + 1 >= PUSH.MAKS_GAGAL) hapus.push(l.id);
@@ -8727,13 +8735,21 @@ function pushKirimNotif_(daftar) {
 /**
  * Push konfirmasi untuk langganan yang baru didaftarkan: berisi id langganannya, terenkripsi. Perangkat yang berhasil
  * membukanya melapor lewat push.siap. Tidak diulang sebagai push kosong, karena tidak ada pesan yang perlu diambil.
+ * Alamat baru yang belum dikenal layanan push dicoba lagi beberapa detik kemudian (dijalankan di luar kunci tulis).
  */
 function pushKirimKonfirmasi_() {
   var daftar = PUSH.konfirmasi;
   PUSH.konfirmasi = [];
   if (!daftar.length) return;
   try {
-    var hasil = pushKirimKe_(daftar, function (l) { return pushIsi_(l.userId, [], l.id); }, true);
+    var kirim = function (d) { return pushKirimKe_(d, function (l) { return pushIsi_(l.userId, [], l.id); }, true); };
+    var hasil = kirim(daftar);
+    PUSH.JEDA_KONFIRMASI.forEach(function (detik) {
+      var ulang = daftar.map(function (l, i) { return i; }).filter(function (i) { return pushAlamatMati_(hasil[i].kode); });
+      if (!ulang.length) return;
+      Utilities.sleep(detik * 1000);
+      kirim(ulang.map(function (i) { return daftar[i]; })).forEach(function (h, j) { hasil[ulang[j]] = h; });
+    });
     // Isi yang ditolak (400/413/415) bukan kesalahan alamatnya: perangkat tetap dilayani dengan push kosong.
     pushCatatHasil_(daftar, hasil.map(function (h) { return h.kode === 400 || h.kode === 413 || h.kode === 415 ? { kode: 0, ok: false } : h; }), false);
   } catch (e) {
@@ -10276,7 +10292,7 @@ function rpc(action, payload) {
  * Apps Script baru ikut berubah setelah admin menempel kode baru DAN menerapkan versi baru.
  * Nilai ini harus sama dengan package.json & APP.VERSI (diperiksa tes bundel).
  */
-var VERSI_TAMPILAN = '1.12.0';
+var VERSI_TAMPILAN = '1.12.1';
 
 /** Bandingkan dua versi "1.8.0": hasil -1, 0, atau 1. */
 function bandingVersi(a, b) {
@@ -10959,9 +10975,18 @@ function go(name, params, gantiRiwayat) {
       if (!gantiRiwayat && google.script.history) google.script.history.push({ h: h }, null, h);
     } else if (location.hash.replace(/^#/, '') !== h) {
       history[gantiRiwayat ? 'replaceState' : 'pushState'](null, '', '#' + h);
-    }
+    } else kabariHp();
   } catch (e) { /* tidak tersedia */ }
   renderView();
+}
+/**
+ * Aplikasi Android membaca sesi login setiap kali riwayat halaman berubah. Masuk lagi atau keluar dari akun tidak selalu
+ * memindahkan halaman: tulis ulang alamat yang sama agar aplikasi langsung mengetahuinya (notifikasi didaftarkan atau
+ * dihentikan saat itu juga, bukan setelah aplikasinya ditinggalkan).
+ */
+function kabariHp() {
+  if (MODE_GAS || !window.NuraHP) return;
+  try { history.replaceState(history.state, '', location.href); } catch (e) { /* tidak tersedia */ }
 }
 
 /* ---------------------------------------------------------------- Tata letak */
@@ -11150,6 +11175,7 @@ function renderLogin(pesan) {
     });
   };
   $('#username').focus();
+  kabariHp();
 }
 
 function formGantiSandiHtml() {
@@ -11393,7 +11419,10 @@ if (!MODE_GAS && navigator.serviceWorker && navigator.serviceWorker.addEventList
     // Sudah dimunculkan service worker sebagai notifikasi perangkat. iPhone/iPad bisa tidak menampilkannya selama aplikasi
     // sedang dilihat, jadi di sana halaman ikut memunculkan kotak & bunyi.
     if (e.data && e.data.nura === 'push') notifTiba(e.data.item, e.data.u, pushIos() && !document.hidden);
-    if (e.data && e.data.nura === 'push-siap') isiKartuPush();
+    if (e.data && e.data.nura === 'push-siap') {
+      pushLs(PUSH_WEB.belum, null);
+      isiKartuPush();
+    }
   });
 }
 function mintaIzinNotifPerangkat() {
@@ -11423,7 +11452,10 @@ function mintaIzinNotifPerangkat() {
  * (push konfirmasi → push.siap); sebelum itu push datang tanpa isi dan service worker mengambilnya dengan token yang
  * disimpan di IndexedDB perangkat ini. Aplikasi Android menerima push lewat Layanan Google Play, bukan lewat halaman ini.
  */
-var PUSH_WEB = { aktif: 'nura_push', kunci: 'nura_push_kunci', segar: 'nura_push_segar', tanda: 'nura_push_tanda', kunciServer: '', dariPush: {}, SEGAR_MS: 12 * 3600000, SW: 2 };
+var PUSH_WEB = {
+  aktif: 'nura_push', kunci: 'nura_push_kunci', segar: 'nura_push_segar', tanda: 'nura_push_tanda', belum: 'nura_push_belum', // localStorage
+  kunciServer: '', dariPush: {}, SEGAR_MS: 12 * 3600000, BELUM_MS: 5 * 60000, SW: 2,
+};
 
 function pushIos() {
   var ua = navigator.userAgent || '';
@@ -11588,6 +11620,8 @@ function pushDaftarkan(sub, kunci, ulang) {
     pushLs(PUSH_WEB.kunci, kunci);
     pushLs(PUSH_WEB.segar, Date.now());
     pushLs(PUSH_WEB.tanda, berisi ? pushTanda() : null);
+    // Push konfirmasi menyusul. Bila tidak kunjung tiba, pendaftaran diulang saat LMS dibuka lagi (pushSegarkan).
+    pushLs(PUSH_WEB.belum, berisi && r.siap === false ? 1 : null);
     return pushSejakIdb(r.terakhir > NOTIF.terakhir ? r.terakhir : NOTIF.terakhir);
   });
 }
@@ -11624,6 +11658,7 @@ function pushMatikan() {
   pushLs(PUSH_WEB.aktif, null);
   pushLs(PUSH_WEB.segar, null);
   pushLs(PUSH_WEB.tanda, null);
+  pushLs(PUSH_WEB.belum, null);
   lencanaIkonAplikasi(0);
   if (pushDukungan() !== 'ok') return Promise.resolve();
   var tugas = pushSubSaatIni().then(function (sub) {
@@ -11667,7 +11702,8 @@ function pushSegarkan() {
   pushSubSaatIni().then(function (sub) {
     // Langganan dicabut browser (mis. data situs dibersihkan) padahal izinnya masih ada: berlangganan lagi.
     if (!sub) return pushLangganan(kunci).then(function (baru) { return pushDaftarkan(baru, kunci, false); });
-    var perluServer = pushLs(PUSH_WEB.tanda) !== pushTanda() || Date.now() - (Number(pushLs(PUSH_WEB.segar)) || 0) > PUSH_WEB.SEGAR_MS;
+    var umur = Date.now() - (Number(pushLs(PUSH_WEB.segar)) || 0);
+    var perluServer = pushLs(PUSH_WEB.tanda) !== pushTanda() || umur > (pushLs(PUSH_WEB.belum) ? PUSH_WEB.BELUM_MS : PUSH_WEB.SEGAR_MS);
     return perluServer ? pushDaftarkan(sub, kunci, false) : pushSimpanIdb({ token: S.token, api: ALAMAT_API, uid: S.user.id });
   }).catch(function () { /* coba lagi saat aplikasi dibuka berikutnya */ });
 }

@@ -114,7 +114,7 @@ final class PushLangsung {
         long daftar = sp.getLong(K_DAFTAR, 0);
         if (terdaftar(c) && (!sesi || PushAturan.sidik(LayananNotifikasi.tokenSesi(c)).equals(sp.getString(K_SIDIK, "")))) {
             if (sp.getBoolean(K_SIAP, false) || sp.getLong(K_WAKTU, 0) >= daftar) return AKTIF;
-            return Notifikasi.perluPeriksa(System.currentTimeMillis(), daftar, PushAturan.BATAS_KONFIRMASI_MS) ? GAGAL : DAFTAR;
+            return PushAturan.konfirmasiGagal(sp.getInt(K_TUNGGU, 0), daftar, System.currentTimeMillis()) ? GAGAL : DAFTAR;
         }
         return sp.getInt(K_GAGAL, 0) > 0 ? GAGAL : DAFTAR;
     }
@@ -144,6 +144,7 @@ final class PushLangsung {
         if (GAGAL.equals(k)) b.append(": ").append(sebab(c, sp));
         if (sp.getLong(K_DAFTAR, 0) > 0) b.append(", terdaftar ").append(Riwayat.jam(sp.getLong(K_DAFTAR, 0)));
         b.append(sp.getBoolean(K_SIAP, false) ? ", isi pesan ikut di dalam push" : ", isi pesan diambil dari server");
+        if (sp.getInt(K_TUNGGU, 0) > 0) b.append(", menunggu push konfirmasi ke-").append(sp.getInt(K_TUNGGU, 0));
         if (sp.getInt(K_GAGAL, 0) > 0) b.append(", gagal ").append(sp.getInt(K_GAGAL, 0)).append("x, dicoba lagi ").append(Riwayat.jam(sp.getLong(K_COBA_LAGI, 0)));
         return b.toString();
     }
@@ -177,7 +178,7 @@ final class PushLangsung {
 
     /** Baru login: coba mendaftar sekarang juga, walau percobaan sebelumnya gagal dan masih menunggu gilirannya. */
     static synchronized void sesiBaru(Context c) {
-        simpanan(c).edit().remove(K_GAGAL).remove(K_COBA_LAGI).remove(K_SEBAB).apply();
+        simpanan(c).edit().remove(K_GAGAL).remove(K_COBA_LAGI).remove(K_SEBAB).remove(K_TUNGGU).apply();
     }
 
     /** Keluar dari akun: kunci & alamat push dibuang saat itu juga, lalu pendaftarannya dihapus di layanan Google Play. */
@@ -322,16 +323,13 @@ final class PushLangsung {
 
         String saluran = sp.getString(K_SALURAN, "");
         String token = sp.getString(K_TOKEN, "");
-        if (!kunci.equals(sp.getString(K_KUNCI, ""))) {
-            if (!token.isEmpty()) sp.edit().putString(K_LEPAS, tambahLepas(sp.getString(K_LEPAS, ""), saluran, sp.getString(K_KUNCI, ""))).apply();
-            token = "";
-        }
-        if (token.isEmpty() || sp.getInt(K_VERSI, 0) != BuildConfig.VERSION_CODE
+        int tunggu = sp.getInt(K_TUNGGU, 0);
+        boolean baru = token.isEmpty() || !kunci.equals(sp.getString(K_KUNCI, "")) || PushAturan.perluSaluranBaru(tunggu);
+        if (baru || tunggu > 0 || sp.getInt(K_VERSI, 0) != BuildConfig.VERSION_CODE
                 || Notifikasi.perluPeriksa(kini, sp.getLong(K_TOKEN_WAKTU, 0), PushAturan.UMUR_TOKEN_MS)) {
-            if (token.isEmpty()) saluran = UUID.randomUUID().toString().replace("-", "");
-            String baru = PushGoogle.daftar(c, saluran, kunci);
-            simpanToken(c, sesi, saluran, kunci, baru);
-            token = baru;
+            if (baru) saluran = UUID.randomUUID().toString().replace("-", "");
+            token = PushGoogle.daftar(c, saluran, kunci);
+            simpanToken(c, sesi, saluran, kunci, token);
         }
 
         PushKripto.Kunci k = kunciHp(c);
@@ -343,21 +341,29 @@ final class PushLangsung {
                 .put("perangkat", "Aplikasi Android, " + Notifikasi.perangkat(Build.MANUFACTURER, Build.MODEL, Build.VERSION.SDK_INT, Build.VERSION.RELEASE).split(" · ")[0])
                 .put("asal", asal()), BATAS_SERVER_MS);
         if (!r.optBoolean("terdaftar")) throw new IOException("Server LMS belum menerima pendaftaran push");
+        boolean siap;
         synchronized (PushLangsung.class) {
             if (!sesi.equals(LayananNotifikasi.tokenSesi(c))) throw new IOException("sesi berganti");
             // Server sebelum 1.12 tidak mengenal konfirmasi (push-nya tanpa isi). Push konfirmasi dapat tiba dan
             // dilaporkan sebelum jawaban push.daftar ini sampai.
-            boolean siap = r.optBoolean("siap", true) || sp.getLong(K_SIAP_WAKTU, 0) >= kini;
+            siap = r.optBoolean("siap", true) || sp.getLong(K_SIAP_WAKTU, 0) >= kini;
+            tunggu = siap ? 0 : tunggu + 1;
             sp.edit().putString(K_SIDIK, sidik).putInt(K_VERSI, BuildConfig.VERSION_CODE).putLong(K_DAFTAR, kini).putLong(K_DIPERIKSA, kini)
-                    .putBoolean(K_SIAP, siap).putInt(K_TUNGGU, siap ? 0 : sp.getInt(K_TUNGGU, 0) + 1).apply();
+                    .putBoolean(K_SIAP, siap).putInt(K_TUNGGU, tunggu).apply();
         }
-        Riwayat.catat(c, "notifikasi langsung terdaftar" + (r.optBoolean("siap", true) ? "" : ", menunggu push konfirmasi"));
+        Riwayat.catat(c, "notifikasi langsung terdaftar" + (siap ? "" : ", menunggu push konfirmasi" + (tunggu > 1 ? " (ke-" + tunggu + ")" : "")));
+        if (!siap) LayananNotifikasi.jadwalkanPush(c, PushAturan.jedaKonfirmasi(tunggu)); // langsung selesai bila sudah dikonfirmasi
     }
 
+    /** Simpan token dari layanan Google Play. Pendaftaran lama yang digantikannya dihapus pada giliran berikutnya. */
     private static synchronized void simpanToken(Context c, String sesi, String saluran, String kunci, String token) throws IOException {
         if (!sesi.equals(LayananNotifikasi.tokenSesi(c))) throw new IOException("sesi berganti"); // sudah keluar dari akun
-        simpanan(c).edit().putString(K_SALURAN, saluran).putString(K_KUNCI, kunci).putString(K_TOKEN, token)
-                .putLong(K_TOKEN_WAKTU, System.currentTimeMillis()).apply();
+        SharedPreferences sp = simpanan(c);
+        SharedPreferences.Editor e = sp.edit().putString(K_SALURAN, saluran).putString(K_KUNCI, kunci).putString(K_TOKEN, token)
+                .putLong(K_TOKEN_WAKTU, System.currentTimeMillis());
+        String lama = sp.getString(K_SALURAN, "");
+        if (!sp.getString(K_TOKEN, "").isEmpty() && !lama.equals(saluran)) e.putString(K_LEPAS, tambahLepas(sp.getString(K_LEPAS, ""), lama, sp.getString(K_KUNCI, "")));
+        e.apply();
     }
 
     private static synchronized PushKripto.Kunci kunciHp(Context c) throws GeneralSecurityException {

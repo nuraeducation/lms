@@ -73,12 +73,31 @@ public class PushAturanTest {
     public void konfirmasiYangTidakTibaDimintaLagiMakinJarang() {
         PushAturan.Catatan d = terdaftar();
         d.siap = false;
-        d.tunggu = 1;
-        assertFalse(PushAturan.perluDaftar(d, "sesi-a", 10, d.daftar + 10 * MENIT));
-        assertTrue(PushAturan.perluDaftar(d, "sesi-a", 10, d.daftar + 11 * MENIT));
-        d.tunggu = 5;
-        assertFalse(PushAturan.perluDaftar(d, "sesi-a", 10, d.daftar + 6 * JAM));
-        assertTrue(PushAturan.perluDaftar(d, "sesi-a", 10, d.daftar + 6 * JAM + 10 * MENIT));
+        long lalu = 0;
+        for (d.tunggu = 1; d.tunggu <= 6; d.tunggu++) {
+            long jeda = PushAturan.jedaKonfirmasi(d.tunggu);
+            assertTrue("ke-" + d.tunggu, jeda > lalu);
+            assertFalse(PushAturan.perluDaftar(d, "sesi-a", 10, d.daftar + jeda - 1));
+            assertTrue(PushAturan.perluDaftar(d, "sesi-a", 10, d.daftar + jeda));
+            lalu = jeda;
+        }
+        assertEquals("pertama kali: dalam hitungan detik", 30_000, PushAturan.jedaKonfirmasi(1));
+        assertEquals(6 * JAM, PushAturan.jedaKonfirmasi(50));
+        d.siap = true;
+        d.tunggu = 0;
+        assertFalse(PushAturan.perluDaftar(d, "sesi-a", 10, d.daftar + JAM));
+    }
+
+    @Test
+    public void konfirmasiYangTidakTibaDianggapGagalSetelahTigaKali() {
+        assertFalse(PushAturan.konfirmasiGagal(1, KINI, KINI + 5 * MENIT));
+        assertTrue("HP lama tidak sempat mencoba lagi", PushAturan.konfirmasiGagal(1, KINI, KINI + 10 * MENIT));
+        assertFalse(PushAturan.konfirmasiGagal(3, KINI, KINI + 30_000));
+        assertTrue(PushAturan.konfirmasiGagal(3, KINI, KINI + MENIT));
+        // Token yang mungkin sudah mati diganti setiap tiga kali gagal, tidak setiap kali.
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i <= 7; i++) b.append(PushAturan.perluSaluranBaru(i) ? 'x' : '-');
+        assertEquals("---x--x-", b.toString());
     }
 
     @Test

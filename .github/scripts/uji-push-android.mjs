@@ -8,9 +8,9 @@
  * Aplikasi membuka tampilan LMS yang sebenarnya (susunan GitHub Pages) dari server uji ini lewat `adb reverse`, lalu
  * skrip ini masuk sebagai siswa di halamannya (alat pengembang WebView). Setelah aplikasi mendaftar sendiri ke Google,
  * admin mengirim pesan dan diukur berapa detik sampai pesan itu muncul saat aplikasi: terbuka, ditutup, HP tidur
- * (Doze), prosesnya sudah dihentikan, push datang tanpa isi, dan sesi loginnya sudah habis. Terakhir, setelah keluar
- * dari akun, HP tidak lagi terdaftar. Server LMS sungguhan tidak pernah dihubungi; akun, kunci, dan alamat push-nya
- * hanya dipakai sekali di emulator ini dan tidak ditulis ke log.
+ * (Doze), prosesnya sudah dihentikan, push datang tanpa isi, dan sesi loginnya sudah habis. Terakhir: login lagi, keluar
+ * dari akun (HP tidak lagi terdaftar), lalu login sekali lagi dari awal. Server LMS sungguhan tidak pernah dihubungi;
+ * akun, kunci, dan alamat push-nya hanya dipakai sekali di emulator ini dan tidak ditulis ke log.
  *
  * APK debug harus disusun dengan -PnuraUjiLokal=http://127.0.0.1:8377 (lihat android/app/build.gradle).
  * Pemakaian: node .github/scripts/uji-push-android.mjs <app-debug.apk> <api-level>
@@ -35,6 +35,7 @@ const LUARAN = "uji-latar";
 const BATAS_DAFTAR = 240; // detik: layanan Google Play di emulator yang baru menyala perlu menyiapkan diri dulu
 const BATAS_TIBA = Number(process.env.UJI_PUSH_BATAS || 60);
 const LAMBAT = 15; // tiba lebih lama dari ini: peringatan
+const LAMBAT_DAFTAR = 90; // aplikasi harus mendaftar sendiri; setelah ini "Coba lagi" diketuk dan diberi peringatan
 
 const tidur = (ms) => new Promise((ok) => setTimeout(ok, ms));
 const detikSejak = (t) => (performance.now() - t) / 1000;
@@ -116,7 +117,8 @@ class Halaman {
   async js(kode) {
     const id = ++this.nomor;
     const m = await new Promise((ok, gagal) => {
-      const habis = setTimeout(() => gagal(new Error("halaman tidak menjawab: " + kode.slice(0, 80))), 10000);
+      // Lebih lama daripada server uji ini tertahan saat mengulang push konfirmasi (Utilities.sleep).
+      const habis = setTimeout(() => gagal(new Error("halaman tidak menjawab: " + kode.slice(0, 80))), 40000);
       this.tunggu.set(id, (x) => (clearTimeout(habis), ok(x)));
       this.ws.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression: kode, returnByValue: true } }));
     });
@@ -160,6 +162,7 @@ const admin = g.call("auth.login", null, { username: demo.admin[0], sandi: demo.
 const aksi = []; // {aksi, waktu}: permintaan dari halaman & aplikasi
 const kiriman = []; // {waktu, lama, kode, bita, isi}: push ke Google
 let tanpaPengodean = false;
+g.ctx.Utilities.sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); // jeda sungguhan
 
 /** UrlFetchApp ke layanan push Google, sungguhan. */
 g.pushApi.balas = (req) => {
@@ -274,23 +277,49 @@ async function simpanLayar(nama) {
   await hp("cmd statusbar collapse");
 }
 
-/** Tunggu sampai aplikasi terdaftar dan push konfirmasi yang dibuka di HP sudah dilaporkan ke server. */
-async function tungguTerdaftar(h) {
-  const mulai = performance.now();
+/**
+ * Masuk seperti siswa biasa, lalu tunggu sampai aplikasi mendaftar sendiri ke Google dan push konfirmasi yang dibuka di
+ * HP sudah dilaporkan ke server. Hasil: detik (tidak ada bila gagal), ringkas (push konfirmasi yang dikirim beserta
+ * jawaban Google), status (NuraHP).
+ */
+async function masukSampaiAktif(h, ket) {
+  const [k0, a0] = [kiriman.length, aksi.length];
+  await h.masuk(...demo.siswa);
+  const mulai = aksi.slice(a0).find((x) => x.aksi === "auth.login").waktu;
   let coba = performance.now();
+  let diketuk = 0;
   let status = {};
+  const hasilnya = (detik) => {
+    const daftar = aksi.slice(a0).filter((x) => x.aksi === "push.daftar").map((x) => angka((x.waktu - mulai) / 1000));
+    const push = kiriman.slice(k0).map((x) => `HTTP ${x.kode} pada ${angka((x.waktu - mulai) / 1000)}`);
+    const ringkas = `mendaftar pada ${daftar.join(", ") || "-"}; push konfirmasi: ${push.join(", ") || "belum dikirim"}`;
+    if (detik !== undefined) {
+      console.log(`[push] ${ket}: aktif ${angka(detik)} setelah login (${ringkas})`);
+      if (diketuk) anotasi("warning", `Pendaftaran notifikasi langsung lambat (API ${API})`, `${ket}: baru aktif setelah "Coba lagi" diketuk ${diketuk}x.\n${ringkas}`);
+    }
+    return { detik, ringkas, status };
+  };
   while (detikSejak(mulai) < BATAS_DAFTAR) {
-    if (langganan().some((l) => l.siap)) return { detik: detikSejak(mulai), status };
+    if (langganan().some((l) => l.siap)) return hasilnya(detikSejak(mulai));
     status = JSON.parse((await h.js("JSON.stringify(window.NuraHP||{})")) || "{}");
-    if (status.push === "tanpa-layanan") return { status };
-    if ((status.push === "gagal" || detikSejak(coba) > 70) && detikSejak(coba) > 15) {
+    if (status.push === "tanpa-layanan") return hasilnya();
+    if (detikSejak(coba) > LAMBAT_DAFTAR) {
       coba = performance.now();
+      diketuk++;
       console.log(`[push] pendaftaran belum selesai (${status.push}: ${status.pushKet || "-"}), ketuk "Coba lagi"`);
       await h.js("location.href='nurahp://push'");
     }
-    await tidur(500);
+    await tidur(300);
   }
-  return { status };
+  return hasilnya();
+}
+
+/** Tombol Keluar di halaman LMS, sampai halaman login tampil. */
+async function keluarAkun(h) {
+  await h.js("document.querySelector('#btn-keluar').click()");
+  await h.sampai("document.querySelector('.modal .btn')", 10, "konfirmasi keluar");
+  await h.js("Array.from(document.querySelectorAll('.modal .btn')).filter(function(b){return /Keluar/.test(b.innerText)}).pop().click()");
+  await h.sampai("document.querySelector('#form-login #username')", 30, "halaman login setelah keluar");
 }
 
 async function utama() {
@@ -307,18 +336,14 @@ async function utama() {
 
   // Masuk seperti siswa biasa di halaman LMS; aplikasi membaca sesinya dan mendaftar sendiri ke Google.
   let h = await bukaAplikasi();
-  await h.masuk(...demo.siswa);
+  const d = await masukSampaiAktif(h, "login pertama");
   const uid = await h.js("S.user.id");
-  const d = await tungguTerdaftar(h);
   if (d.detik === undefined) {
-    const ket = `Layanan Google Play ${play ? play[1] : "tidak ada"}. Keadaan di aplikasi: ${d.status.push} ${d.status.pushKet || ""}\nPush konfirmasi: ${kiriman.map((x) => `HTTP ${x.kode} ${x.isi}`).join("; ") || "belum dikirim"}\n${(await laporanAplikasi()).split("\n").slice(-25).join("\n")}`;
+    const ket = `Layanan Google Play ${play ? play[1] : "tidak ada"}. Keadaan di aplikasi: ${d.status.push} ${d.status.pushKet || ""}\n${d.ringkas}\n${(await laporanAplikasi()).split("\n").slice(-25).join("\n")}`;
     // Layanan Google Play di emulator Android lama tidak ikut diperbarui seperti di HP sungguhan.
     if (API < 30) return anotasi("warning", `Notifikasi langsung tidak dapat diuji di emulator ini (API ${API})`, ket);
     throw new Error("aplikasi tidak terdaftar ke layanan push Google.\n" + ket);
   }
-  const waktu = (nama) => (aksi.find((x) => x.aksi === nama) || {}).waktu;
-  const konfirmasi = (waktu("push.siap") - kiriman[0].waktu) / 1000;
-  console.log(`[push] terdaftar ${angka(d.detik)} setelah login; push konfirmasi dibuka di HP ${angka(konfirmasi)} setelah dikirim (HTTP ${kiriman[0].kode}, ${kiriman[0].bita} bita)`);
 
   // 1. Aplikasi terbuka: halaman LMS yang memunculkan pesannya, bukan bilah notifikasi.
   const buka = await ukur("aplikasi terbuka", uid, (judul) => h.js(`Array.from(document.querySelectorAll('.toast.notif')).some(function(x){return x.innerText.indexOf(${JSON.stringify(judul)})>=0})`));
@@ -351,7 +376,7 @@ async function utama() {
   await beranda();
   await tidur(1000);
   for (let i = 0; i < 4 && (await prosesHp()).length; i++) {
-    await hp(`run-as ${PAKET} kill -9 ${(await prosesHp()).join(" ")}`);
+    await hp(i % 2 ? `run-as ${PAKET} kill -9 ${(await prosesHp()).join(" ")}` : `am kill ${PAKET}`);
     await tidur(1500);
   }
   const mati = !(await prosesHp()).length;
@@ -382,18 +407,21 @@ async function utama() {
   const habis = await ukur("sesi login habis", uid, adaDiBilah);
   if (habis.bertanya) gagal.push("sesi login habis: aplikasi seharusnya tidak bertanya ke server lagi");
 
-  // 7. Masuk lagi, lalu keluar dari akun: pendaftaran dihapus di server dan di Google, notifikasi lama dibersihkan.
+  // 7. Masuk lagi: halamannya tetap #beranda, tetapi aplikasi harus langsung mendaftarkan sesi yang baru.
   h = await bukaAplikasi();
   const sebelum = aksi.length;
   await h.masuk(...demo.siswa);
-  for (let i = 0; i < 120 && !aksi.slice(sebelum).some((x) => x.aksi === "push.daftar"); i++) await tidur(500);
-  if (!aksi.slice(sebelum).some((x) => x.aksi === "push.daftar")) throw new Error("aplikasi tidak mendaftar ulang setelah login lagi");
-  await h.sampai("window.NuraHP&&NuraHP.push==='aktif'", 30, "aplikasi aktif lagi setelah login ulang");
+  const masukLagi = performance.now();
+  const daftarLagi = () => aksi.slice(sebelum).find((x) => x.aksi === "push.daftar");
+  while (!daftarLagi() && detikSejak(masukLagi) < 60) await tidur(300);
+  if (daftarLagi()) {
+    console.log(`[push] login lagi setelah sesi habis: didaftarkan ${angka(Math.max(0, (daftarLagi().waktu - masukLagi) / 1000))} kemudian`);
+    await h.sampai("window.NuraHP&&NuraHP.push==='aktif'", 30, "aplikasi aktif lagi setelah login ulang");
+  } else gagal.push("login lagi setelah sesi habis: aplikasi tidak mendaftarkan sesi yang baru");
+
+  // 8. Keluar dari akun: pendaftaran dihapus di server dan di Google, notifikasi lama dibersihkan.
   const lama = langganan()[0];
-  await h.js("document.querySelector('#btn-keluar').click()");
-  await h.sampai("document.querySelector('.modal .btn')", 10, "konfirmasi keluar");
-  await h.js("Array.from(document.querySelectorAll('.modal .btn')).filter(function(b){return /Keluar/.test(b.innerText)}).pop().click()");
-  await h.sampai("document.querySelector('#form-login #username')", 30, "halaman login setelah keluar");
+  await keluarAkun(h);
   h.tutup();
   await beranda();
   await tidur(4000);
@@ -408,6 +436,15 @@ async function utama() {
   }
   if (await adaDiBilah("Ada pesan baru di Nura LMS")) gagal.push("keluar dari akun: push ke alamat lama masih ditampilkan");
 
+  // 9. Login dari awal di HP yang sama: pendaftaran baru, tanpa sisa akun sebelumnya.
+  h = await bukaAplikasi();
+  const d2 = await masukSampaiAktif(h, "login setelah keluar akun");
+  h.tutup();
+  await beranda();
+  await tidur(3000);
+  if (d2.detik === undefined) gagal.push(`login setelah keluar akun: aplikasi tidak aktif lagi (${d2.status.push} ${d2.status.pushKet || ""}; ${d2.ringkas})`);
+  else await ukur("login dari awal", uid, adaDiBilah);
+
   const riwayat = (await laporanAplikasi()).split("\n");
   fs.writeFileSync(`${LUARAN}/laporan-push-api${API}.txt`, riwayat.join("\n"));
   if (riwayat.some((b) => /127\.0\.0\.1|fcm\.googleapis|script\.google/.test(b))) gagal.push("Laporan notifikasi memuat alamat");
@@ -419,7 +456,9 @@ async function utama() {
   server.close();
 
   const tabel = [
-    `Layanan Google Play ${play ? play[1] : "?"}. Terdaftar ${angka(d.detik)} setelah login; push konfirmasi dibuka ${angka(konfirmasi)} setelah dikirim.`,
+    `Layanan Google Play ${play ? play[1] : "?"}. Aktif ${angka(d.detik)} setelah login pertama${d2.detik === undefined ? "" : `, ${angka(d2.detik)} setelah login berikutnya`}.`,
+    `Login pertama: ${d.ringkas}.`,
+    `Login berikutnya: ${d2.ringkas}.`,
     "Dari tombol Kirim ditekan sampai pesan muncul di HP:",
     ...hasil.filter((x) => x.wajib).map((x) => `- ${x.nama}: ${x.detik < 0 ? "TIDAK muncul" : angka(x.detik)}`),
     `Tanpa header Content-Encoding: ${polos.push.map((x) => "HTTP " + x.kode).join(", ")}, ${polos.detik < 0 ? "tidak muncul" : (polos.bertanya ? "isinya diambil dari server, " : "isi push terbaca, ") + angka(polos.detik)}.`,
@@ -445,7 +484,7 @@ try {
   } catch {
     riwayat = "(laporan aplikasi tidak dapat dibaca)";
   }
-  anotasi("error", `Uji notifikasi langsung terhenti (API ${API})`, `${e.message}\n${hasil.map((x) => `- ${x.nama}: ${x.detik < 0 ? "TIDAK muncul" : angka(x.detik)}`).join("\n")}\n\n${riwayat}`);
+  anotasi("error", `Uji notifikasi langsung terhenti (API ${API})`, `${[e.message, ...gagal].join("\n")}\n${hasil.map((x) => `- ${x.nama}: ${x.detik < 0 ? "TIDAK muncul" : angka(x.detik)}`).join("\n")}\n\n${riwayat}`);
   process.exitCode = 1;
 }
 process.exit(process.exitCode || 0);

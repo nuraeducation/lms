@@ -33,7 +33,7 @@ public class UjiDebug extends Activity {
         }
         if (i != null && i.getBooleanExtra("buka", false)) {
             WebView.setWebContentsDebuggingEnabled(true);
-            startActivity(new Intent(this, MainActivity.class));
+            startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             finish();
             return;
         }

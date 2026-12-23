@@ -23,6 +23,17 @@ const apple = (x) => "https://web.push.apple.com/QGuQyavXutnMH0Uh" + x + "Rk9fdF
 const chrome = (x) => "https://fcm.googleapis.com/fcm/send/dS1e" + x + ":APA91bHqzLpTkCPSj2Xj";
 const firefox = (x) => "https://updates.push.services.mozilla.com/wpush/v2/gAAAAABl" + x;
 
+/** Seolah-olah alamat ini sudah lama terdaftar: alamat yang baru didaftarkan belum dihapus saat ditolak (404/410). */
+function lamakan(g, endpoint, menit = 11) {
+  g.ctx.dbReset_();
+  g.ctx.denganKunci_(() => {
+    for (const l of g.ctx.dbFilter_("LanggananPush", (x) => x.endpoint === endpoint)) {
+      g.ctx.dbUbah_("LanggananPush", l.id, { diperbarui: new Date(Date.now() - menit * 60000).toISOString() });
+    }
+  });
+  g.ctx.dbReset_();
+}
+
 /** Verifikasi tanda tangan ES256 mentah (r‖s) dengan kunci publik titik tak terkompresi base64url. */
 function sahMenurutNode(pesan, sig, pubB64) {
   const pb = Buffer.from(pubB64, "base64url");
@@ -255,6 +266,7 @@ describe("Notifikasi push (Web Push)", () => {
   it("jawaban layanan push: 404/410 = langganan dihapus, 400/401/403 dihitung (5x = dihapus), 429/5xx tidak mengubah apa pun", () => {
     const kirim = () => ok(g.call("notif.kirim", t.admin, { judul: "Info " + Math.random(), pesan: "x", sasaran: "PERAN", sasaranIds: ["SISWA"] }));
     const baris = (ep) => langganan().find((l) => l.endpoint === ep);
+    lamakan(g, chrome("A2"));
     g.pushApi.balas = (req) => (req.url === chrome("A2") ? { kode: 410, isi: "push subscription has unsubscribed or expired." } : req.url === firefox("N1") ? { kode: 503, isi: "" } : null);
     kirim();
     assert.equal(baris(chrome("A2")), undefined, "410: dihapus");
@@ -522,9 +534,57 @@ describe("Isi pesan di dalam push (RFC 8291) & pengiriman tepat waktu", () => {
     const u = ok(g.call("push.uji", t.ahmad, { endpoint: HP }));
     assert.deepEqual([u.ok, u.isi], [true, true]);
     assert.equal(g.pushApi.permintaan.at(-1).isi.item[0].judul, "Uji notifikasi push");
+    lamakan(g, HP);
     assert.equal(uji(() => ({ kode: 410, isi: "" })).length, 1);
     assert.equal(baris(), undefined, "410: dihapus");
     daftarSiap(t.ahmad, HP);
+  });
+
+  it("alamat yang baru dibuat belum dikenal layanan push (410): konfirmasi diulang beberapa detik kemudian, alamatnya tidak langsung dihapus", () => {
+    const BARU = chrome("BARU");
+    const baris = () => langganan().find((l) => l.endpoint === BARU);
+    const tidur = [];
+    const asli = g.ctx.Utilities.sleep;
+    g.ctx.Utilities.sleep = (ms) => tidur.push(ms);
+    try {
+      // Google mengenali alamatnya pada kiriman ketiga: perangkat langsung aktif, tanpa mendaftar ulang.
+      let ke = 0;
+      g.pushApi.balas = (r) => (r.url === BARU && ++ke <= 2 ? { kode: 410, isi: "push subscription has unsubscribed or expired." } : null);
+      const kunciHp = g.pushApi.perangkat(BARU);
+      const a = pushSelama(() => daftar(t.siti, BARU, kunciHp));
+      assert.deepEqual(a.hasil.terdaftar, true);
+      assert.equal(a.permintaan.length, 3);
+      assert.deepEqual(tidur, [2000, 4000]);
+      assert.equal(a.permintaan[2].isi.siap, baris().id);
+      assert.deepEqual(ok(g.call("push.siap", t.siti, { id: baris().id })), { siap: true });
+
+      // Tidak kunjung dikenali: berhenti setelah 12 detik, alamat disimpan, dan pesan yang dikirim saat itu pun tidak menghapusnya.
+      tidur.length = 0;
+      g.pushApi.balas = (r) => (r.url === BARU ? { kode: 404, isi: "" } : null);
+      const b = pushSelama(() => daftar(t.siti, BARU, g.pushApi.perangkat(BARU)));
+      assert.equal(b.permintaan.length, 4);
+      assert.deepEqual(tidur, [2000, 4000, 6000]);
+      assert.equal(b.hasil.siap, false);
+      assert.equal(pushSelama(() => kirim({ sasaranIds: [id.siti] })).permintaan.filter((r) => r.url === BARU).length, 1);
+      assert.equal(baris().siap, false);
+      // Perangkat mendaftar ulang sesaat kemudian: konfirmasi tiba, isi pesan ikut di dalam push.
+      g.pushApi.balas = null;
+      daftarSiap(t.siti, BARU, g.pushApi.perangkat(BARU));
+      assert.ok(pushSelama(() => kirim({ sasaranIds: [id.siti], judul: "Sudah aktif" })).permintaan.some((r) => r.url === BARU && r.isi.item[0].judul === "Sudah aktif"));
+
+      // Penolakan lain tidak diulang; setelah 10 menit alamat yang mati dihapus seperti biasa.
+      tidur.length = 0;
+      g.pushApi.balas = () => ({ kode: 403, isi: { reason: "BadJwtToken" } });
+      assert.equal(pushSelama(() => daftar(t.siti, BARU, g.pushApi.perangkat(BARU))).permintaan.length, 1);
+      assert.deepEqual(tidur, []);
+      lamakan(g, BARU);
+      g.pushApi.balas = (r) => (r.url === BARU ? { kode: 410, isi: "" } : null);
+      kirim({ sasaranIds: [id.siti] });
+      assert.equal(baris(), undefined);
+    } finally {
+      g.ctx.Utilities.sleep = asli;
+      g.pushApi.balas = null;
+    }
   });
 
   it("push dikirim sebelum pesan diteruskan ke gateway WhatsApp", () => {

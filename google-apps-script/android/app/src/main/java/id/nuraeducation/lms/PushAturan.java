@@ -53,9 +53,6 @@ final class PushAturan {
     static final long HARI = 24 * JAM;
     /** Token diminta ulang ke layanan Google Play sesering ini, karena Google dapat menggantinya. */
     static final long UMUR_TOKEN_MS = 7 * HARI;
-    /** Push konfirmasi yang belum tiba setelah selang ini dianggap gagal di daftar periksa. */
-    static final long BATAS_KONFIRMASI_MS = 10 * MENIT;
-
     /** Selang sebelum percobaan berikutnya setelah gagal n kali berturut-turut. */
     static long jedaCoba(int gagal) {
         if (gagal <= 1) return MENIT;
@@ -63,6 +60,30 @@ final class PushAturan {
         if (gagal == 3) return 15 * MENIT;
         if (gagal == 4) return JAM;
         return 6 * JAM;
+    }
+
+    /**
+     * Push konfirmasi biasanya tiba dalam hitungan detik. Bila tidak (mis. layanan push Google belum mengenali token yang
+     * baru dibuatnya), pendaftaran diulang setelah selang ini, makin lama makin jarang.
+     * @param tunggu pendaftaran berturut-turut yang tidak dibalas push konfirmasi
+     */
+    static long jedaKonfirmasi(int tunggu) {
+        if (tunggu <= 1) return MENIT / 2;
+        if (tunggu == 2) return MENIT;
+        return jedaCoba(tunggu - 1);
+    }
+
+    /** Untuk daftar periksa: konfirmasi yang tidak kunjung tiba dianggap gagal, walau tetap dicoba lagi. */
+    static boolean konfirmasiGagal(int tunggu, long daftar, long kini) {
+        return Notifikasi.perluPeriksa(kini, daftar, tunggu >= 3 ? MENIT : 10 * MENIT);
+    }
+
+    /**
+     * Tiga kali mendaftar tanpa push konfirmasi: tokennya mungkin sudah mati di Google (mis. data layanan Google Play di
+     * HP ini pernah dihapus), jadi mulai lagi dengan pendaftaran yang benar-benar baru.
+     */
+    static boolean perluSaluranBaru(int tunggu) {
+        return tunggu > 0 && tunggu % 3 == 0;
     }
 
     /** Catatan pendaftaran yang tersimpan di HP. */
@@ -82,7 +103,7 @@ final class PushAturan {
      */
     static boolean perluDaftar(Catatan d, String sidik, int versi, long kini) {
         if (d.token.isEmpty() || d.daftar <= 0 || !d.sidik.equals(sidik) || d.versi != versi) return true;
-        if (!d.siap && Notifikasi.perluPeriksa(kini, d.daftar, BATAS_KONFIRMASI_MS + jedaCoba(d.tunggu))) return true;
+        if (!d.siap && Notifikasi.perluPeriksa(kini, d.daftar, jedaKonfirmasi(d.tunggu))) return true;
         return Notifikasi.perluPeriksa(kini, d.diperiksa, HARI);
     }
 

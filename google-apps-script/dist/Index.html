@@ -558,7 +558,7 @@ function rpc(action, payload) {
  * Apps Script baru ikut berubah setelah admin menempel kode baru DAN menerapkan versi baru.
  * Nilai ini harus sama dengan package.json & APP.VERSI (diperiksa tes bundel).
  */
-var VERSI_TAMPILAN = '1.12.0';
+var VERSI_TAMPILAN = '1.12.1';
 
 /** Bandingkan dua versi "1.8.0": hasil -1, 0, atau 1. */
 function bandingVersi(a, b) {
@@ -1241,9 +1241,18 @@ function go(name, params, gantiRiwayat) {
       if (!gantiRiwayat && google.script.history) google.script.history.push({ h: h }, null, h);
     } else if (location.hash.replace(/^#/, '') !== h) {
       history[gantiRiwayat ? 'replaceState' : 'pushState'](null, '', '#' + h);
-    }
+    } else kabariHp();
   } catch (e) { /* tidak tersedia */ }
   renderView();
+}
+/**
+ * Aplikasi Android membaca sesi login setiap kali riwayat halaman berubah. Masuk lagi atau keluar dari akun tidak selalu
+ * memindahkan halaman: tulis ulang alamat yang sama agar aplikasi langsung mengetahuinya (notifikasi didaftarkan atau
+ * dihentikan saat itu juga, bukan setelah aplikasinya ditinggalkan).
+ */
+function kabariHp() {
+  if (MODE_GAS || !window.NuraHP) return;
+  try { history.replaceState(history.state, '', location.href); } catch (e) { /* tidak tersedia */ }
 }
 
 /* ---------------------------------------------------------------- Tata letak */
@@ -1432,6 +1441,7 @@ function renderLogin(pesan) {
     });
   };
   $('#username').focus();
+  kabariHp();
 }
 
 function formGantiSandiHtml() {
@@ -1675,7 +1685,10 @@ if (!MODE_GAS && navigator.serviceWorker && navigator.serviceWorker.addEventList
     // Sudah dimunculkan service worker sebagai notifikasi perangkat. iPhone/iPad bisa tidak menampilkannya selama aplikasi
     // sedang dilihat, jadi di sana halaman ikut memunculkan kotak & bunyi.
     if (e.data && e.data.nura === 'push') notifTiba(e.data.item, e.data.u, pushIos() && !document.hidden);
-    if (e.data && e.data.nura === 'push-siap') isiKartuPush();
+    if (e.data && e.data.nura === 'push-siap') {
+      pushLs(PUSH_WEB.belum, null);
+      isiKartuPush();
+    }
   });
 }
 function mintaIzinNotifPerangkat() {
@@ -1705,7 +1718,10 @@ function mintaIzinNotifPerangkat() {
  * (push konfirmasi → push.siap); sebelum itu push datang tanpa isi dan service worker mengambilnya dengan token yang
  * disimpan di IndexedDB perangkat ini. Aplikasi Android menerima push lewat Layanan Google Play, bukan lewat halaman ini.
  */
-var PUSH_WEB = { aktif: 'nura_push', kunci: 'nura_push_kunci', segar: 'nura_push_segar', tanda: 'nura_push_tanda', kunciServer: '', dariPush: {}, SEGAR_MS: 12 * 3600000, SW: 2 };
+var PUSH_WEB = {
+  aktif: 'nura_push', kunci: 'nura_push_kunci', segar: 'nura_push_segar', tanda: 'nura_push_tanda', belum: 'nura_push_belum', // localStorage
+  kunciServer: '', dariPush: {}, SEGAR_MS: 12 * 3600000, BELUM_MS: 5 * 60000, SW: 2,
+};
 
 function pushIos() {
   var ua = navigator.userAgent || '';
@@ -1870,6 +1886,8 @@ function pushDaftarkan(sub, kunci, ulang) {
     pushLs(PUSH_WEB.kunci, kunci);
     pushLs(PUSH_WEB.segar, Date.now());
     pushLs(PUSH_WEB.tanda, berisi ? pushTanda() : null);
+    // Push konfirmasi menyusul. Bila tidak kunjung tiba, pendaftaran diulang saat LMS dibuka lagi (pushSegarkan).
+    pushLs(PUSH_WEB.belum, berisi && r.siap === false ? 1 : null);
     return pushSejakIdb(r.terakhir > NOTIF.terakhir ? r.terakhir : NOTIF.terakhir);
   });
 }
@@ -1906,6 +1924,7 @@ function pushMatikan() {
   pushLs(PUSH_WEB.aktif, null);
   pushLs(PUSH_WEB.segar, null);
   pushLs(PUSH_WEB.tanda, null);
+  pushLs(PUSH_WEB.belum, null);
   lencanaIkonAplikasi(0);
   if (pushDukungan() !== 'ok') return Promise.resolve();
   var tugas = pushSubSaatIni().then(function (sub) {
@@ -1949,7 +1968,8 @@ function pushSegarkan() {
   pushSubSaatIni().then(function (sub) {
     // Langganan dicabut browser (mis. data situs dibersihkan) padahal izinnya masih ada: berlangganan lagi.
     if (!sub) return pushLangganan(kunci).then(function (baru) { return pushDaftarkan(baru, kunci, false); });
-    var perluServer = pushLs(PUSH_WEB.tanda) !== pushTanda() || Date.now() - (Number(pushLs(PUSH_WEB.segar)) || 0) > PUSH_WEB.SEGAR_MS;
+    var umur = Date.now() - (Number(pushLs(PUSH_WEB.segar)) || 0);
+    var perluServer = pushLs(PUSH_WEB.tanda) !== pushTanda() || umur > (pushLs(PUSH_WEB.belum) ? PUSH_WEB.BELUM_MS : PUSH_WEB.SEGAR_MS);
     return perluServer ? pushDaftarkan(sub, kunci, false) : pushSimpanIdb({ token: S.token, api: ALAMAT_API, uid: S.user.id });
   }).catch(function () { /* coba lagi saat aplikasi dibuka berikutnya */ });
 }
