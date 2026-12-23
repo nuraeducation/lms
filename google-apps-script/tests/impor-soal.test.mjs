@@ -13,6 +13,8 @@ import { fileURLToPath } from "node:url";
 import { createGas } from "./harness.mjs";
 import { seedDemo } from "./demo-data.mjs";
 import { buatDocx, buatXlsx, docxDariTeks, PNG_KECIL } from "./docx-tulis.mjs";
+import { naskahAcak, ringkasSoal, terlipat } from "./naskah-acak.mjs";
+import { NASKAH, PENOMORAN, TABEL, WORD } from "./naskah-bentuk.mjs";
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -21,6 +23,22 @@ const SKRIP = fs
   .replace(/^\s*<script>/, "")
   .replace(/<\/script>\s*$/, "");
 const polos = (x) => JSON.parse(JSON.stringify(x));
+/** Ringkasan satu soal seperti di TABEL dan WORD: [bentuk, jumlah pilihan/pernyataan, kunci, label?]. */
+const ringkas = (q) => [q.tipe, q.opsi.length, q.tipe === "PG" ? q.kunci : q.kunciJamak, ...(q.labelBs ? [q.labelBs] : [])];
+/** Perbedaan hasil baca dengan naskah di naskah-bentuk.mjs; kosong = sama. */
+function bedaNaskah(c, h) {
+  const beda = [];
+  const cek = (apa, dapat, harap) => JSON.stringify(dapat) !== JSON.stringify(harap) && beda.push(`${apa}: ${JSON.stringify(dapat)} ≠ ${JSON.stringify(harap)}`);
+  cek("bentuk", h.soal.map((q) => q.tipe), c.harap);
+  if (beda.length) return beda;
+  (c.kunci || []).forEach((x, i) => x !== undefined && cek("kunci soal " + (i + 1), h.soal[i].tipe === "PG" ? h.soal[i].kunci : h.soal[i].kunciJamak, x));
+  if (c.tanya) cek("pertanyaan", h.soal.map((q) => q.pertanyaan), c.tanya);
+  if (c.jumlahOpsi) cek("jumlah pilihan", h.soal.map((q) => q.opsi.length), c.jumlahOpsi);
+  if (c.bahas) cek("pembahasan", h.soal.map((q) => q.pembahasan), c.bahas);
+  if (c.label) cek("label", h.soal.map((q) => q.labelBs), c.label);
+  if (c.bagian) cek("bagian", h.bagian, c.bagian);
+  return beda;
+}
 
 describe("Pengurai soal (teks)", () => {
   const ctx = vm.createContext({ console });
@@ -204,6 +222,78 @@ describe("Pengurai soal (teks)", () => {
       [1, 1],
     );
     assert.deepEqual(h.soal[0].opsi, ["karnivora", "herbivora", "omnivora"]);
+  });
+});
+
+describe("Bentuk soal dikenali dari cara penulisannya", () => {
+  const ctx = vm.createContext({ console });
+  vm.runInContext(SKRIP, ctx);
+  for (const c of NASKAH) it(c.nama, () => assert.deepEqual(bedaNaskah(c, polos(ctx.parseTempelSoal(c.teks))), []));
+
+  it("600 naskah acak: gaya penulisan berganti-ganti, bentuk, kunci, pilihan, dan pembahasannya tetap tepat", () => {
+    for (let i = 1; i <= 600; i++) {
+      const x = naskahAcak(i);
+      const h = polos(ctx.parseTempelSoal(x.teks));
+      assert.deepEqual(h.soal.map(ringkasSoal), x.harap.map(ringkasSoal), `naskah ${i} ${JSON.stringify(x.gaya)}\n${x.teks}`);
+    }
+  });
+
+  it("300 naskah acak yang terpotong di tepi halaman (hasil OCR): kalimat, pilihan, dan daftar kuncinya tersambung lagi", () => {
+    for (let i = 1; i <= 400; i++) {
+      const x = naskahAcak(i);
+      if (x.gaya.markdown) continue;
+      const teks = terlipat(x.teks, 60 + (i % 40));
+      const h = polos(ctx.uraiSoal(ctx.barisTeksImpor(teks), { sumber: "gambar" }));
+      assert.deepEqual(h.soal.map(ringkasSoal), x.harap.map(ringkasSoal), `naskah ${i} ${JSON.stringify(x.gaya)}\n${teks}`);
+    }
+  });
+
+  it("deret angka yang terpotong di tepi halaman bukan nomor soal", () => {
+    const teks = "Soal 1. Sebutkan ibu kota Prancis!\nKunci: Paris\nSoal 2. Perhatikan data hasil pengukuran berikut: 4, 6, 7, 8,\n3.\nRata-rata data tersebut adalah ....\nKunci: 5,6\nSoal 3. Ibu kota Jepang adalah ....\nA. Kyoto\nB. Tokyo\nKunci: B";
+    const h = polos(ctx.uraiSoal(ctx.barisTeksImpor(teks), { sumber: "gambar" }));
+    assert.deepEqual(h.soal.map((q) => [q.tipe, q.pertanyaan]), [["ISIAN", "Sebutkan ibu kota Prancis!"], ["ISIAN", "Perhatikan data hasil pengukuran berikut: 4, 6, 7, 8, 3.\nRata-rata data tersebut adalah ...."], ["PG", "Ibu kota Jepang adalah ...."]]);
+  });
+
+  it("baris yang sangat panjang atau berulang tidak membuat pembaca macet", () => {
+    const u = (x, n) => Array.from({ length: n }, (_, i) => (typeof x === "function" ? x(i) : x)).join("");
+    const berat = {
+      spasi: "1. Soal" + u(" ", 4000) + "a\nA. x" + u(" ", 4000) + "y\nB. z\nKunci: " + u(" ", 4000) + "A" + u(" ", 4000) + "x",
+      titik: "1. Soal " + u(".", 5000) + " x\nA. a " + u(".", 5000) + "\nB. b\n" + u(". ", 4000),
+      kurung: "1. Soal " + u("(", 3000) + "\nA. " + u("(B/S) ", 1500) + "\nB. " + u("[ ] Benar ", 1000),
+      kotak: "1. Soal\n" + u("☐ Benar ☐ Salah ", 800) + "\n☐ a\n" + u("☐ ", 3000),
+      tidak: "1. Tentukan " + u("tidak ", 3000) + "sesuai atau " + u("tidak ", 3000) + "?\n- a (" + u("tidak ", 2000) + ")\n- b",
+      kunci: "1. Soal\nKUNCI JAWABAN\n" + u((i) => `${i + 1}. A `, 900) + "x\n" + u((i) => `${i + 1}) `, 900),
+      labelKunci: "1. Soal ....\nKunci: " + u("Tidak  sesuai  ,  Ya  ", 60) + "xyz",
+      markdown: "# Soal\n1. **Soal** " + u("**a* ", 3000) + "\nA. " + u("*x ", 4000) + "\nB. " + u("_x ", 4000) + "\nC. " + u("`a ", 4000) + "\n>" + u(" ", 5000) + "z",
+      rumus: "# Soal\n1. " + u("\\(x ", 4000) + "\nA. " + u("$x ", 4001) + "\nB. " + u("\\_", 5000),
+      tabel: "1. Tentukan benar atau salah!\n" + u("| " + u("x | ", 60) + "|\n", 200) + "|" + u("---|", 60) + "\n" + u("| a ", 2000) + "|",
+      kartu: "KARTU SOAL\nNomor Soal" + u(" ", 5000) + "x\nNomor Soal: 1\nIndikator: a\nKunci" + u("\t", 4000) + ":\t" + u(" ", 4000) + "x\nSoal:" + u(" ", 5000) + "Ibu kota?",
+    };
+    for (const [nama, teks] of Object.entries(berat)) {
+      ctx.teksBerat = teks;
+      // Batas waktu menghentikan pola yang macet; tanpa itu tes ini tidak pernah selesai.
+      assert.doesNotThrow(() => vm.runInContext("parseTempelSoal(teksBerat)", ctx, { timeout: 8000 }), nama);
+    }
+  });
+
+  it("contoh pada bantuan \"Cara menulis tiap bentuk\" terbaca sesuai bentuknya, tanpa yang perlu dicek", () => {
+    const contoh = polos(ctx.CONTOH_BENTUK_SOAL);
+    assert.deepEqual(contoh.map((x) => x[0]), ["PG", "PGK", "BS", "ISIAN", "ESAI"]);
+    for (const [tipe, , teks] of contoh) {
+      const h = polos(ctx.parseTempelSoal(teks));
+      assert.deepEqual(h.soal.map((q) => [q.tipe, q.perluCek]), [[tipe, []]], teks);
+    }
+    const semua = polos(ctx.parseTempelSoal(contoh.map((x) => x[2]).join("\n")));
+    assert.deepEqual(semua.soal.map((q) => q.tipe), ["PG", "PGK", "BS", "ISIAN", "ESAI"], "ditulis berurutan dalam satu naskah");
+  });
+
+  it("yang belum pasti ditandai: kunci kosong, PG kompleks berkunci satu, dan soal menjodohkan", () => {
+    const cek = (teks) => polos(ctx.parseTempelSoal(teks)).soal.map((q) => [q.tipe, q.perluCek.join("; ")]);
+    assert.deepEqual(cek("1. Ibu kota Jepang adalah …\nA. Tokyo\nB. Kyoto"), [["PG", "kunci jawaban belum terbaca — pilih jawaban yang benar"]]);
+    assert.match(cek("1. Pilih semua jawaban yang benar!\nA. 2\nB. 4\nC. 6\nKunci: A")[0].join(), /^PGK,kunci pilihan ganda kompleks ini baru satu/);
+    assert.deepEqual(cek("1. Tentukan sesuai atau tidak sesuai!\n(1) Satu.\n(2) Dua."), [["BS", "tentukan Sesuai/Tidak sesuai tiap pernyataan"]]);
+    assert.deepEqual(cek("1. Ibu kota Jepang adalah …."), [["ISIAN", "isi jawaban benar"]]);
+    assert.match(cek("A. MENJODOHKAN\n1. Jepang\n2. Peru\n3. Mesir").map(String).join("|"), /soal menjodohkan — ubah menjadi/);
   });
 });
 
@@ -426,6 +516,43 @@ describe("Membaca file Word & Excel di peramban", () => {
     assert.equal(h.soal[3].kunci, 2);
   });
 
+  it("Word: tabel pernyataan, kolom Bentuk, dan tabel kunci menjadi bentuk soal yang tepat", async () => {
+    // Kepala "Pernyataan | Jawaban" dengan "Benar | Salah" di baris kedua dibuat dari sel gabungan sungguhan.
+    const gabung = (x) =>
+      x.tabel && x.tabel[0].length === 2 && x.tabel[0][1] === "Jawaban" ? { tabel: [[{ isi: "Pernyataan", tegak: "mulai" }, { isi: "Jawaban", lebar: 2 }], [{ isi: "", tegak: "lanjut" }, "Benar", "Salah"], ...x.tabel.slice(2)] } : x;
+    for (const c of TABEL) {
+      const { hasil: h } = await baca(buatDocx(c.isi.flatMap((x) => (typeof x === "string" ? [x] : [gabung(x), ""]))));
+      assert.deepEqual(h.soal.map(ringkas), c.harap, c.nama);
+    }
+  });
+
+  it("Word: butir ☐ ○ •, kotak centang, dan bidang formulir menentukan PG atau PG kompleks", async () => {
+    for (const c of WORD) {
+      const { hasil: h } = await baca(buatDocx(c.isi, { numbering: PENOMORAN }));
+      assert.deepEqual(h.soal.map(ringkas), c.harap, c.nama);
+    }
+  });
+
+  it("Excel: kolom Bentuk, dan lembar Pernyataan | Kunci", async () => {
+    const xlsx = buatXlsx([
+      {
+        nama: "Campuran",
+        baris: [
+          ["No", "Bentuk", "Soal", "A", "B", "C", "D", "Kunci"],
+          [1, "PG", "1 + 1 = …", "1", "2", "3", "4", "B"],
+          [2, "PG Kompleks", "Bilangan genap adalah …", "1", "2", "3", "4", "B, D"],
+          [3, "Benar/Salah", "Tentukan!", "Satu bilangan ganjil.", "Dua bilangan ganjil.", "", "", "B, S"],
+          [4, "Isian singkat", "2 + 2 = …", "", "", "", "", "4"],
+          [5, "Uraian", "Jelaskan pengertian gaya!", "", "", "", "", "Tarikan atau dorongan."],
+        ],
+      },
+      { nama: "Pernyataan", baris: [["No", "Pernyataan", "Kunci"], [1, "Tiga bilangan ganjil.", "Benar"], [2, "Empat bilangan ganjil.", "Salah"]] },
+    ]);
+    const { hasil: h } = await baca(xlsx, "xlsx");
+    assert.deepEqual(h.soal.map(ringkas), [["PG", 4, 1], ["PGK", 4, [1, 3]], ["BS", 2, [true, false]], ["ISIAN", 0, ["4"]], ["ESAI", 0, null], ["BS", 1, [true]], ["BS", 1, [false]]]);
+    assert.match(h.soal[4].pembahasan, /^Kunci jawaban: Tarikan/);
+  });
+
   it("templat Word yang dapat diunduh terbaca kembali tanpa ada yang perlu dicek", async () => {
     const h = await page.evaluate(async () => {
       HTMLAnchorElement.prototype.click = function () {};
@@ -436,19 +563,22 @@ describe("Membaca file Word & Excel di peramban", () => {
     assert.equal(h.judul, "Try Out CBT — Contoh Format Soal");
     assert.equal(h.mapel, "Matematika");
     assert.equal(h.durasiMenit, 60);
-    assert.deepEqual(h.bagian, ["Pilihan Ganda", "TKP", "Uraian"]);
+    assert.deepEqual(h.bagian, ["Pilihan Ganda", "Pilihan Ganda Kompleks", "Benar/Salah", "Isian Singkat", "TKP", "Uraian"]);
     assert.deepEqual(
       h.soal.map((q) => q.tipe),
-      ["PG", "PG", "PG", "PGK", "BS", "ISIAN", "PG", "ESAI"],
+      ["PG", "PG", "PG", "PGK", "BS", "BS", "ISIAN", "PG", "ESAI"],
     );
     assert.deepEqual(
       h.soal.slice(0, 3).map((q) => q.kunci),
       [1, 0, 1],
     );
     assert.deepEqual(h.soal[3].kunciJamak, [0, 2]);
-    assert.deepEqual(h.soal[6].poinOpsi, [1, 3, 5]);
-    assert.equal(h.soal[7].bobot, 5);
-    assert.match(h.soal[7].pembahasan, /^Kunci jawaban: Bilangan asli/);
+    assert.deepEqual([h.soal[4].labelBs, h.soal[4].kunciJamak.length], [null, h.soal[4].opsi.length]);
+    assert.deepEqual([h.soal[5].labelBs, h.soal[5].kunciJamak], [["Ya", "Tidak"], [true, false, true]]);
+    assert.ok(h.soal[6].kunciJamak.length);
+    assert.deepEqual(h.soal[7].poinOpsi, [1, 3, 5]);
+    assert.equal(h.soal[8].bobot, 5);
+    assert.match(h.soal[8].pembahasan, /^Kunci jawaban: Bilangan asli/);
     assert.ok(h.soal.every((q) => !q.perluCek.length), JSON.stringify(h.soal.map((q) => q.perluCek)));
   });
 
@@ -471,6 +601,63 @@ describe("Membaca file Word & Excel di peramban", () => {
     assert.match(r.rusak, /bukan dokumen yang valid/);
     assert.match(r.kosong, /kosong/);
     assert.match(r.asing, /\.pptx belum didukung/);
+  });
+});
+
+describe("Editor: mengganti bentuk soal dan mengisi kunci sekaligus", () => {
+  const isi = (f) => fs.readFileSync(path.join(root, "src", f), "utf8");
+  const potong = (t, a, z) => t.slice(t.indexOf(a), t.indexOf(z, t.indexOf(a)));
+  const editor = isi("EditorSoal.html");
+  const ctx = vm.createContext({ console, teksPolos: (t) => String(t) });
+  vm.runInContext(SKRIP, ctx);
+  vm.runInContext(potong(isi("ViewsSiswa.html"), "function labelBsSoal", "/**"), ctx);
+  vm.runInContext(potong(editor, "/** Pilihan atau pernyataan yang masih tertulis", "/* ---------------------------------------------------------------- Kartu soal */"), ctx);
+  vm.runInContext(potong(editor, "/** \"BCADE…\" (berurutan)", "/** Kotak \"Isi kunci sekaligus\""), ctx);
+  const soal = (x) => ({ pertanyaan: "", opsi: [], kunci: null, kunciJamak: null, poinOpsi: null, pembahasan: "", ...x });
+  const ganti = (q, tipe) => {
+    ctx.ubahTipeSoal(q, tipe);
+    return polos([q.tipe, q.pertanyaan, q.opsi, q.tipe === "PG" ? q.kunci : q.kunciJamak]);
+  };
+
+  it("baris pilihan di dalam pertanyaan menjadi pilihan, lalu kembali utuh bila bentuknya dikembalikan", () => {
+    const teks = "Kata yang maknanya sama disebut …\nantonim\nsinonim\nanalogi";
+    const q = soal({ tipe: "ISIAN", pertanyaan: teks, kunciJamak: ["sinonim"] });
+    const pilihan = ["antonim", "sinonim", "analogi"];
+    assert.deepEqual(ganti(q, "PG"), ["PG", "Kata yang maknanya sama disebut …", pilihan, 1]);
+    assert.deepEqual(ganti(q, "PGK"), ["PGK", "Kata yang maknanya sama disebut …", pilihan, [1]]);
+    assert.deepEqual(ganti(q, "ISIAN"), ["ISIAN", teks, [], ["sinonim"]]);
+    const berhuruf = soal({ tipe: "ISIAN", pertanyaan: "Ibu kota Jepang adalah …\nA. Kyoto\nB. Tokyo", kunciJamak: ["B"] });
+    assert.deepEqual(ganti(berhuruf, "PG"), ["PG", "Ibu kota Jepang adalah …", ["Kyoto", "Tokyo"], 1]);
+  });
+
+  it("pernyataan di dalam pertanyaan menjadi pernyataan Benar/Salah beserta kuncinya", () => {
+    const q = soal({ tipe: "ESAI", pertanyaan: "Perhatikan!\na. Paus adalah ikan.\nb. Hiu adalah ikan.", pembahasan: "Kunci jawaban: S, B" });
+    assert.deepEqual(ganti(q, "BS"), ["BS", "Perhatikan!", ["Paus adalah ikan.", "Hiu adalah ikan."], [false, true]]);
+    assert.deepEqual(ganti(q, "ESAI")[1], "Perhatikan!\na. Paus adalah ikan.\nb. Hiu adalah ikan.");
+    assert.deepEqual(ganti(soal({ tipe: "ESAI", pertanyaan: "Paus adalah mamalia." }), "BS"), ["BS", "Tentukan benar atau salah pernyataan berikut.", ["Paus adalah mamalia."], [null]]);
+    assert.deepEqual(ganti(soal({ tipe: "ESAI", pertanyaan: "Jelaskan fotosintesis!" }), "BS"), ["BS", "Jelaskan fotosintesis!", ["", ""], [null, null]]);
+  });
+
+  it("isi yang sudah disunting tidak ditimpa", () => {
+    const q = soal({ tipe: "ISIAN", pertanyaan: "Ibu kota Jepang adalah …\nKyoto\nTokyo\nOsaka", kunciJamak: ["Tokyo"] });
+    ganti(q, "PG");
+    q.opsi[0] = "Nara";
+    assert.deepEqual(ganti(q, "PGK"), ["PGK", "Ibu kota Jepang adalah …", ["Nara", "Tokyo", "Osaka"], [1]]);
+    assert.deepEqual(ganti(q, "ISIAN").slice(0, 2), ["ISIAN", "Ibu kota Jepang adalah …"]);
+  });
+
+  it("kunci sekaligus mengikuti bentuk tiap soal", () => {
+    const daftar = () => [
+      soal({ tipe: "PG", opsi: ["a", "b", "c"] }), soal({ tipe: "PG", opsi: ["a", "b", "c"] }), soal({ tipe: "BS", opsi: ["p", "q"], kunciJamak: [null, null] }),
+      soal({ tipe: "ISIAN", kunciJamak: [] }), soal({ tipe: "ISIAN", kunciJamak: [] }),
+    ];
+    const pasang = (teks) => {
+      const d = daftar();
+      ctx.cocokkanKunciCepat(d, teks).forEach((x) => ctx.pasangKunciSoal(d[x.i], x.teks));
+      return polos(d.map((q) => [q.tipe, q.tipe === "PG" ? q.kunci : q.kunciJamak]));
+    };
+    assert.deepEqual(pasang("1. B 2. A, C 3. B-S 4. Soekarno / Bung Karno 5. 4 (empat)"), [["PG", 1], ["PGK", [0, 2]], ["BS", [true, false]], ["ISIAN", ["Soekarno", "Bung Karno", "Soekarno / Bung Karno"]], ["ISIAN", ["4", "empat"]]]);
+    for (const teks of ["BC", "1-2: BC", "1B 2C 3BS", "1B\n2C\n3BS", "Kunci: B, C"]) assert.deepEqual(pasang(teks).slice(0, 2), [["PG", 1], ["PG", 2]], teks);
   });
 });
 

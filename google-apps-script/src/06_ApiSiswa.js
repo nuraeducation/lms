@@ -164,6 +164,7 @@ function soalUntukSiswa_(soal, ev, jawaban, tampilkanKunci, opts) {
       lampiran: q.lampiran || null,
       bagian: nb,
     };
+    if (o.tipe === 'BS' && q.labelBs) o.labelBs = q.labelBs;
     var gambar = tampilkanKunci ? logicGambarSoal_(q) : logicGambarTanpaPembahasan_(q);
     if (gambar.length) {
       o.daftarGambar = gambar;

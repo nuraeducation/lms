@@ -13,7 +13,7 @@
 function soalUntukEditor(q) {
   var salin = function (x) { return Array.isArray(x) ? x.slice() : x === undefined ? null : x; };
   return {
-    id: q.id, tipe: q.tipe || 'PG', pertanyaan: q.pertanyaan || '', opsi: (q.opsi || []).slice(), kunci: q.kunci, kunciJamak: salin(q.kunciJamak), poinOpsi: salin(q.poinOpsi),
+    id: q.id, tipe: q.tipe || 'PG', pertanyaan: q.pertanyaan || '', opsi: (q.opsi || []).slice(), kunci: q.kunci, kunciJamak: salin(q.kunciJamak), poinOpsi: salin(q.poinOpsi), labelBs: salin(q.labelBs),
     bobot: q.bobot, pembahasan: q.pembahasan || '', bagian: q.bagian || '',
     gambar: daftarGambarSoal(q).slice(), lampiran: q.lampiran && jenisFile(q.lampiran) !== 'gambar' ? q.lampiran : null,
   };
@@ -28,6 +28,7 @@ function soalUntukServer(q) {
   return {
     id: q.id || '', tipe: q.tipe, pertanyaan: q.pertanyaan, opsi: berpilihan ? q.opsi : [], kunci: q.tipe === 'PG' ? q.kunci : null,
     kunciJamak: q.tipe === 'PG' || q.tipe === 'ESAI' ? null : q.kunciJamak, poinOpsi: q.tipe === 'PG' && Array.isArray(q.poinOpsi) ? q.poinOpsi : null,
+    labelBs: q.tipe === 'BS' && q.labelBs ? q.labelBs : null,
     bobot: q.bobot, pembahasan: q.pembahasan, bagian: String(q.bagian || '').trim(),
     lampiran: q.lampiran || gambar[0] || null, gambar: q.lampiran ? gambar : gambar.slice(1),
   };
@@ -133,10 +134,121 @@ function stripGambarHtml(q) {
   }).join('');
 }
 
+/* ---------------------------------------------------------------- Bentuk soal */
+var URUT_TIPE_SOAL = ['PG', 'PGK', 'BS', 'ISIAN', 'ESAI'];
+/** Catatan "perlu dicek" untuk kunci yang masih kosong; '' bila kuncinya sudah ada. */
+function catatanKunci(q) {
+  var k = Array.isArray(q.kunciJamak) ? q.kunciJamak : [];
+  if (q.tipe === 'PG') return typeof q.kunci === 'number' || (q.poinOpsi || []).some(Number) ? '' : CEK_KUNCI_KOSONG;
+  if (q.tipe === 'PGK') return k.length ? '' : CEK_KUNCI_KOSONG;
+  if (q.tipe === 'BS') return q.opsi.every(function (_, j) { return k[j] === true || k[j] === false; }) ? '' : cekBsKosong(labelBsSoal(q));
+  return q.tipe === 'ISIAN' && !k.length ? 'isi jawaban benar' : '';
+}
+/** Pilihan atau pernyataan yang masih tertulis di dalam pertanyaan isian/esai → {tanya, isi}; null bila tidak ada. */
+function butirDariPertanyaan(baris, tipe, kt) {
+  if (tipe === 'BS') {
+    var a = -1;
+    baris.forEach(function (t, j) { if (/(?:[?!:]|\.{3}|…|_{3})[\s.]*$/.test(t) || RE_PERINTAH.test(t)) a = j; });
+    if (a === baris.length - 1) return butirPernyataan(baris);
+    return butirPernyataan(baris) || (a >= 0 ? { tanya: baris.slice(0, a + 1), isi: baris.slice(a + 1).filter(Boolean) } : pernyataanAkhir(baris));
+  }
+  var huruf = [];
+  for (var i = baris.length - 1, m; i >= 0 && (m = /^\s*[(\[]?([A-Ha-h])[.)\]]\s+(\S.*)$/.exec(baris[i])); i--) huruf.unshift(m);
+  if (huruf.length > 1 && huruf.every(function (x, j) { return x[1].toUpperCase().charCodeAt(0) - 65 === j; })) return { tanya: baris.slice(0, i + 1), isi: huruf.map(function (x) { return x[2]; }) };
+  var polos = pilihanPolos(baris, kt, tipe, '');
+  return polos && { tanya: polos.tanya, isi: polos.isi.map(function (o) { return o.teks; }) };
+}
+/**
+ * Ubah bentuk soal tanpa membuang isi yang masih bermakna: pilihan benar ↔ pernyataan benar, "A. Benar  B. Salah" ↔ satu
+ * pernyataan, jawaban isian ↔ pilihan pertama atau pembahasan, baris pilihan di dalam pertanyaan ↔ pilihan jawaban. Kunci yang
+ * tidak dapat dipastikan dikosongkan, bukan ditebak.
+ */
+function ubahTipeSoal(q, tipe) {
+  if (q.tipe === tipe) return;
+  var berpilihan = tipe === 'PG' || tipe === 'PGK' || tipe === 'BS';
+  var kunciKini = function () { return JSON.stringify([q.kunci, q.kunciJamak]); };
+  // Baris yang tadi dipindahkan dari pertanyaan kembali ke tempatnya selama belum disunting, jadi berganti-ganti bentuk tidak menghilangkan isinya.
+  var pindah = q.pindahan && q.pindahan.tanya === q.pertanyaan && q.pindahan.opsi === JSON.stringify(q.opsi) ? q.pindahan : null;
+  if (pindah && berpilihan && pindah.kunci === kunciKini()) {
+    Object.keys(pindah.semula).forEach(function (k) { q[k] = pindah.semula[k]; });
+    pindah = null;
+    if (q.tipe === tipe) { q.pindahan = null; return; }
+  }
+  if (!berpilihan) q.pindahan = null;
+  var lama = q.tipe;
+  var opsi = q.opsi || [];
+  var nilai = Array.isArray(q.kunciJamak) ? q.kunciJamak : [];
+  var benar = lama === 'PG' ? (typeof q.kunci === 'number' && !q.poinOpsi ? [q.kunci] : []) : lama === 'PGK' ? nilai :
+    lama === 'BS' ? opsi.map(function (_, j) { return j; }).filter(function (j) { return nilai[j] === true; }) : [];
+  var jawab = lama === 'ISIAN' ? nilai : [];
+  var kosong = !opsi.some(function (o) { return String(o || '').trim(); });
+  var semula = { tipe: lama, pertanyaan: q.pertanyaan, opsi: q.opsi, kunci: q.kunci, kunciJamak: q.kunciJamak, labelBs: q.labelBs };
+  var kt = jawab[0] || (lama === 'ESAI' && (/^Kunci jawaban:[ \t]*([^\n]+)/i.exec(q.pembahasan || '') || [])[1]) || '';
+  var butir = berpilihan && kosong && (lama === 'ISIAN' || lama === 'ESAI') && String(q.pertanyaan || '').trim() ? butirDariPertanyaan(String(q.pertanyaan).trim().split('\n'), tipe, kt) : null;
+  if (butir && butir.isi.length <= (tipe === 'PG' ? 6 : tipe === 'PGK' ? 8 : MAKS_PERNYATAAN)) {
+    q.opsi = opsi = butir.isi;
+    q.pertanyaan = butir.tanya.join('\n').trim() || (tipe === 'BS' ? pertanyaanBsBawaan(q.labelBs, opsi.length) : '');
+    q.tipe = tipe;
+    q.poinOpsi = null;
+    q.kunci = null;
+    var pilih = tipe === 'BS' ? [] : hurufDariKunci(kt, opsi.length, opsi.map(function (o) { return { teks: o }; }));
+    if (tipe === 'PG') { q.kunci = pilih.length === 1 ? pilih[0] : null; q.kunciJamak = null; }
+    else q.kunciJamak = tipe === 'PGK' ? pilih : bsDariKunci(kt, opsi.length, q.labelBs) || opsi.map(function () { return null; });
+    q.pindahan = { tanya: q.pertanyaan, opsi: JSON.stringify(opsi), kunci: kunciKini(), semula: semula };
+    return;
+  }
+  var pasangan = tipe === 'BS' && opsi.length === 2 ? pasanganBs(opsi[0], opsi[1]) : null;
+  var ujung = pasangan && pernyataanAkhir(String(q.pertanyaan || '').split('\n'));
+  if (ujung) {
+    q.labelBs = pasangan.label;
+    q.opsi = ujung.isi;
+    q.pertanyaan = ujung.tanya.join('\n').trim() || pertanyaanBsBawaan(q.labelBs, 1);
+    nilai = [benar.length === 1 ? (benar[0] === 0) !== pasangan.balik : null];
+  } else if (lama === 'BS' && tipe === 'PG' && opsi.length === 1 && !kosong) {
+    q.pertanyaan = (q.pertanyaan === pertanyaanBsBawaan(q.labelBs, 1) ? '' : q.pertanyaan + '\n') + opsi[0];
+    q.opsi = labelBsSoal(q).slice();
+    benar = nilai[0] === true ? [0] : nilai[0] === false ? [1] : [];
+  } else if (tipe === 'BS') {
+    if (kosong) q.opsi = ['', ''];
+    nilai = q.opsi.map(function (_, j) { return kosong || !benar.length ? null : benar.indexOf(j) >= 0; });
+  } else if (tipe === 'PG' || tipe === 'PGK') {
+    if (kosong) q.opsi = [jawab[0] || '', '', '', ''];
+    if (jawab.length) benar = q.opsi.indexOf(jawab[0]) >= 0 ? [q.opsi.indexOf(jawab[0])] : [];
+  }
+  if (tipe === 'PG') nilai = null;
+  else if (tipe === 'PGK') nilai = benar;
+  else if (tipe === 'ISIAN') {
+    var m = lama === 'ESAI' ? /^Kunci jawaban:[ \t]*([^\n]+)\n?/i.exec(q.pembahasan || '') : null;
+    if (m) q.pembahasan = q.pembahasan.slice(m[0].length);
+    nilai = m ? m[1].split(/\s*\|\s*|\s+atau\s+/i).filter(Boolean) : lama !== 'BS' && benar.length === 1 && opsi[benar[0]] ? [teksPolos(opsi[benar[0]])] : [];
+  } else if (tipe === 'ESAI') {
+    if (jawab.length) q.pembahasan = 'Kunci jawaban: ' + jawab.join(' | ') + (q.pembahasan ? '\n' + q.pembahasan : '');
+    nilai = null;
+  }
+  if (pindah && !berpilihan) { q.pertanyaan = pindah.semula.pertanyaan; q.opsi = []; }
+  q.kunci = tipe === 'PG' && benar.length === 1 ? benar[0] : null;
+  if (tipe !== 'PG') q.poinOpsi = null;
+  q.kunciJamak = nilai;
+  q.tipe = tipe;
+}
+
 /* ---------------------------------------------------------------- Kartu soal */
+/** Tulisan yang lazim untuk dua pilihan soal Benar/Salah; yang lain ditulis sendiri. */
+var PASANGAN_BS = [['Benar', 'Salah'], ['Ya', 'Tidak'], ['Sesuai', 'Tidak sesuai'], ['Tepat', 'Tidak tepat'], ['Setuju', 'Tidak setuju'], ['Fakta', 'Opini']];
+function pilihLabelBsHtml(q) {
+  if (serverSebelum('1.14.0')) return '';
+  var kini = labelBsSoal(q).join(' / ');
+  var sendiri = !!q.labelBs && !PASANGAN_BS.some(function (p) { return p.join(' / ') === q.labelBs.join(' / '); });
+  return '<label class="small label-bs">Pilihannya <select class="input sm-input" data-label-bs>' + PASANGAN_BS.map(function (p, n) {
+    return '<option value="' + n + '"' + (!sendiri && p.join(' / ') === kini ? ' selected' : '') + '>' + p.join(' / ') + '</option>';
+  }).join('') + '<option value="lain"' + (sendiri ? ' selected' : '') + '>Tulis sendiri…</option></select></label>' + (sendiri ? [0, 1].map(function (n) {
+    return '<input class="input label-bs-isi" maxlength="30" data-label-isi="' + n + '" value="' + esc(q.labelBs[n] || '') + '" placeholder="' + (n ? 'mis. Mustahil' : 'mis. Mungkin') + '" aria-label="Tulisan pilihan ' + (n + 1) + '">';
+  }).join('') : '');
+}
 /** Editor pilihan/pernyataan untuk soal PG, PG kompleks, dan Benar/Salah. */
 function opsiEditorHtml(q, i) {
-  var maks = q.tipe === 'BS' ? 10 : q.tipe === 'PGK' ? 8 : 6;
+  var maks = q.tipe === 'BS' ? (serverSebelum('1.14.0') ? 10 : MAKS_PERNYATAAN) : q.tipe === 'PGK' ? 8 : 6;
+  var label = labelBsSoal(q).map(esc);
   var poin = q.tipe === 'PG' && Array.isArray(q.poinOpsi);
   var min = q.tipe === 'BS' ? 1 : 2;
   var baris = q.opsi.map(function (o, j) {
@@ -150,16 +262,17 @@ function opsiEditorHtml(q, i) {
       tanda = '<input type="checkbox" class="tanda-kunci" data-kunci-jamak="' + j + '"' + ((q.kunciJamak || []).indexOf(j) >= 0 ? ' checked' : '') + ' title="Tandai sebagai jawaban benar" aria-label="Jawaban benar ' + huruf(j) + '">';
     }
     var nilai = (q.kunciJamak || [])[j];
-    var bs = q.tipe === 'BS' ? '<span class="seg seg-bs"><label><input type="radio" name="bs-' + i + '-' + j + '" data-bs="' + j + '" value="1"' + (nilai === true ? ' checked' : '') + '><span>Benar</span></label>' +
-      '<label><input type="radio" name="bs-' + i + '-' + j + '" data-bs="' + j + '" value="0"' + (nilai === false ? ' checked' : '') + '><span>Salah</span></label></span>' : '';
-    return '<div class="opsi-edit">' + tanda + '<b class="opsi-huruf">' + (q.tipe === 'BS' ? j + 1 : huruf(j)) + '</b>' +
-      '<input class="input" data-opsi="' + j + '" value="' + esc(o) + '" placeholder="' + (q.tipe === 'BS' ? 'Pernyataan ' + (j + 1) : 'Pilihan ' + huruf(j)) + '">' + bs +
+    var bs = q.tipe === 'BS' ? '<span class="seg seg-bs"><label><input type="radio" name="bs-' + i + '-' + j + '" data-bs="' + j + '" value="1"' + (nilai === true ? ' checked' : '') + '><span data-label-0>' + label[0] + '</span></label>' +
+      '<label><input type="radio" name="bs-' + i + '-' + j + '" data-bs="' + j + '" value="0"' + (nilai === false ? ' checked' : '') + '><span data-label-1>' + label[1] + '</span></label></span>' : '';
+    var isi = ' class="input" data-opsi="' + j + '" placeholder="' + (q.tipe === 'BS' ? 'Pernyataan ' + (j + 1) : 'Pilihan ' + huruf(j)) + '"';
+    return '<div class="opsi-edit' + (bs ? ' baris-bs' : '') + '">' + tanda + '<b class="opsi-huruf">' + (q.tipe === 'BS' ? j + 1 : huruf(j)) + '</b>' +
+      (String(o).length > 30 || /\n/.test(o) ? '<textarea rows="' + Math.min(6, Math.max(2, Math.ceil(String(o).length / 60), String(o).split('\n').length)) + '"' + isi + '>' + esc(o) + '</textarea>' : '<input value="' + esc(o) + '"' + isi + '>') + bs +
       (q.opsi.length > min ? '<button type="button" class="btn icon sm ghost" data-delopsi="' + j + '" title="Hapus" aria-label="Hapus">✕</button>' : '') + '</div>';
   }).join('');
   var bantu = q.tipe === 'PG' ? (poin ? 'isi poin tiap pilihan; pilihan berpoin tertinggi menjadi kunci' : 'pilih bulatan untuk menandai jawaban benar') :
-    q.tipe === 'PGK' ? 'centang semua jawaban benar; skor penuh bila pilihan siswa tepat sama' : 'tentukan Benar/Salah tiap pernyataan; skor penuh bila semuanya tepat';
+    q.tipe === 'PGK' ? 'centang semua jawaban benar; skor penuh bila pilihan siswa tepat sama' : 'pilih jawaban benar tiap pernyataan; skor penuh bila semuanya tepat';
   return baris + '<div class="opsi-bantu">' + (q.opsi.length < maks ? '<button type="button" class="linkbtn small" data-addopsi>+ Tambah ' + (q.tipe === 'BS' ? 'pernyataan' : 'pilihan') + '</button> ' : '') +
-    '<span class="muted small">· ' + bantu + '</span>' +
+    '<span class="muted small">· ' + bantu + '</span>' + (q.tipe === 'BS' ? pilihLabelBsHtml(q) : '') +
     (q.tipe === 'PG' ? '<label class="check small"><input type="checkbox" data-pakai-poin' + (poin ? ' checked' : '') + '><span>Poin per pilihan (mis. TKP)</span></label>' : '') + '</div>';
 }
 
@@ -174,10 +287,10 @@ function kartuSoalHtml(q, i, o) {
   var tinggi = function (t, min, maks) { return Math.min(maks, Math.max(min, String(t || '').split('\n').length)); };
   var alat = function (nama, teks, judul) { return '<button type="button" class="btn sm ghost" data-alat="' + nama + '" title="' + judul + '">' + teks + '</button>'; };
   return '<div class="q' + (cek ? ' perlu-cek' : '') + '" data-i="' + i + '"><div class="q-head"><div class="q-num">' + (i + 1) + '</div><div class="grow form" style="gap:10px">' +
-    '<div class="q-alat"><span class="actions"><select class="input sm-input" data-tipe aria-label="Tipe soal">' +
-    ['PG', 'PGK', 'BS', 'ISIAN', 'ESAI'].map(function (t) { return '<option value="' + t + '"' + (q.tipe === t ? ' selected' : '') + '>' + LABEL_TIPE_SOAL[t] + '</option>'; }).join('') + '</select>' +
-    (nb.length ? '<select class="input sm-input" data-f="bagian" aria-label="Bagian soal">' + (nb.indexOf(q.bagian) < 0 ? '<option value="">— pilih bagian —</option>' : '') +
-      nb.map(function (n) { return '<option' + (n === q.bagian ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>' : '') + '</span><span class="actions">' +
+    '<div class="q-alat"><span class="actions"><label class="small">Bentuk <select class="input sm-input" data-tipe aria-label="Tipe soal">' +
+    URUT_TIPE_SOAL.map(function (t) { return '<option value="' + t + '"' + (q.tipe === t ? ' selected' : '') + '>' + LABEL_TIPE_SOAL[t] + '</option>'; }).join('') + '</select></label>' +
+    (nb.length ? '<label class="small">Bagian <select class="input sm-input" data-f="bagian" aria-label="Bagian soal">' + (nb.indexOf(q.bagian) < 0 ? '<option value="">— pilih bagian —</option>' : '') +
+      nb.map(function (n) { return '<option' + (n === q.bagian ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></label>' : '') + '</span><span class="actions">' +
     (poin ? '<span class="small muted">Bobot = poin tertinggi</span>' :
       '<label class="small">Bobot <input class="input" style="width:70px;height:30px" type="number" min="0.5" max="100" step="any" data-f="bobot" value="' + esc(q.bobot || 1) + '"></label>') +
     '<button type="button" class="btn icon sm ghost" data-up title="Naik">↑</button><button type="button" class="btn icon sm ghost" data-down title="Turun">↓</button><button type="button" class="btn icon sm ghost" data-del title="Hapus" style="color:var(--danger)">✕</button></span></div>' +
@@ -191,7 +304,7 @@ function kartuSoalHtml(q, i, o) {
     (q.lampiran ? lampiranHtml(q.lampiran, { pratinjau: true, hapus: i }) : '') +
     (q.tipe === 'PG' || q.tipe === 'PGK' || q.tipe === 'BS' ? opsiEditorHtml(q, i) : '') +
     (q.tipe === 'ISIAN' ? '<label class="field"><span>Jawaban benar</span><input class="input" data-isian value="' + esc((q.kunciJamak || []).join(' | ')) + '" placeholder="mis. 300 | tiga ratus">' +
-      '<small>Pisahkan beberapa jawaban yang diterima dengan tanda <b>|</b>. Huruf besar/kecil & spasi berlebih diabaikan; 3,5 = 3.5 dan 1.000 = 1000.</small></label>' : '') +
+      '<small>Pisahkan beberapa jawaban yang diterima dengan tanda <b>|</b>. Huruf besar/kecil & spasi diabaikan; 3,5 = 3.5, 1.000 = 1000, x = 5 sama dengan x=5, dan “11 dan 13” sama dengan “11, 13”.</small></label>' : '') +
     '<textarea class="input" rows="' + tinggi(q.pembahasan, 1, 6) + '" data-f="pembahasan" data-teks placeholder="Pembahasan (opsional)">' + esc(q.pembahasan || '') + '</textarea>' +
     '<details class="pratinjau-soal' + (butuhPratinjau(q) ? '' : ' hidden') + '" open><summary>Pratinjau</summary><div data-pratinjau>' + (butuhPratinjau(q) ? pratinjauSoalHtml(q) : '') + '</div></details>' +
     '</div></div></div>';
@@ -421,7 +534,10 @@ function dialogBerkas(f) {
 /* ---------------------------------------------------------------- Isi kunci sekaligus */
 /** "BCADE…" (berurutan) atau "1. B  2. A, C  3. B-S-B" → {berurutan: [teks]} atau {nomor: {n: teks}}. */
 function uraiKunciCepat(teks) {
-  teks = String(teks || '');
+  teks = String(teks || '').trim();
+  // "1B 2C 3AC", sebaris atau satu kunci tiap baris
+  var renggang = renggangKunciRapat(teks);
+  if (renggang !== teks) teks = renggang;
   if (/\d{1,3}\s*(?:[.):=\-–]\s*|\s+)[A-Za-z(\[]/.test(teks)) {
     var peta = {};
     teks.split('\n').forEach(function (b) { (uraiEntriKunci(b) || []).forEach(function (e) { peta[e.n] = e.v; }); });
@@ -441,12 +557,14 @@ function pasangKunciSoal(q, teks) {
     return true;
   }
   if (q.tipe === 'BS') {
-    var bs = bsDariKunci(teks, n);
+    var bs = bsDariKunci(teks, n, q.labelBs);
     if (bs) q.kunciJamak = bs;
     return !!bs;
   }
   if (q.tipe === 'ISIAN') {
-    q.kunciJamak = String(teks).split('|').map(function (x) { return x.trim(); }).filter(Boolean);
+    // Beberapa tempat kosong dijawab berurutan dalam satu kotak: hanya "|" yang memisahkan jawaban lain.
+    var berurutan = /jawaban berurutan, pisahkan dengan koma/.test(q.pertanyaan);
+    q.kunciJamak = berurutan ? String(teks).split('|').map(function (x) { return x.trim().replace(/\s*;\s*/g, ', '); }).filter(Boolean) : luaskanKunciIsian(pecahKunciIsian(String(teks).trim()));
     return q.kunciJamak.length > 0;
   }
   return false;

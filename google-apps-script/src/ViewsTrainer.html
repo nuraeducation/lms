@@ -399,27 +399,6 @@ var CONTOH_TEMPEL_SOAL = 'Bagian: TWK\n1. Pancasila disahkan pada tanggal …\nA
   '4. 25% dari 1.200 adalah …\nJawaban: 300 | tiga ratus\n\nBagian: TKP\n5. Rekan kerja kesulitan menyelesaikan tugas. Sikap saya …\nA. Membiarkan saja [1]\nB. Membantu bila diminta [3]\nC. Menawarkan bantuan [5]\n\n' +
   '6. Jelaskan pengertian logaritma!\nBobot: 5';
 
-/** Ubah tipe soal di editor tanpa membuang isian yang masih relevan. */
-function ubahTipeSoal(q, tipe) {
-  var lama = q.tipe;
-  if (lama === tipe) return;
-  if ((tipe === 'PG' || tipe === 'PGK' || tipe === 'BS') && !(q.opsi || []).filter(Boolean).length) q.opsi = tipe === 'BS' ? ['', ''] : ['', '', '', ''];
-  if (tipe === 'PG') {
-    q.kunci = lama === 'PGK' && (q.kunciJamak || []).length ? q.kunciJamak[0] : typeof q.kunci === 'number' ? q.kunci : 0;
-    q.kunciJamak = null;
-  } else if (tipe === 'PGK') {
-    q.kunciJamak = lama === 'PG' && typeof q.kunci === 'number' ? [q.kunci] : [];
-  } else if (tipe === 'BS') {
-    q.kunciJamak = q.opsi.map(function () { return null; });
-  } else if (tipe === 'ISIAN') {
-    q.kunciJamak = [];
-  } else {
-    q.kunciJamak = null;
-  }
-  if (tipe !== 'PG') { q.kunci = null; q.poinOpsi = null; }
-  q.tipe = tipe;
-}
-
 function tokenAcak() {
   var huruf = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   var t = '';
@@ -577,6 +556,7 @@ VIEWS['evaluasi-edit'] = {
         $('#jml', el).textContent = soal.length;
         daftarSoal.innerHTML = soal.length ? soal.map(function (q, i) { return kartuSoalHtml(q, i, pilihanKartu(q)); }).join('') : zonaImporHtml();
         $all('[data-impor]', daftarSoal).forEach(function (inp) { inp.onchange = function () { ambilFile(inp); }; });
+        $all('[data-bantuan-bentuk]', daftarSoal).forEach(function (b) { b.onclick = dialogBentukSoal; });
         $all('[data-templat]', daftarSoal).forEach(function (b) { b.onclick = function () { unduhTemplatSoal(); toast('Templat Word diunduh. Isi soal Anda dengan pola yang sama, lalu unggah kembali.', 'ok'); }; });
         $all('.q', daftarSoal).forEach(function (box) { pasangKartu(box, soal[+box.dataset.i]); });
       };
@@ -613,7 +593,9 @@ VIEWS['evaluasi-edit'] = {
         $all('[data-teks]', box).forEach(function (inp) { inp.value = q[inp.dataset.f] || ''; });
         $all('[data-opsi]', box).forEach(function (inp) { inp.value = q.opsi[+inp.dataset.opsi] || ''; });
       };
-      var CEK_KUNCI = /^(?:kunci|isi jawaban|tentukan benar|isi poin)/i;
+      var CEK_KUNCI = /^(?:kunci|isi jawaban|tentukan |isi poin)/i;
+      var CEK_BENTUK = /^(?:kunci|isi jawaban|tentukan |isi poin|pilihan jawaban|ada pilihan jawaban|soal menjodohkan|pernyataannya lebih)/i;
+      var CEK_PILIHAN = /^(?:pilihan jawabannya tidak terbaca|ada pilihan jawaban yang masih kosong)/i;
       /** Hapus catatan "perlu dicek" yang sudah dibereskan (pola); null = semua. */
       var kurangiCek = function (q, pola) {
         if (!q.perluCek) return;
@@ -634,10 +616,36 @@ VIEWS['evaluasi-edit'] = {
           inp.oninput = inp.dataset.teks !== undefined ? function () { set(); segarkanNanti(q); } : set;
           if (f === 'bagian') inp.onchange = function () { set(); gambarBagian(); };
         });
-        $('[data-tipe]', box).onchange = function () { ubahTipeSoal(q, this.value); kurangiCek(q, CEK_KUNCI); segarkanKartu(q); };
+        $('[data-tipe]', box).onchange = function () {
+          ubahTipeSoal(q, this.value);
+          kurangiCek(q, CEK_BENTUK);
+          // Soal dari file yang kuncinya belum pasti di bentuk barunya tetap bertanda kuning.
+          if (q.nomorAsli !== undefined && catatanKunci(q)) q.perluCek = (q.perluCek || []).concat(catatanKunci(q));
+          segarkanKartu(q);
+          gambarDaftarCek();
+        };
+        var pilihLabel = $('[data-label-bs]', box);
+        if (pilihLabel) pilihLabel.onchange = function () {
+          q.labelBs = pilihLabel.value === 'lain' ? ['', ''] : +pilihLabel.value ? PASANGAN_BS[+pilihLabel.value].slice() : null;
+          segarkanKartu(q);
+          var isi = $('[data-label-isi]', kotakSoal(q));
+          if (isi) isi.focus();
+        };
+        $all('[data-label-isi]', box).forEach(function (inp) {
+          inp.oninput = function () {
+            q.labelBs[+inp.dataset.labelIsi] = inp.value.trim();
+            labelBsSoal(q).forEach(function (t, n) { $all('[data-label-' + n + ']', box).forEach(function (x) { x.textContent = t; }); });
+          };
+        });
         var cekOk = $('[data-cek-ok]', box);
         if (cekOk) cekOk.onclick = function () { kurangiCek(q, null); };
-        $all('[data-opsi]', box).forEach(function (inp) { inp.oninput = function () { q.opsi[+inp.dataset.opsi] = inp.value; segarkanNanti(q); }; });
+        $all('[data-opsi]', box).forEach(function (inp) {
+          inp.oninput = function () {
+            q.opsi[+inp.dataset.opsi] = inp.value;
+            if (q.opsi.every(function (o) { return String(o).trim(); })) kurangiCek(q, CEK_PILIHAN);
+            segarkanNanti(q);
+          };
+        });
         $all('[data-kunci]', box).forEach(function (inp) { inp.onchange = function () { q.kunci = +inp.dataset.kunci; kurangiCek(q, CEK_KUNCI); }; });
         $all('[data-kunci-jamak]', box).forEach(function (inp) {
           inp.onchange = function () {
@@ -660,7 +668,7 @@ VIEWS['evaluasi-edit'] = {
         if (pakaiPoin) {
           pakaiPoin.onchange = function () {
             q.poinOpsi = pakaiPoin.checked ? q.opsi.map(function () { return ''; }) : null;
-            if (!pakaiPoin.checked && typeof q.kunci !== 'number') q.kunci = 0;
+            if (pakaiPoin.checked) q.kunci = null;
             segarkanKartu(q);
           };
         }
@@ -672,14 +680,14 @@ VIEWS['evaluasi-edit'] = {
             q.opsi.splice(j, 1);
             if (Array.isArray(q.poinOpsi)) q.poinOpsi.splice(j, 1);
             if (q.tipe === 'PG') {
-              if (q.kunci === j) q.kunci = 0;
+              if (q.kunci === j) q.kunci = null;
               else if (q.kunci > j) q.kunci--;
             } else if (q.tipe === 'PGK') {
               q.kunciJamak = (q.kunciJamak || []).filter(function (k) { return k !== j; }).map(function (k) { return k > j ? k - 1 : k; });
             } else if (q.tipe === 'BS' && Array.isArray(q.kunciJamak)) {
               q.kunciJamak.splice(j, 1);
             }
-            kurangiCek(q, /^(?:pilihan jawaban lebih|ada pilihan jawaban yang masih kosong)/);
+            kurangiCek(q, /^(?:pilihan jawaban lebih|ada pilihan jawaban yang masih kosong|pernyataannya lebih)/);
             segarkanKartu(q);
           };
         });
@@ -707,6 +715,7 @@ VIEWS['evaluasi-edit'] = {
           if (i + n < 0 || i + n >= soal.length) return;
           soal.splice(i + n, 0, soal.splice(i, 1)[0]);
           gambarSoal();
+          gambarDaftarCek();
         };
         $('[data-up]', box).onclick = function () { geser(-1); };
         $('[data-down]', box).onclick = function () { geser(1); };
@@ -1010,12 +1019,13 @@ VIEWS['evaluasi-edit'] = {
         modal({
           judul: 'Tempel banyak soal sekaligus',
           lebar: true,
-          isi: '<div class="small" style="margin-bottom:8px"><p>Pisahkan setiap soal dengan baris kosong.</p><ul class="daftar-bantu">' +
+          isi: '<div class="small" style="margin-bottom:8px"><p>Boleh disalin langsung dari Word, Excel, ChatGPT, atau Gemini, termasuk tabelnya. Pisahkan setiap soal dengan baris kosong.</p><ul class="daftar-bantu">' +
             '<li><b>Pilihan ganda</b>: tandai jawaban benar dengan <b>*</b> di akhir pilihan atau baris <b>Kunci: B</b>.</li>' +
             '<li><b>PG kompleks</b>: tandai lebih dari satu pilihan dengan <b>*</b> atau <b>Kunci: A, C</b>.</li>' +
             '<li><b>Poin per pilihan</b> (TKP): tulis poin di akhir pilihan, mis. <b>A. … [5]</b>.</li>' +
-            '<li><b>Benar/Salah</b>: tiap pernyataan diawali <b>-</b> dan diakhiri <b>[B]</b> atau <b>[S]</b>.</li>' +
+            '<li><b>Benar/Salah</b>: tiap pernyataan diawali <b>-</b> dan diakhiri <b>[B]</b> atau <b>[S]</b> (juga <b>[Ya]</b>/<b>[Tidak]</b>, <b>[Sesuai]</b>/<b>[Tidak sesuai]</b>), atau baris <b>Kunci: B, S, B</b>.</li>' +
             '<li><b>Isian singkat</b>: baris <b>Jawaban: 300 | tiga ratus</b>. Soal tanpa pilihan & jawaban dianggap <b>esai</b>.</li>' +
+            '<li>Bentuknya juga boleh disebut di awal soal, mis. <b>[PG Kompleks]</b>, <b>[Benar/Salah]</b>, atau <b>[Isian]</b>.</li>' +
             '<li><b>Bagian: TWK</b> mengelompokkan soal sesudahnya; <b>Bobot: 2</b> mengatur bobot; <b>Pembahasan: …</b> opsional.</li>' +
             '<li>Rumus ditulis di antara tanda dolar, mis. <b>$\\frac{1}{2}$</b>; pangkat dan indeks dengan <b>x&lt;sup&gt;2&lt;/sup&gt;</b> dan <b>H&lt;sub&gt;2&lt;/sub&gt;O</b>.</li>' +
             '<li>Kunci juga boleh ditulis di akhir: baris <b>KUNCI JAWABAN</b> lalu <b>1. B 2. C 3. A</b>. Punya file Word/PDF? Pakai tombol <b>Unggah file soal</b>.</li></ul></div>' +
@@ -1042,6 +1052,7 @@ VIEWS['evaluasi-edit'] = {
       var zonaImporHtml = function () {
         return '<div class="zona-impor"><div class="zona-ikon" aria-hidden="true">⚡</div><b>Unggah file soal — soal dibaca otomatis</b>' +
           '<p class="muted small">PDF, Word (.docx/.doc), Excel, atau foto soal. Nomor soal, pilihan jawaban, kunci (tanda *, warna sorot/tebal, baris "Kunci: B", atau daftar kunci di akhir), gambar, rumus, pembahasan, dan bagian/subtes langsung menjadi soal.</p>' +
+          '<p class="muted small">Bentuknya dikenali sendiri: <b>pilihan ganda</b>, <b>pilihan ganda kompleks</b>, <b>Benar/Salah</b> (juga Ya/Tidak, Sesuai/Tidak sesuai), <b>isian singkat</b>, dan <b>esai</b>. <button type="button" class="linkbtn small" data-bantuan-bentuk>Lihat cara menulisnya</button></p>' +
           '<div class="actions"><label class="btn file-btn">Pilih file soal<input type="file" multiple data-impor accept="' + TERIMA_IMPOR + '"></label>' +
           '<button type="button" class="btn out" data-templat>Unduh templat Word</button></div>' +
           '<p class="muted small">Bisa juga seret file ke kartu ini, tempel teks soal, atau tambahkan soal satu per satu dengan tombol di atas.</p></div>';
@@ -1086,8 +1097,34 @@ VIEWS['evaluasi-edit'] = {
         hasil.gambarBaru = Object.keys(jadi).map(function (id) { return jadi[id]; });
       };
       var LABEL_SUMBER_KUNCI = { tanda: 'tanda * atau [B]/[S]', kunci: 'baris "Kunci:"/"Jawaban:"', daftar: 'daftar kunci jawaban', format: 'warna sorot/tebal/garis bawah', poin: 'poin per pilihan' };
+      var soalImpor = []; // soal dari impor terakhir: bentuknya dirinci di ringkasan
+      var pasangKeSoal = function (wadah) {
+        $all('[data-ke-soal]', wadah).forEach(function (b) {
+          b.onclick = function () {
+            var box = $('#daftar-soal > .q[data-i="' + b.dataset.keSoal + '"]', el);
+            if (!box) return;
+            box.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            var t = $('.tanda-kunci, [data-isian], [data-f=pertanyaan]', box);
+            if (t) setTimeout(function () { t.focus({ preventScroll: true }); }, 300);
+          };
+        });
+      };
+      /** "Pilihan ganda (20): 1–20 · Benar/Salah (3): 21–23 …" agar bentuk yang dikenali mudah dicocokkan dengan naskahnya. */
+      var gambarDaftarBentuk = function () {
+        var wadah = $('[data-daftar-bentuk]', panelImpor);
+        if (!wadah) return;
+        wadah.innerHTML = URUT_TIPE_SOAL.map(function (t) {
+          var no = soalImpor.filter(function (q) { return q.tipe === t; }).map(function (q) { return soal.indexOf(q) + 1; }).filter(Boolean).sort(function (a, b) { return a - b; });
+          var r = kelompokNomor(no);
+          return no.length ? '<li><b>' + LABEL_TIPE_SOAL[t] + '</b> <span class="muted">(' + no.length + ')</span> ' + r.slice(0, 12).map(function (x) {
+            return '<button type="button" class="linkbtn" data-ke-soal="' + (x[0] - 1) + '">' + teksRentang(x) + '</button>';
+          }).join(', ') + (r.length > 12 ? ', …' : '') + '</li>' : '';
+        }).join('');
+        pasangKeSoal(wadah);
+      };
       /** Daftar soal bertanda kuning di ringkasan impor; ikut menyusut saat soalnya dibereskan. */
       var gambarDaftarCek = function () {
+        gambarDaftarBentuk();
         var wadah = $('[data-daftar-cek]', panelImpor);
         if (!wadah) return;
         var cek = soal.map(function (q, i) { return { no: i + 1, q: q }; }).filter(function (x) { return x.q.perluCek && x.q.perluCek.length; });
@@ -1099,31 +1136,20 @@ VIEWS['evaluasi-edit'] = {
           (tanpaKunci > 1 ? '<div><button type="button" class="btn sm" data-kunci-cepat>🔑 Isi kunci ' + tanpaKunci + ' soal sekaligus</button></div>' : '') :
           '<p class="small teks-ok">Semua soal sudah lengkap dengan kunci jawaban. Periksa sekilas, atur kelas & pengaturan, lalu simpan.</p>';
         if ($('[data-kunci-cepat]', wadah)) $('[data-kunci-cepat]', wadah).onclick = function () { $('#kunci-cepat', el).click(); };
-        $all('[data-ke-soal]', wadah).forEach(function (b) {
-          b.onclick = function () {
-            var box = $('#daftar-soal > .q[data-i="' + b.dataset.keSoal + '"]', el);
-            if (!box) return;
-            box.scrollIntoView({ block: 'center', behavior: 'smooth' });
-            var t = $('.tanda-kunci, [data-isian], [data-f=pertanyaan]', box);
-            if (t) setTimeout(function () { t.focus({ preventScroll: true }); }, 300);
-          };
-        });
+        pasangKeSoal(wadah);
       };
       var tampilkanRingkasanImpor = function (hasil, namaFile, cadangan, bagianTambah, terisi, o) {
-        var hitung = {};
         var asalKunci = {};
         var dok = o.dok || {};
-        hasil.soal.forEach(function (q) {
-          hitung[q.tipe] = (hitung[q.tipe] || 0) + 1;
-          if (q.sumberKunci) asalKunci[q.sumberKunci] = (asalKunci[q.sumberKunci] || 0) + 1;
-        });
-        var jenisTeks = ['PG', 'PGK', 'BS', 'ISIAN', 'ESAI'].filter(function (t) { return hitung[t]; }).map(function (t) { return hitung[t] + ' ' + LABEL_TIPE_SOAL[t].toLowerCase(); }).join(' · ');
+        hasil.soal.forEach(function (q) { if (q.sumberKunci) asalKunci[q.sumberKunci] = (asalKunci[q.sumberKunci] || 0) + 1; });
+        soalImpor = hasil.soal;
         var butir = function (t, kelas) { return '<li' + (kelas ? ' class="' + kelas + '"' : '') + '>' + t + '</li>'; };
         var ocr = dok.ocr || [];
         var gagalOcr = dok.gagalOcr || [];
         panelImpor.innerHTML = '<div class="impor-hasil"><div class="impor-kepala"><div><b>✅ ' + hasil.soal.length + ' soal terbaca</b> dari <span class="nama-file">' + esc(namaFile) + '</span></div>' +
           '<button type="button" class="btn icon sm ghost" data-tutup-impor title="Tutup ringkasan" aria-label="Tutup ringkasan">✕</button></div>' +
-          '<ul class="daftar-bantu small">' + butir(esc(jenisTeks)) +
+          '<div class="impor-bentuk small"><p><b>Bentuk soal yang dikenali</b> — ketuk nomornya untuk memeriksa. Bila ada yang keliru, ganti bentuknya di kiri atas kartu soal; isinya ikut menyesuaikan. <button type="button" class="linkbtn small" data-bantuan-bentuk>Cara menulis tiap bentuk</button></p><ul data-daftar-bentuk></ul></div>' +
+          '<ul class="daftar-bantu small">' +
           (bagianTambah.length ? butir('Bagian baru: <b>' + bagianTambah.map(esc).join(', ') + '</b> — atur waktu & ambang batas di kartu Bagian.') : '') +
           (Object.keys(asalKunci).length ? butir('Kunci jawaban dibaca dari ' + Object.keys(asalKunci).map(function (k) { return LABEL_SUMBER_KUNCI[k] + ' (' + asalKunci[k] + ')'; }).join(', ') + '.') : '') +
           ((hasil.gambarBaru || []).length ? butir(hasil.gambarBaru.length + ' gambar ikut dipasang di soalnya.') : '') +
@@ -1136,6 +1162,7 @@ VIEWS['evaluasi-edit'] = {
           '<div class="actions"><button type="button" class="btn sm sec" data-lihat-siswa>👁 Tampilan siswa</button><button type="button" class="btn sm out" data-batal-impor>Batalkan impor</button>' +
           (dok.ulangOcr && !ocr.length ? '<button type="button" class="linkbtn small" data-ulang-ocr title="Untuk PDF yang hurufnya terbaca kacau">Hasilnya kacau? Baca ulang dengan OCR Google Drive</button>' : '') + '</div></div>';
         $('[data-tutup-impor]', panelImpor).onclick = function () { panelImpor.innerHTML = ''; };
+        $('[data-bantuan-bentuk]', panelImpor).onclick = dialogBentukSoal;
         $('[data-lihat-siswa]', panelImpor).onclick = function () { tampilanSiswa(hasil.soal[0]); };
         $('[data-batal-impor]', panelImpor).onclick = function () { cadangan.pulihkan(); toast('Impor dibatalkan.', 'info'); };
         var ulang = $('[data-ulang-ocr]', panelImpor);
@@ -1154,11 +1181,13 @@ VIEWS['evaluasi-edit'] = {
         };
         gambarDaftarCek();
       };
-      var rentangNomor = function (daftar) {
+      var kelompokNomor = function (daftar) {
         var out = [];
         daftar.forEach(function (n) { var x = out[out.length - 1]; if (x && n === x[1] + 1) x[1] = n; else out.push([n, n]); });
-        return out.map(function (x) { return x[0] === x[1] ? x[0] : x[0] + '–' + x[1]; }).join(', ');
+        return out;
       };
+      var teksRentang = function (x) { return x[0] === x[1] ? String(x[0]) : x[0] + '–' + x[1]; };
+      var rentangNomor = function (daftar) { return kelompokNomor(daftar).map(teksRentang).join(', '); };
       /** Masukkan hasil baca ke editor. o: {dok, butir, cara} untuk file; kosong untuk teks tempelan. */
       var terapkanImpor = function (hasil, cara, namaFile, o) {
         var cadangan = {
@@ -1187,7 +1216,15 @@ VIEWS['evaluasi-edit'] = {
         bagianTambah.forEach(function (n) { bagian.push({ nama: n, durasiMenit: '', ambang: '' }); });
         var cadBagian = bagianSoalBaru();
         var semua = namaBagian();
-        hasil.soal.forEach(function (q) { if (!q.bagian || semua.indexOf(q.bagian) < 0) q.bagian = cadBagian; });
+        hasil.soal.forEach(function (q) {
+          if (!q.bagian || semua.indexOf(q.bagian) < 0) q.bagian = cadBagian;
+          // Kunci isian harus dapat diketik siswa: "H<sub>2</sub>O" → "H₂O", rumus pecahan → "1/2".
+          if (q.tipe === 'ISIAN') q.kunciJamak = q.kunciJamak.map(teksPolos).filter(Boolean);
+          if (q.labelBs && serverSebelum('1.14.0')) {
+            q.pertanyaan += '\n(Benar = ' + q.labelBs[0] + ', Salah = ' + q.labelBs[1] + ')';
+            q.labelBs = null;
+          }
+        });
         soal = soal.concat(hasil.soal);
         if (o.dok) dokAsli = o.dok.potong ? o.dok : null;
         (hasil.gambarBaru || []).forEach(function (g) { antrean.tambah(g); });
@@ -1296,7 +1333,7 @@ VIEWS['evaluasi-edit'] = {
           soal: urut.map(function (x, n) {
             var berpilihan = x.tipe === 'PG' || x.tipe === 'PGK' || x.tipe === 'BS';
             return {
-              id: 's' + n, nomor: n + 1, tipe: x.tipe, pertanyaan: x.pertanyaan, opsi: berpilihan ? x.opsi.filter(function (o) { return String(o).trim(); }) : [], bagian: x.bagian, lampiran: x.lampiran, gambar: x.gambar,
+              id: 's' + n, nomor: n + 1, tipe: x.tipe, pertanyaan: x.pertanyaan, opsi: berpilihan ? x.opsi.filter(function (o) { return String(o).trim(); }) : [], bagian: x.bagian, lampiran: x.lampiran, gambar: x.gambar, labelBs: x.tipe === 'BS' ? x.labelBs : null,
               bobot: Array.isArray(x.poinOpsi) ? Math.max.apply(null, x.poinOpsi.map(Number)) : x.bobot || 1,
             };
           }),
@@ -1311,8 +1348,8 @@ VIEWS['evaluasi-edit'] = {
           if (q.tipe === 'PG' && !Array.isArray(q.poinOpsi) && !(typeof q.kunci === 'number' && q.kunci >= 0 && q.kunci < q.opsi.length)) return 'Soal ' + (i + 1) + ': pilih jawaban yang benar.';
           if (!String(q.pertanyaan || '').trim()) return 'Soal ' + (i + 1) + ': pertanyaan masih kosong.';
           if (q.tipe === 'PGK' && !(q.kunciJamak || []).length) return 'Soal ' + (i + 1) + ': centang minimal satu jawaban benar.';
-          if (q.tipe === 'BS' && (q.kunciJamak || []).some(function (v, j) { return (v !== true && v !== false) && String(q.opsi[j] || '').trim(); })) return 'Soal ' + (i + 1) + ': tentukan Benar/Salah untuk setiap pernyataan.';
-          if (q.tipe === 'BS' && (q.kunciJamak || []).length < q.opsi.length) return 'Soal ' + (i + 1) + ': tentukan Benar/Salah untuk setiap pernyataan.';
+          if (q.tipe === 'BS' && q.labelBs && (!q.labelBs[0] !== !q.labelBs[1])) return 'Soal ' + (i + 1) + ': isi kedua tulisan pilihan pernyataannya, mis. Ya dan Tidak.';
+          if (q.tipe === 'BS' && q.opsi.some(function (o, j) { return String(o || '').trim() && typeof (q.kunciJamak || [])[j] !== 'boolean'; })) return 'Soal ' + (i + 1) + ': tentukan ' + labelBsSoal(q).join('/') + ' untuk setiap pernyataan.';
           if (q.tipe === 'ISIAN' && !(q.kunciJamak || []).length) return 'Soal ' + (i + 1) + ': isi jawaban benar untuk isian singkat.';
           if (bagian.length && namaBagian().indexOf(q.bagian) < 0) return 'Soal ' + (i + 1) + ': pilih bagian soal ini.';
         }
@@ -1787,7 +1824,7 @@ function bukaPenilaian(jawabanId, selesai) {
         var judulBagian = q.bagian && q.bagian !== bagianKini ? '<h3 class="judul-bagian">' + esc(q.bagian) + '</h3>' : '';
         bagianKini = q.bagian || bagianKini;
         var kaya = isiSoal(q, { malas: true });
-        var h = judulBagian + '<div class="q"><div class="q-head"><div class="q-num">' + (i + 1) + '</div><div class="grow"><div class="small muted">' + LABEL_TIPE_SOAL[q.tipe || 'PG'] + ' · ' + nilaiTeks(q.bobot) + ' poin</div>' + kaya.tanya;
+        var h = judulBagian + '<div class="q"><div class="q-head"><div class="q-num">' + (i + 1) + '</div><div class="grow"><div class="small muted">' + esc(namaBentukTampil(q)) + ' · ' + nilaiTeks(q.bobot) + ' poin</div>' + kaya.tanya;
         if (q.tipe === 'ESAI') {
           var berkas = (j.lampiranEsai || {})[q.id];
           h += '<div class="alert info" style="margin:8px 0"><div class="pre">' + esc(a || (berkas ? '(dijawab dengan file)' : '(tidak dijawab)')) + '</div></div>' +

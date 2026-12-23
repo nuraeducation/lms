@@ -407,7 +407,8 @@ describe("CBT otomatis dari file soal (E2E)", () => {
       const gas = await peramban({ awal: `Object.defineProperty(window, "NURA_PUSTAKA", { value: ${JSON.stringify(lain)}, writable: false });` });
       const asal = new Set();
       gas.on("request", (r) => /\/pustaka\//.test(r.url()) && asal.add(new URL(r.url()).hostname));
-      assert.deepEqual(await gas.baca(berkas("matematika-rumus.pdf")), [6, "AAAAAA"]);
+      assert.deepEqual(await gas.baca(berkas("matematika-rumus.pdf")), [6, "AAAAA"]);
+      assert.equal(await soal(5, gas).locator("[data-tipe]").inputValue(), "BS", "\"A. Benar  B. Salah\" menjadi soal Benar/Salah");
       await gas.locator("#daftar-soal .pratinjau-soal .katex").first().waitFor();
       assert.deepEqual([...asal], ["127.0.0.1"]);
       assert.equal(drive(), sebelum, "tanpa Google Drive");

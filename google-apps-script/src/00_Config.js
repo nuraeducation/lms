@@ -5,7 +5,7 @@
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.13.2',
+  VERSI: '1.14.0',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
@@ -93,10 +93,11 @@ var SKEMA = {
     kunci: 'id',
     // tipe: PG, PGK (pilihan ganda kompleks), BS (benar/salah per pernyataan), ISIAN (isian singkat), ESAI.
     // kunciJamak: PGK = [indeks benar], BS = [true/false per pernyataan], ISIAN = [jawaban yang diterima].
+    // labelBs: dua pilihan tiap pernyataan BS bila bukan Benar/Salah, mis. ["Ya", "Tidak"] (yang pertama = true).
     // poinOpsi: PG dengan poin per pilihan (mis. TKP 1–5).
     // gambar = gambar tambahan [{fileId, namaFile, lebar}]; urutan [GAMBAR n] di teks = lampiran bergambar (bila ada) lalu gambar.
-    kolom: ['id', 'evaluasiId', 'urutan', 'tipe', 'pertanyaan', 'opsi', 'kunci', 'bobot', 'pembahasan', 'lampiran', 'bagian', 'kunciJamak', 'poinOpsi', 'gambar'],
-    tipe: { urutan: 'num', opsi: 'json', kunci: 'num', bobot: 'num', lampiran: 'json', kunciJamak: 'json', poinOpsi: 'json', gambar: 'json' },
+    kolom: ['id', 'evaluasiId', 'urutan', 'tipe', 'pertanyaan', 'opsi', 'kunci', 'bobot', 'pembahasan', 'lampiran', 'bagian', 'kunciJamak', 'poinOpsi', 'gambar', 'labelBs'],
+    tipe: { urutan: 'num', opsi: 'json', kunci: 'num', bobot: 'num', lampiran: 'json', kunciJamak: 'json', poinOpsi: 'json', gambar: 'json', labelBs: 'json' },
   },
   Jawaban: {
     kunci: 'id',

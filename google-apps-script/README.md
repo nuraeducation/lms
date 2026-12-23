@@ -212,8 +212,8 @@ Trainer pendamping di kelas yang sama dapat mengubah materi rekannya. Siswa meli
    | Pilihan ganda | benar = bobot penuh | `B. 18 Agustus 1945 *` atau baris `Kunci: B` |
    | Pilihan ganda + poin per pilihan (TKP) | poin pilihan yang dipilih; bobot = poin tertinggi | `A. Membantu rekan [5]` |
    | Pilihan ganda kompleks | bobot penuh bila semua pilihan benar dipilih dan tidak ada yang salah | lebih dari satu `*`, atau `Kunci: A, C` |
-   | Benar/Salah | bobot penuh bila semua pernyataan tepat | `- 2 + 2 = 4 [B]` / `- 3 × 3 = 6 [S]` |
-   | Isian singkat | cocok dengan salah satu jawaban yang diterima (huruf besar/kecil & spasi diabaikan; `3,5` = `3.5`; `1.000` = `1000`) | `Jawaban: 300 \| tiga ratus` |
+   | Benar/Salah, juga Ya/Tidak, Sesuai/Tidak sesuai, dan pasangan lain | bobot penuh bila semua pernyataan tepat | `- 2 + 2 = 4 [B]` / `- 3 × 3 = 6 [S]`, atau `[Ya]` / `[Tidak]` |
+   | Isian singkat | cocok dengan salah satu jawaban yang diterima. Cara mengetik tidak dipersoalkan: huruf besar/kecil, spasi, titik di akhir, `3,5` = `3.5`, `1.000` = `1000`, `Rp 5.000` = `Rp5000`, `H₂O` = `H2O`, `11, 13` = `11 dan 13` | `Jawaban: 300 \| tiga ratus` |
    | Esai | dinilai trainer (bisa dijawab dengan unggah file) | soal tanpa pilihan & tanpa `Jawaban:` |
 
    Baris `Bagian: TWK` mengelompokkan soal sesudahnya, `Bobot: 2` mengatur bobot, dan `Pembahasan: …` opsional.
@@ -240,7 +240,7 @@ Trainer pendamping di kelas yang sama dapat mengubah materi rekannya. Siswa meli
 Unggah file soal di menu **Evaluasi**; sistem membaca isinya dan mengubahnya menjadi soal CBT. Anda tinggal memeriksa, menyimpan, dan menerbitkan.
 
 1. Menu **Evaluasi**, kartu **⚡ CBT otomatis dari file soal → Pilih file soal**. Di dalam editor: **⚡ Unggah file soal**, atau **seret** filenya ke kartu *Soal*. Boleh memilih beberapa file sekaligus (mis. foto tiap halaman, atau naskah soal + file kunci).
-2. Dalam beberapa detik muncul ringkasan, misalnya *"40 soal terbaca: 35 pilihan ganda · 5 esai; kunci dibaca dari daftar kunci jawaban; 3 gambar ikut dipasang di soalnya"*.
+2. Dalam beberapa detik muncul ringkasan, misalnya *"40 soal terbaca: 35 pilihan ganda · 5 esai; kunci dibaca dari daftar kunci jawaban; 3 gambar ikut dipasang di soalnya"*. Di bawahnya ada **Bentuk soal yang dikenali**, lengkap dengan nomor soalnya. Bila ada yang keliru, ganti **Bentuk** di soal itu; pilihan dan kuncinya ikut menyesuaikan.
 3. Bila editor sudah berisi soal, pilih **Tambahkan di akhir** atau **Ganti semua soal**. Hasilnya dapat dibatalkan dengan **Batalkan impor**.
 4. Soal yang perlu diperiksa (mis. kuncinya tidak ditemukan) ditandai **kuning**. Bandingkan dengan **🔍 Lihat asli**, lengkapi, lalu lihat hasilnya dengan **👁 Tampilan siswa**.
 5. Pilih kelas, **Simpan evaluasi**, lalu terbitkan. Sebelum diterbitkan, CBT ini masih draf dan tidak terlihat siswa.
@@ -258,7 +258,7 @@ Unggah file soal di menu **Evaluasi**; sistem membaca isinya dan mengubahnya men
 |---|---|
 | PDF hasil ketikan (teksnya bisa disorot) | langsung di browser: satu atau dua kolom, pangkat/indeks, pecahan & akar, tabel, serta gambar dan diagram yang dipotong dari halamannya |
 | Word `.docx` dan Word lama `.doc` | langsung di browser: nomor otomatis Word, tabel, gambar, pangkat/indeks (x², H₂O), rumus Equation, warna sorot & huruf tebal |
-| Excel `.xlsx`, `.csv` | langsung di browser: baris judul kolom `No · Soal · A · B · C · D · E · Kunci · Pembahasan · Bobot · Bagian · Tipe`. Tiap lembar (sheet) berjudul kolom menjadi satu bagian. Tabel CBT Try Out lama (`Jenis`, `Teks Soal`, `URL Gambar Soal`, `Opsi A`–`Opsi E`, `Kunci Jawaban`, `Pembahasan Ringkas`) juga dikenali |
+| Excel `.xlsx`, `.csv` | langsung di browser: baris judul kolom `No · Soal · A · B · C · D · E · Kunci · Pembahasan · Bobot · Bagian · Bentuk` (atau `Tipe`). Tiap lembar (sheet) berjudul kolom menjadi satu bagian. Tabel CBT Try Out lama (`Jenis`, `Teks Soal`, `URL Gambar Soal`, `Opsi A`–`Opsi E`, `Kunci Jawaban`, `Pembahasan Ringkas`) juga dikenali |
 | PDF hasil scan, foto soal `.jpg` `.png` | tulisannya dibaca dengan OCR [Google Drive milik lembaga](#pembaca-google-drive-ocr), halaman demi halaman. Hasilnya bergantung pada ketajaman foto, jadi periksa kembali |
 | `.odt`, `.rtf`, halaman web | dikonversi lewat Google Drive milik lembaga |
 | Teks `.txt` | sama seperti **Tempel soal** |
@@ -275,13 +275,34 @@ Unggah file soal di menu **Evaluasi**; sistem membaca isinya dan mengubahnya men
   - pilihan yang **disorot**, **diwarnai**, **ditebalkan**, atau **digarisbawahi**;
   - baris `Kunci: B` atau `Jawaban: B` di bawah soal;
   - daftar **KUNCI JAWABAN** di akhir dokumen (`1. B 2. A 3. C …` atau tabel nomor-kunci).
-- **Tipe soal**: lebih dari satu kunci → PG kompleks, `[B]`/`[S]` → benar/salah, poin `[1]`…`[5]` → TKP, jawaban singkat tanpa pilihan → isian, sisanya esai.
+- **Bentuk soal**: lihat [tabel di bawah](#bentuk-soal-yang-dikenali). Poin `[1]`…`[5]` di akhir pilihan berarti TKP.
 - **Bagian/subtes**: baris `Bagian: TWK`, judul bab (Heading), atau `I. PILIHAN GANDA` / `II. URAIAN`.
 - **Wacana/bacaan** untuk beberapa soal (`Bacalah teks berikut untuk soal nomor 3–5`) ikut ditampilkan di setiap soal tersebut.
 - **Gambar** dipasang di soalnya, termasuk gambar yang menjadi pilihan jawaban. **Rumus** ditulis ulang sebagai rumus; yang terlalu rumit dipasang sebagai potongan gambar.
 - Skor `(skor 2)` atau baris `Bobot: 2` menjadi bobot soal.
 
 Klik **Unduh templat Word** (di kartu *Soal* yang masih kosong) untuk contoh dokumen yang pasti terbaca sempurna.
+
+#### Bentuk soal yang dikenali
+
+| Bentuk | Dikenali dari | Contoh kunci |
+|---|---|---|
+| Pilihan ganda | pilihan A, B, C … dengan satu jawaban | `Kunci: B`, pilihan bertanda `*`, atau `1. B 2. C` di daftar kunci |
+| Pilihan ganda kompleks | kunci lebih dari satu, kotak ☐, atau kalimat *"pilih semua jawaban yang benar"*, *"pilih dua jawaban"*, *"jawaban benar lebih dari satu"* | `Kunci: A, C`, `A dan C`, beberapa `*`, atau ☑ |
+| Benar/Salah | *"Tentukan benar atau salah …"*, `(B/S)` atau `(....)` di dekat pernyataan, tabel *Pernyataan \| Benar \| Salah*. Berlaku juga untuk Ya/Tidak, Sesuai/Tidak sesuai, Setuju/Tidak setuju, Fakta/Opini, dan dua kategori lain di kepala tabel | `Kunci: B, S, B`, `(1) Benar (2) Salah`, `→ Benar`, atau ✓ di tabelnya |
+| Isian singkat | kalimat rumpang (`....` atau `____`) atau pertanyaan tanpa pilihan yang kuncinya pendek | `Jawaban: 300 \| tiga ratus`, `Soekarno / Bung Karno`, `4 (empat)` |
+| Esai | *"Jelaskan …"*, *"Mengapa …"*, *"Uraikan …"* tanpa pilihan. Kuncinya, termasuk yang beberapa baris, masuk ke pembahasan | `Kunci: …` atau `Pedoman penskoran: …` |
+
+- **Keterangan bentuk di naskah selalu dipakai**: judul bagian (`B. PILIHAN GANDA KOMPLEKS`), label pada soal (`[Benar/Salah]`, `Soal 3 (Isian Singkat)`), atau petunjuk bernomor (*"Soal nomor 6–10 adalah isian singkat"*). Bila petunjuk umum berbeda dengan susunan soalnya, susunan soal yang diikuti. Perintah berbahasa Inggris juga dikenali (*"Circle the correct answer"*, *"Write T if … F if …"*, *"Fill in the blanks"*).
+- **Nomor soal** boleh ditulis `1.`, `1)`, `Soal 1`, atau `Pertanyaan 1`. Naskah tanpa nomor yang setiap soalnya diawali `Soal: …` atau `Pernyataan: …` juga terbaca. Nomor yang mulai lagi dari 1 di tiap bagian dan kunci per bagian (`A. 1. b 2. c`, `B. 1. B 2. S`) dipasangkan dengan bagiannya.
+- **Daftar kunci** boleh bernomor (`1. B 2. A, C 3. Paris`), per rentang (`1–5: BACAB`), atau tanpa nomor bila jumlahnya sama dengan jumlah soal (`B A C A B`).
+- **Soal beranak** `a.`, `b.`, `c.` yang berisi pertanyaan tetap satu soal, bukan pilihan jawaban. Isian dengan beberapa tempat kosong dijawab berurutan, dipisah koma.
+- **Kartu soal** (*Kompetensi Dasar*, *Indikator*, *Level Kognitif*, *Nomor Soal*, *Bentuk Soal*, *Butir Soal*, *Kunci*) dibaca sebagai soal; keterangan kompetensi dan indikatornya tidak ikut tampil. Tabel kisi-kisi dilewati.
+- **Salinan dari ChatGPT, Gemini, atau Google Docs** boleh langsung ditempel di **Tempel soal**: tanda `**`, `###`, dan tabel `| … |` dirapikan sendiri. Tabel yang disalin dari Word dan Excel juga terbaca.
+- **Pilihan yang huruf A–E-nya hilang** saat disalin tetap dikenali dari kuncinya, dari judul bagian pilihan ganda, atau bila sesudah kalimat rumpang hanya ada beberapa kata pendek.
+- **Soal menjodohkan** belum ada bentuknya di CBT. Soalnya ditandai kuning agar diubah, misalnya menjadi Benar/Salah atau isian singkat.
+
+Contoh penulisan tiap bentuk: klik **Lihat cara menulisnya** di kartu *Soal* yang masih kosong, atau **Cara menulis tiap bentuk** di ringkasan hasil baca.
 
 #### Pembaca Google Drive (OCR)
 
@@ -546,6 +567,15 @@ Tempel ulang [`google-apps-script/dist/Kode.gs`](dist/Kode.gs) dan [`google-apps
 1. Klik **Isi data awal Nura**. Bila ruang/trainer Nura sudah dibuat manual, data itu dipakai, tidak digandakan, dan Ruang 2 ditandai cadangan.
 2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
 3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
+
+**Versi 1.14.0**: pembaca soal membedakan [pilihan ganda, PG kompleks, Benar/Salah, isian singkat, dan esai](#bentuk-soal-yang-dikenali), lalu setiap soal mengikuti bentuknya di editor, layar siswa, kunci, dan penilaian.
+- **Ringkasan bentuk soal** setelah file dibaca, dan **Bentuk** setiap soal dapat diganti tanpa mengetik ulang isinya: kunci dan baris pilihan yang masih menyatu dengan pertanyaan ikut dipindahkan.
+- **Benar/Salah dengan sebutan lain** (Ya/Tidak, Sesuai/Tidak sesuai, Fakta/Opini, dan sebagainya) tampil sesuai naskah. Server perlu diperbarui untuk ini (berjalan sendiri bila [pembaruan otomatis](#pembaruan-otomatis-sekali-atur-bisa-dari-hp) sudah diatur); sebelum itu soalnya disimpan sebagai Benar/Salah dengan keterangan artinya.
+- **Isian singkat** dinilai lebih longgar terhadap cara mengetik: satuan, Rp, pangkat, indeks, dan daftar jawaban.
+- **Kunci yang ditulis beberapa baris tidak lagi masuk ke pertanyaan.** Pada versi sebelumnya, baris kedua dan seterusnya dari `Kunci: …` di bawah soal dapat ikut tampil ke siswa. Periksa kembali soal yang diimpor dari naskah seperti itu; soal lama tidak diubah otomatis.
+- **Tempel soal** menerima salinan dari ChatGPT, Gemini, Google Docs, serta tabel Word dan Excel. **Kartu soal** sekolah juga terbaca.
+
+Tidak ada izin baru.
 
 **Versi 1.13.2**: pengacakan pilihan jawaban tidak lagi merusak naskah soal. Pilihan seperti *"A dan B benar"* tampil sesuai urutan aslinya, *"Semua benar"* tetap di tempatnya, dan huruf di pembahasan cocok dengan huruf di layar. Ujian yang sedang berjalan tidak terganggu: jawaban tetap tersimpan, dan urutan soal biasa tidak berubah. Server perlu diperbarui (berjalan sendiri bila [pembaruan otomatis](#pembaruan-otomatis-sekali-atur-bisa-dari-hp) sudah diatur). Tidak ada izin baru.
 

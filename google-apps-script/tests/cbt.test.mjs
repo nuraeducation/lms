@@ -5,6 +5,8 @@
  */
 import { describe, it, before } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import vm from "node:vm";
 import { createGas } from "./harness.mjs";
 import { seedDemo } from "./demo-data.mjs";
 
@@ -387,6 +389,62 @@ describe("Ujian CBT", () => {
     const h = detail(t.siti, r.id);
     assert.deepEqual(h.soal.find((q) => q.tipe === "PGK").kunciJamak, [0, 2]);
     assert.equal(h.skor, undefined, "tanpa bagian & bukan CBT: tidak ada rincian skor per bagian");
+  });
+
+  it("Ya/Tidak dan Sesuai/Tidak sesuai: labelnya tersimpan, sampai ke siswa, dan tidak terhapus tampilan lama", () => {
+    const dasar = { kelasId: t.demo.kelas.kA, judul: "Kuis Label", tipe: "KUIS", terbit: true, tampilkanKunci: true };
+    const bs = (labelBs, n = 2) => ({ tipe: "BS", pertanyaan: "Apakah benda ini menghantarkan listrik?", opsi: Array.from({ length: n }, (_, i) => "Benda " + (i + 1)), kunciJamak: Array.from({ length: n }, (_, i) => i % 2 === 0), labelBs });
+    const simpan = (soal, id) => g.call("trainer.evaluasi.simpan", t.rina, { ...dasar, id, soal });
+    err(simpan([bs(["Ya", ""])]), /^Soal 1: isi dua pilihan yang berbeda untuk pernyataannya, mis\. Ya dan Tidak/);
+    err(simpan([bs(["Ya", "ya"])]), /dua pilihan yang berbeda/);
+    err(simpan([bs(["x".repeat(31), "Tidak"])]), /maksimal 30/);
+    err(simpan([{ ...bs(["Ya", "Tidak"]), kunciJamak: [true] }]), /tentukan Ya\/Tidak untuk pernyataan 2/);
+    err(simpan([bs(null, 21)]), /maksimal 20 pernyataan/);
+    const r = ok(simpan([bs(["Ya", "Tidak"]), bs(["Sesuai", "Tidak sesuai"], 20), bs(["Benar", "SALAH"]), bs(null), bs(["", ""])]));
+    const soal = () => ok(g.call("trainer.evaluasi.detail", t.rina, { id: r.id })).soal;
+    assert.deepEqual(soal().map((q) => q.labelBs || null), [["Ya", "Tidak"], ["Sesuai", "Tidak sesuai"], null, null, null], "Benar/Salah biasa tidak perlu label");
+    t.siti = t.siti || masuk("siti", "siswa123");
+    const d = ok(g.call("siswa.evaluasi.mulai", t.siti, { id: r.id }));
+    const urut = soal().map((q) => d.soal.find((x) => x.id === q.id));
+    assert.deepEqual(urut.map((q) => q.labelBs || null), [["Ya", "Tidak"], ["Sesuai", "Tidak sesuai"], null, null, null]);
+    assert.doesNotMatch(JSON.stringify(d), /kunciJamak/, "kunci tidak ikut terkirim");
+    const jawab = Object.fromEntries(urut.map((q) => [q.id, q.opsi.map((_, i) => i % 2 === 0)]));
+    jawab[urut[1].id][19] = true;
+    assert.equal(ok(g.call("siswa.evaluasi.kirim", t.siti, { id: r.id, jawaban: jawab })).nilaiAkhir, 80, "satu pernyataan keliru = soal itu salah");
+    // Tampilan 1.13 ke bawah menyimpan soal tanpa labelBs: label yang ada dipertahankan; tampilan baru dapat menghapusnya.
+    ok(simpan(soal().map(({ labelBs, ...q }) => q), r.id));
+    assert.deepEqual(soal()[0].labelBs, ["Ya", "Tidak"]);
+    ok(simpan(soal().map((q) => ({ ...q, labelBs: null })), r.id));
+    assert.deepEqual(soal().map((q) => q.labelBs || null), [null, null, null, null, null]);
+    ok(g.call("trainer.evaluasi.hapus", t.rina, { id: r.id }));
+  });
+
+  it("isian singkat: beda cara mengetik diterima, beda isi ditolak — server dan tampilan siswa sama persis", () => {
+    const vs = fs.readFileSync(new URL("../src/ViewsSiswa.html", import.meta.url), "utf8");
+    const web = vm.createContext({});
+    vm.runInContext(vs.slice(vs.indexOf("function normIsian"), vs.indexOf("/** Benar/Salah baru terhitung terjawab")), web);
+    // [kunci, jawaban siswa]
+    const sama = [
+      ["Jakarta", " JAKARTA. "], ["tiga  ratus", "tiga ratus"], ["kupu-kupu", "Kupu - kupu."], ["x = 5", "x=5"], ["-5", "−5"], ["–5 °C", "-5°c"], ["3,5", "3.50"], ["1.000", "1000"],
+      ["Rp 5.000,00", "rp5000"], ["Rp5.000", "Rp 5.000"], ["1.500.000 rupiah", "1500000 rupiah"], ["2,5 cm", "2.5cm"], ["72 km/jam", "72 km / jam"], ["25%", "25 %"], ["1/2", "1 / 2"], ["2 : 3", "2:3"],
+      ["25 cm²", "25 cm2"], ["25 cm^2", "25cm²"], ["H₂O", "h2o"], ["H<sub>2</sub>O", "H2O"], ["10³", "10^3"], ["10<sup>-3</sup>", "10^-3"], ["2 x 10³", "2×10^3"],
+      ["11, 13", "11 dan 13"], ["11, 13", "11,13"], ["11 dan 13", "11;13"], ["11, 13", "11 13"], ["2, 3, 5, dan 7", "2,3,5,7"], ["(2, 3)", "(2,3)"], ["{1, 2, 3}", "{1,2,3}"],
+      ["Tokyo, Seoul", "tokyo; seoul"], ["Tokyo, Seoul", "Tokyo dan Seoul"], ["New York, Los Angeles", "New York,Los Angeles"], ["x = 3, y = 2", "x=3 dan y=2"], ["merah dan putih", "merah putih"],
+    ];
+    const beda = [
+      ["11, 13", "13, 11"], ["11, 13", "1113"], ["2, 3", "2,3,5"], ["Tokyo, Seoul", "Tokyo"], ["2,5", "25"], ["2,5", "2 5"], ["x = 5", "5"], ["-5", "5"], ["10³", "103"], ["10³", "30"], ["x²", "x2"],
+      ["Rp5.000", "5000 dolar"], ["2,5 cm", "25 cm"], ["1/2", "12"], ["300", "30"], ["1000", "1,000"], ["Jakarta", "Jakarta Selatan"], ["a", ""],
+    ];
+    for (const [nilai, daftar] of [[true, sama], [false, beda]]) {
+      for (const [kunci, jawab] of daftar) {
+        assert.equal(g.ctx.logicIsianBenar_(jawab, ["lain", kunci]), nilai, `server: kunci "${kunci}", jawaban "${jawab}"`);
+        assert.equal(web.isianBenar(jawab, ["lain", kunci]), nilai, `tampilan: kunci "${kunci}", jawaban "${jawab}"`);
+      }
+    }
+    for (const x of [...sama, ...beda].flat()) {
+      assert.equal(web.normIsian(x), g.ctx.logicNormIsian_(x), x);
+      assert.equal(web.daftarIsian(x), g.ctx.logicDaftarIsian_(x), x);
+    }
   });
 
   it("pilihan diacak tanpa merusak naskah: 'A dan B benar' berurutan, 'Semua benar' di tempatnya, pembahasan cocok hurufnya", () => {

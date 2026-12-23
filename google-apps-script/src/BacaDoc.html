@@ -835,6 +835,12 @@ function docKeDocx(ole) {
     return '<w:drawing><wp:' + j + '><wp:extent cx="' + Math.round(lebar * 635) + '" cy="' + Math.round(tinggi * 635) + '"/><a:blip r:embed="' + tambahRel('image', nama) + '"/></wp:' + j + '></w:drawing>';
   };
   /** Gambar sebaris di aliran Data → {nama, lebar, tinggi} (twip), null bila tidak ada. */
+  /** Kotak centang formulir (FORMCHECKBOX) di aliran Data sudah dicentang? iRes 25 berarti memakai nilai bawaannya. */
+  var isiCentang = function (o) {
+    if (!(o >= 0) || o + 78 > data.length || u32(data, o + 68) !== 0xFFFFFFFF) return false;
+    var hasil = (data[o + 72] >> 2) & 31;
+    return hasil === 25 ? u16(data, o + 82 + 2 * u16(data, o + 78)) === 1 : hasil === 1;
+  };
   var gambarSebaris = function (o) {
     if (!(o >= 0) || o + 68 > data.length) return null;
     var akhir = Math.min(data.length, o + u32(data, o));
@@ -987,9 +993,11 @@ function docKeDocx(ole) {
           if (c === 0x15 && medan.length) {
             var mm = medan.pop();
             if (mm.objek !== null) mentah(xmlObjek(mm.objek, null));
+            else if (/^\s*FORMCHECKBOX\b/i.test(mm.kode)) tambah(s, '<w:t>' + (isiCentang(mm.formulir) ? '☑' : '☐') + '</w:t>');
             continue;
           }
           var kode = medan.length && !medan[medan.length - 1].hasil;
+          if (kode && c === 0x01 && s.data) medan[medan.length - 1].formulir = s.gambar;
           if (kode && c !== 0x0D && c !== 0x07) { medan[medan.length - 1].kode += String.fromCharCode(c); continue; }
           if (c === 0x0D || c === 0x07 || c === 0x0C) {
             var pr = cari(papx, fc);
@@ -1062,11 +1070,12 @@ function docKeDocx(ole) {
       var nfc = tb[o + 4];
       var sifatLvl = (tb[o + 5] & 8 ? '<w:lvlRestart w:val="' + tb[o + 26] + '"/>' : '') + (tb[o + 5] & 4 ? '<w:isLgl/>' : '');
       var x = o + 28 + tb[o + 25] + tb[o + 24];
+      var hrf = font[sifatHuruf(tb, x - tb[o + 24], x, {}).font];
       var pj = u16(tb, x);
       var teks = '';
       for (var i = 0; i < pj; i++) { var h = u16(tb, x + 2 + 2 * i); teks += h < 9 ? '%' + (h + 1) : String.fromCharCode(h); }
       o = x + 2 + 2 * pj;
-      return '<w:lvl w:ilvl="' + k + '"><w:start w:val="' + awal + '"/><w:numFmt w:val="' + (NFC_WORD[nfc] || 'decimal') + '"/>' + sifatLvl + '<w:lvlText w:val="' + xmlAman(teks) + '"/></w:lvl>';
+      return '<w:lvl w:ilvl="' + k + '"><w:start w:val="' + awal + '"/><w:numFmt w:val="' + (NFC_WORD[nfc] || 'decimal') + '"/>' + sifatLvl + '<w:lvlText w:val="' + xmlAman(teks) + '"/>' + (hrf ? '<w:rPr><w:rFonts w:ascii="' + xmlAman(hrf) + '"/></w:rPr>' : '') + '</w:lvl>';
     };
     for (var i = 0; i < n && o < tb.length; i++) {
       var l = c.fc + 2 + 28 * i;

@@ -133,6 +133,28 @@ describe("Server Apps Script belum diperbarui (E2E)", () => {
     srv.g.ctx.APP.VERSI = "1.7.0";
   });
 
+  it("server 1.13.2: soal Ya/Tidak tetap dapat disimpan sebagai Benar/Salah, dengan keterangan artinya di pertanyaan", async () => {
+    srv.g.ctx.APP.VERSI = "1.13.2";
+    srv.g.ctx.tipeSoal_ = asli.tipeSoal;
+    const page = await halaman();
+    await masuk(page, "rina", "trainer123");
+    assert.match((await page.evaluate(() => fiturMenungguServer())).join(), /pilihan selain Benar\/Salah/);
+    await page.evaluate(() => go("evaluasi-edit", { cbt: 1 }));
+    await page.click("#tempel");
+    await page.fill("#teks-tempel", "1. Apakah benda berikut menghantarkan listrik?\n- Tembaga [Ya]\n- Karet [Tidak]\n- Air garam [Ya]");
+    await page.locator(".modal-foot .btn", { hasText: "Tambahkan" }).click();
+    const q = page.locator("#daftar-soal > .q").first();
+    assert.equal(await q.locator("[data-f=pertanyaan]").inputValue(), "Apakah benda berikut menghantarkan listrik?\n(Benar = Ya, Salah = Tidak)");
+    assert.equal(await q.locator("[data-label-bs]").count(), 0, "pengaturan yang belum dikenal server tidak ditawarkan");
+    assert.deepEqual(await q.locator(".seg-bs input:checked + span").allInnerTexts(), ["Benar", "Salah", "Benar"]);
+    await page.selectOption("#form-ev [name=kelasId]", { label: "X IPA 1" });
+    await page.fill("#form-ev [name=judul]", "Uji server 1.13");
+    await page.click("#form-atur button[type=submit]");
+    await page.locator(".toast", { hasText: "Evaluasi disimpan" }).waitFor();
+    assert.deepEqual(page.errors, []);
+    await page.close();
+  });
+
   it("setelah server diperbarui, peringatan hilang dan soal isian tersimpan", async () => {
     srv.g.ctx.APP.VERSI = asli.versi;
     srv.g.ctx.tipeSoal_ = asli.tipeSoal;

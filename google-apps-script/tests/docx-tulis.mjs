@@ -1,7 +1,8 @@
 /**
  * Pembuat file .docx / .xlsx sederhana untuk pengujian impor soal (tanpa pustaka luar).
  *   buatDocx([...paragraf], {numbering, gambar}) → Buffer
- *   paragraf: "teks" | {runs: [{t, b, hl, warna, u, sup, sub, math}], gaya, num: [numId, ilvl], gambar: rId} | {tabel: [[sel, …], …]}
+ *   paragraf: "teks" | {runs: [{t, b, hl, warna, u, sup, sub, math, xml}], gaya, num: [numId, ilvl], gambar: rId} | {tabel: [[sel, …], …]}
+ *   sel: paragraf | [paragraf, …] | {isi, lebar: jumlah kolom yang digabung, tegak: "mulai" | "lanjut"}
  */
 import zlib from "node:zlib";
 
@@ -58,7 +59,7 @@ const NS =
 
 function run(r) {
   if (typeof r === "string") r = { t: r };
-  if (r.math) return r.math;
+  if (r.math || r.xml) return r.math || r.xml;
   if (r.gambar) {
     return (
       `<w:r><w:drawing><wp:inline><wp:extent cx="${r.cx || 1905000}" cy="${r.cy || 1270000}"/><wp:docPr id="1" name="Gambar"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">` +
@@ -77,9 +78,17 @@ function run(r) {
 function paragraf(p) {
   if (typeof p === "string") p = { runs: [p] };
   if (p.tabel) {
+    const garis = ["top", "left", "bottom", "right", "insideH", "insideV"].map((g) => `<w:${g} w:val="single" w:sz="4" w:space="0" w:color="000000"/>`).join("");
+    const kolom = Math.max(...p.tabel.map((b) => b.reduce((n, s) => n + ((s && s.lebar) || 1), 0)));
+    const isiSel = (s) => {
+      const g = s && (s.lebar || s.tegak) ? s : { isi: s };
+      const pr = (g.lebar ? `<w:gridSpan w:val="${g.lebar}"/>` : "") + (g.tegak ? (g.tegak === "mulai" ? '<w:vMerge w:val="restart"/>' : "<w:vMerge/>") : "");
+      const isi = g.isi === undefined ? "" : g.isi;
+      return `<w:tc>${pr ? `<w:tcPr>${pr}</w:tcPr>` : ""}${(Array.isArray(isi) ? isi : [isi]).map(paragraf).join("")}</w:tc>`;
+    };
     return (
-      "<w:tbl><w:tblPr/>" +
-      p.tabel.map((baris) => "<w:tr>" + baris.map((sel) => "<w:tc>" + (Array.isArray(sel) ? sel : [sel]).map(paragraf).join("") + "</w:tc>").join("") + "</w:tr>").join("") +
+      `<w:tbl><w:tblPr><w:tblW w:w="9000" w:type="dxa"/><w:tblBorders>${garis}</w:tblBorders></w:tblPr><w:tblGrid>${`<w:gridCol w:w="${Math.round(9000 / kolom)}"/>`.repeat(kolom)}</w:tblGrid>` +
+      p.tabel.map((baris) => "<w:tr>" + baris.map(isiSel).join("") + "</w:tr>").join("") +
       "</w:tbl>"
     );
   }
@@ -87,14 +96,14 @@ function paragraf(p) {
   return `<w:p>${pPr ? `<w:pPr>${pPr}</w:pPr>` : ""}${(p.runs || []).map(run).join("")}</w:p>`;
 }
 
-/** Penomoran: [{abs, levels: [{fmt, teks, mulai}]}] dan num: [{id, abs, mulaiUlang: {ilvl: n}}] */
+/** Penomoran: [{abs, levels: [{fmt, teks, mulai, font}]}] dan num: [{id, abs, mulaiUlang: {ilvl: n}}] */
 function numberingXml(numbering) {
   if (!numbering) return null;
   const abs = numbering.abstrak
     .map(
       (a) =>
         `<w:abstractNum w:abstractNumId="${a.id}">` +
-        a.levels.map((l, i) => `<w:lvl w:ilvl="${i}"><w:start w:val="${l.mulai || 1}"/><w:numFmt w:val="${l.fmt}"/><w:lvlText w:val="${x(l.teks)}"/></w:lvl>`).join("") +
+        a.levels.map((l, i) => `<w:lvl w:ilvl="${i}"><w:start w:val="${l.mulai || 1}"/><w:numFmt w:val="${l.fmt}"/><w:lvlText w:val="${x(l.teks)}"/>${l.font ? `<w:rPr><w:rFonts w:ascii="${l.font}" w:hAnsi="${l.font}" w:hint="default"/></w:rPr>` : ""}</w:lvl>`).join("") +
         "</w:abstractNum>",
     )
     .join("");

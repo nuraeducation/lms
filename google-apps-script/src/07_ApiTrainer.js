@@ -282,11 +282,21 @@ function tipeSoal_(v, label) {
 }
 
 var MAKS_GAMBAR_SOAL = 30;
+var MAKS_OPSI_SOAL = { PG: 6, PGK: 8, BS: 20 };
+
+/** Label dua pilihan soal Benar/Salah, mis. ["Ya", "Tidak"] atau ["Sesuai", "Tidak sesuai"]; null = Benar/Salah biasa. */
+function labelBs_(v, label) {
+  var l = [0, 1].map(function (i) { return vTeks_(Array.isArray(v) ? v[i] : '', label + ': tulisan pilihan pernyataan', { maks: 30 }); });
+  var kecil = l.map(function (x) { return x.toLowerCase(); });
+  if ((!l[0] && !l[1]) || (kecil[0] === 'benar' && kecil[1] === 'salah')) return null;
+  if (!l[0] || !l[1] || kecil[0] === kecil[1]) gagal_(label + ': isi dua pilihan yang berbeda untuk pernyataannya, mis. Ya dan Tidak.');
+  return l;
+}
 
 /**
  * Validasi satu soal. Pilihan kosong dibuang dan kunci/poin ikut disesuaikan.
  * PG: kunci (indeks) atau poinOpsi (poin per pilihan, kunci = pilihan berpoin tertinggi).
- * PGK: kunciJamak = indeks pilihan benar. BS: opsi = pernyataan, kunciJamak = benar/salah tiap pernyataan.
+ * PGK: kunciJamak = indeks pilihan benar. BS: opsi = pernyataan, kunciJamak = benar/salah tiap pernyataan, labelBs = tulisan kedua pilihannya.
  * ISIAN: kunciJamak = daftar jawaban yang diterima.
  */
 function validasiSoal_(q, i, namaBagian) {
@@ -302,6 +312,7 @@ function validasiSoal_(q, i, namaBagian) {
     kunci: null,
     kunciJamak: null,
     poinOpsi: null,
+    labelBs: null,
     bagian: '',
     lampiran: q.lampiran && q.lampiran.fileId ? q.lampiran : null,
     gambar: (Array.isArray(q.gambar) ? q.gambar : []).filter(function (g) { return g && g.fileId; }),
@@ -319,7 +330,7 @@ function validasiSoal_(q, i, namaBagian) {
     if (!out.kunciJamak.length) gagal_(label + ': isi minimal satu jawaban benar untuk isian singkat.');
     return out;
   }
-  var maks = tipe === 'BS' ? 10 : tipe === 'PGK' ? 8 : 6;
+  var maks = MAKS_OPSI_SOAL[tipe];
   var asal = Array.isArray(q.opsi) ? q.opsi : [];
   var pakai = [];
   asal.forEach(function (o, k) {
@@ -354,10 +365,12 @@ function validasiSoal_(q, i, namaBagian) {
       .sort(function (a, b) { return a - b; });
     if (!out.kunciJamak.length) gagal_(label + ': tandai minimal satu pilihan yang benar.');
   } else {
+    out.labelBs = labelBs_(q.labelBs, label);
+    out.tanpaLabelBs = q.labelBs === undefined;
     var bs = Array.isArray(q.kunciJamak) ? q.kunciJamak : [];
     out.kunciJamak = pakai.map(function (x, n) {
       var v = bs[x.asal];
-      if (v !== true && v !== false) gagal_(label + ': tentukan Benar/Salah untuk pernyataan ' + (n + 1) + '.');
+      if (v !== true && v !== false) gagal_(label + ': tentukan ' + (out.labelBs || ['Benar', 'Salah']).join('/') + ' untuk pernyataan ' + (n + 1) + '.');
       return v;
     });
   }
@@ -465,9 +478,11 @@ function trainerEvaluasiSimpan_(ctx) {
     soal.forEach(function (q, i) {
       var row = {
         evaluasiId: id, urutan: i + 1, tipe: q.tipe, pertanyaan: q.pertanyaan, opsi: q.opsi, kunci: q.kunci, bobot: q.bobot, pembahasan: q.pembahasan,
-        lampiran: q.lampiran, bagian: q.bagian, kunciJamak: q.kunciJamak, poinOpsi: q.poinOpsi, gambar: q.gambar,
+        lampiran: q.lampiran, bagian: q.bagian, kunciJamak: q.kunciJamak, poinOpsi: q.poinOpsi, gambar: q.gambar, labelBs: q.labelBs,
       };
       if (q.id && ada[q.id]) {
+        // Tampilan lama yang belum mengenal labelBs tidak menghapusnya.
+        if (q.tanpaLabelBs && ada[q.id].tipe === 'BS') row.labelBs = ada[q.id].labelBs || null;
         dipakai[q.id] = true;
         ubah.push(Object.assign({ id: q.id }, row));
       } else {

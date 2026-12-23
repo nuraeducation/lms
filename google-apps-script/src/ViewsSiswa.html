@@ -165,19 +165,47 @@ function pukul(t) {
 function urutanOpsi(q) {
   return q.urutOpsi && q.urutOpsi.length === (q.opsi || []).length ? q.urutOpsi : (q.opsi || []).map(function (x, i) { return i; });
 }
-/** Sama dengan logicNormIsian_ di server. */
-function normIsian(s) {
-  var t = String(s === undefined || s === null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim().replace(/[.]+$/, '').trim();
-  var rapat = t.replace(/\s/g, '');
-  var angka = null;
-  if (/^[-+]?\d{1,3}(\.\d{3})+(,\d+)?$/.test(rapat)) angka = rapat.replace(/\./g, '').replace(',', '.');
-  else if (/^[-+]?\d+([.,]\d+)?$/.test(rapat)) angka = rapat.replace(',', '.');
-  if (angka !== null && !isNaN(Number(angka))) return String(Number(angka));
-  return t;
+/** Tulisan dua pilihan soal Benar/Salah: ["Benar", "Salah"], atau mis. ["Ya", "Tidak"] sesuai naskahnya. */
+function labelBsSoal(q) {
+  var l = q && q.labelBs;
+  return Array.isArray(l) && l[0] && l[1] ? l : ['Benar', 'Salah'];
 }
-function isianBenar(a, kunci) {
-  var x = normIsian(a);
-  return !!x && (kunci || []).some(function (k) { return normIsian(k) === x; });
+/** Nama bentuk soal untuk ditampilkan: "Pilihan ganda kompleks", "Benar/Salah", atau "Ya/Tidak". */
+function namaBentukTampil(q) { return q.tipe === 'BS' && q.labelBs ? labelBsSoal(q).join('/') : LABEL_TIPE_SOAL[q.tipe || 'PG']; }
+/* Penilaian isian singkat: sama persis dengan logicNormIsian_ s.d. logicIsianBenar_ di server (dijaga tes). */
+function normIsian(s) {
+  var t = rapiIsian(s);
+  var angka = angkaIsian(t);
+  if (angka !== null) return angka;
+  var m = /^(rp\.? ?)?([-+]?\d[\d.,]*)(?: ?([a-z°%].*))?$/.exec(t);
+  angka = m && (m[1] || m[3]) ? angkaIsian(m[2]) : null;
+  return angka === null ? t : (m[1] ? 'rp' : '') + angka + (m[3] || '').replace(/\b([kcdm]?m|s)\^(-?\d)/g, '$1$2');
+}
+function rapiIsian(s) {
+  return String(s === undefined || s === null ? '' : s).toLowerCase().replace(/[‐-―−]/g, '-')
+    .replace(/<sup>([^<]*)<\/sup>/g, '^$1').replace(/<\/?(?:sub|b|i|u|em|strong)>/g, '')
+    .replace(/[⁰¹²³⁴-⁹⁺⁻]+/g, function (x) { return '^' + x.split('').map(function (c) { return '0123456789+-'.charAt('⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻'.indexOf(c)); }).join(''); })
+    .replace(/[₀-₉]/g, function (c) { return String(c.charCodeAt(0) - 0x2080); })
+    .replace(/\s+/g, ' ').trim().replace(/[.]+$/, '').trim()
+    .replace(/(\d) ?[x×] ?(?=\d)/g, '$1×').replace(/ ?([=+×÷*\/^<>≤≥≠:°%()[\]{}-]) ?/g, '$1');
+}
+function angkaIsian(t) {
+  var r = t.replace(/\s/g, '');
+  if (/^[-+]?\d{1,3}(\.\d{3})+(,\d+)?$/.test(r)) r = r.replace(/\./g, '').replace(',', '.');
+  else if (/^[-+]?\d+([.,]\d+)?$/.test(r)) r = r.replace(',', '.');
+  else return null;
+  return String(Number(r));
+}
+function daftarIsian(s) {
+  return rapiIsian(s).split(/[\s,;&]+/).filter(function (x) { return x && x !== 'dan' && x !== 'and'; }).map(normIsian).join(' ');
+}
+function isianBenar(jawaban, diterima) {
+  var a = normIsian(jawaban);
+  if (!a) return false;
+  var berdaftar = function (s) { return /[;&]|,\D|\D,|\s(?:dan|and)\s/i.test(String(s)); };
+  return (diterima || []).some(function (k) {
+    return normIsian(k) === a || ((berdaftar(k) || berdaftar(jawaban)) && daftarIsian(k) === daftarIsian(jawaban));
+  });
 }
 /** Benar/Salah baru terhitung terjawab bila semua pernyataannya diisi (sama dengan logicSudahDijawab_ di server). */
 function soalDijawab(q, a) {
@@ -214,12 +242,13 @@ function inputSoalHtml(q, a, isi) {
   }
   isi = isi || isiSoal(q);
   if (q.tipe === 'BS') {
-    return '<p class="muted small petunjuk-pgk">Tentukan <b>Benar</b> atau <b>Salah</b> untuk setiap pernyataan.</p><div class="bs-daftar">' + q.opsi.map(function (o, i) {
+    var label = labelBsSoal(q).map(esc);
+    return '<p class="muted small petunjuk-pgk">Tentukan <b>' + label[0] + '</b> atau <b>' + label[1] + '</b> untuk ' + (q.opsi.length > 1 ? 'setiap pernyataan' : 'pernyataan ini') + '.</p><div class="bs-daftar' + (label[0] === 'Benar' ? '' : ' netral') + '">' + q.opsi.map(function (o, i) {
       var ada = Array.isArray(a) && (a[i] === true || a[i] === false);
       return '<div class="bs-baris' + (ada ? ' isi' : '') + '" role="radiogroup" aria-label="Pernyataan ' + (i + 1) + '"><span class="bs-no">' + (i + 1) + '</span><span class="bs-teks pre">' + isi.opsi[i] + '</span><span class="bs-tombol">' +
         [true, false].map(function (v) {
           return '<label class="' + (v ? 'benar' : 'salah') + '"><input type="radio" name="' + nama + '-' + i + '" data-jwb="bs" data-i="' + i + '" value="' + v + '"' + (ada && a[i] === v ? ' checked' : '') +
-            ' aria-label="Pernyataan ' + (i + 1) + ' ' + (v ? 'benar' : 'salah') + '"><span>' + (v ? 'Benar' : 'Salah') + '</span></label>';
+            ' aria-label="Pernyataan ' + (i + 1) + ' ' + label[v ? 0 : 1].toLowerCase() + '"><span>' + label[v ? 0 : 1] + '</span></label>';
         }).join('') + '</span></div>';
     }).join('') + '</div>';
   }
@@ -276,7 +305,7 @@ function jawabanDanKunciHtml(q, a, isi) {
     html += '<div class="table-wrap"><table class="t bs-tabel"><thead><tr><th>Pernyataan</th><th>Jawaban</th><th>Kunci</th></tr></thead><tbody>' + q.opsi.map(function (o, i) {
       var x = Array.isArray(a) ? a[i] : null;
       var k = (q.kunciJamak || [])[i];
-      var lbl = function (v) { return v === true ? 'Benar' : v === false ? 'Salah' : '–'; };
+      var lbl = function (v) { return v === true ? esc(labelBsSoal(q)[0]) : v === false ? esc(labelBsSoal(q)[1]) : '–'; };
       return '<tr class="' + (x === null || x === undefined ? '' : x === k ? 'baris-ok' : 'baris-salah') + '"><td class="pre bs-teks">' + isi.opsi[i] + '</td><td>' + lbl(x) + '</td><td><b>' + lbl(k) + '</b></td></tr>';
     }).join('') + '</tbody></table></div>';
   } else {
@@ -455,7 +484,7 @@ function renderKerjakanKuis(el, head, d) {
       bagianSebelum = q.bagian || '';
       var isi = isiSoal(q);
       return judul + '<div class="q" data-q="' + esc(q.id) + '"><div class="q-head"><div class="q-num">' + q.nomor + '</div><div class="grow">' + isi.tanya +
-        '<div class="muted small">' + nilaiTeks(q.bobot) + ' poin' + (q.tipe !== 'PG' ? ' · ' + LABEL_TIPE_SOAL[q.tipe].toLowerCase() : '') + '</div>' +
+        '<div class="muted small">' + nilaiTeks(q.bobot) + ' poin' + (q.tipe !== 'PG' ? ' · ' + esc(namaBentukTampil(q).toLowerCase()) : '') + '</div>' +
         '<div class="jawab">' + inputSoalHtml(q, draf[q.id], isi) + '</div></div></div></div>';
     }).join('') +
     '<div class="actions" style="justify-content:flex-end;margin-top:16px"><button class="btn" type="submit" style="height:42px">Kumpulkan jawaban</button></div></form>';
@@ -899,7 +928,7 @@ function renderUjianCbt(el, d, coba) {
     var isi = isiSoal(q, { ujian: true, diam: !coba });
     $('#cbt-soal', el).innerHTML = '<div class="cbt-soal-head"><span class="cbt-no">Soal No. ' + q.nomor + '<span class="muted small"> dari ' + U.soal.length + '</span></span>' +
       '<span class="cbt-bobot">Bobot: ' + nilaiTeks(q.bobot) + '</span>' + (!jumlahBagian && q.bagian ? '<span class="badge">' + esc(q.bagian) + '</span>' : '') +
-      '<span class="badge b-info">' + LABEL_TIPE_SOAL[q.tipe] + '</span></div>' +
+      (String(q.bagian || '').toLowerCase() === namaBentukTampil(q).toLowerCase() ? '' : '<span class="badge b-info">' + esc(namaBentukTampil(q)) + '</span>') + '</div>' +
       '<div class="cbt-tanya">' + isi.tanya + '</div>' +
       '<div class="cbt-jawab" data-q="' + esc(q.id) + '">' + inputSoalHtml(q, U.jawaban[q.id], isi) + '</div>';
     var box = $('.cbt-jawab', el);

@@ -273,6 +273,7 @@
   .bs-tombol span { display: block; padding: 8px 14px; border-radius: 8px; border: 1.5px solid #94a3b8; background: #fff; font-weight: 700; font-size: 13px; line-height: 1.2; }
   .bs-tombol input:checked + span { background: var(--ok); border-color: var(--ok); color: #fff; }
   .bs-tombol .salah input:checked + span { background: var(--danger); border-color: var(--danger); color: #fff; }
+  .bs-daftar.netral .bs-tombol input:checked + span { background: var(--brand); border-color: var(--brand); }
   .bs-tombol input:focus-visible + span { outline: 3px solid #0ea5e9; outline-offset: 2px; }
   .timer { position: sticky; top: 8px; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; box-shadow: var(--shadow); margin-bottom: 14px; }
   .timer .clock { font-family: ui-monospace, Menlo, monospace; font-weight: 700; font-size: 16px; color: var(--brand-dark); background: var(--brand-soft); padding: 3px 10px; border-radius: 99px; }
@@ -497,11 +498,14 @@
   .berkas-sumber .lamp + .lamp { margin-top: 0; }
   .opsi-edit { display: flex; align-items: center; gap: 8px; }
   .opsi-edit > .input { flex: 1; min-width: 0; }
+  .opsi-edit > textarea.input { min-height: 38px; padding: 7px 11px; line-height: 1.4; }
   .opsi-huruf { width: 18px; flex: none; text-align: center; }
   .tanda-kunci { accent-color: var(--ok); width: 18px; height: 18px; flex: none; }
   .opsi-edit > .input.poin-input { flex: none; width: 74px; }
   .opsi-bantu { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
   .opsi-bantu .check { margin-left: auto; }
+  .opsi-bantu .label-bs { margin-left: auto; }
+  .opsi-bantu > .input.label-bs-isi { width: 130px; height: 30px; }
   .seg-bs { flex: none; }
   .seg-bs label > span { padding: 5px 8px; }
   .seg-bs label:last-child input:checked + span { background: var(--danger); }
@@ -528,6 +532,10 @@
   .impor-kepala { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
   .impor-kepala .nama-file { word-break: break-all; }
   .impor-hasil ul.daftar-bantu { margin-top: 0; }
+  .contoh-bentuk { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin: 12px 0; }
+  .contoh-bentuk > div { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #f8fafc; }
+  .contoh-bentuk pre { white-space: pre-wrap; margin: 6px 0 0; font-family: inherit; line-height: 1.5; }
+  .impor-bentuk ul { padding-left: 18px; margin-top: 4px; display: grid; gap: 2px; }
   .impor-cek { font-size: 13px; color: #92400e; }
   .impor-cek ul { padding-left: 18px; margin-top: 4px; display: grid; gap: 2px; max-height: 220px; overflow: auto; }
   .q.perlu-cek { border-color: #f59e0b; box-shadow: 0 0 0 2px #fde68a; }
@@ -575,6 +583,9 @@
     .bs-tombol { flex: 1 1 100%; }
     .bs-tombol label { flex: 1; }
     .bs-tombol span { text-align: center; padding: 10px; }
+    .opsi-edit.baris-bs { flex-wrap: wrap; }
+    .opsi-edit.baris-bs > .input { flex: 1 1 calc(100% - 30px); }
+    .opsi-edit.baris-bs > .seg-bs { margin-left: 26px; }
   }
 
   /* ---------- Browser tanpa jarak (gap) pada flex: Chrome < 84, Safari < 14.1. Kelas tanpa-gap dipasang tandaiTanpaGap di App.html. ---------- */
@@ -583,4 +594,8 @@
   .tanpa-gap .nav a > svg, .tanpa-gap .opt > .huruf, .tanpa-gap .opt:not(.tunggal) > input { margin-right: 10px; }
   .tanpa-gap .btn:not(.icon) > svg:first-child { margin-right: 6px; }
   .tanpa-gap .toasts > * + *, .tanpa-gap .menu-aksi > * + *, .tanpa-gap .mcard .card-body > * + * { margin-top: 8px; }
+  @media (max-width: 560px) {
+    .tanpa-gap .bs-baris > .bs-tombol { margin: 8px 0 0; }
+    .tanpa-gap .opsi-edit.baris-bs > .seg-bs { margin: 6px 0 0 26px; }
+  }
 </style>

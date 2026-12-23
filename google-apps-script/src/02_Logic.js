@@ -383,23 +383,45 @@ function logicDetectConflicts_(meetings) {
 // ---------------------------------------------------------------------------
 
 /**
- * Normalisasi jawaban isian singkat agar perbedaan kecil tidak dianggap salah:
- * huruf besar/kecil, spasi berlebih, titik di akhir; angka "3,5" = "3.50" = "3.5"; "1.000" = "1000".
+ * Normalisasi jawaban isian singkat agar perbedaan cara mengetik tidak dianggap salah: huruf besar/kecil, spasi, titik di akhir;
+ * angka "3,5" = "3.50", "1.000" = "1000", "Rp 5.000,00" = "Rp5000", "2,5 cm" = "2.5cm"; "x = 5" = "x=5"; "H₂O" = "H2O"; "10³" = "10^3".
  */
 function logicNormIsian_(s) {
-  var t = String(s === undefined || s === null ? '' : s).toLowerCase().replace(/\s+/g, ' ').trim().replace(/[.]+$/, '').trim();
-  var rapat = t.replace(/\s/g, '');
-  var angka = null;
-  if (/^[-+]?\d{1,3}(\.\d{3})+(,\d+)?$/.test(rapat)) angka = rapat.replace(/\./g, '').replace(',', '.'); // format Indonesia 1.250,5
-  else if (/^[-+]?\d+([.,]\d+)?$/.test(rapat)) angka = rapat.replace(',', '.');
-  if (angka !== null && !isNaN(Number(angka))) return String(Number(angka));
-  return t;
+  var t = logicRapiIsian_(s);
+  var angka = logicAngkaIsian_(t);
+  if (angka !== null) return angka;
+  var m = /^(rp\.? ?)?([-+]?\d[\d.,]*)(?: ?([a-z°%].*))?$/.exec(t);
+  angka = m && (m[1] || m[3]) ? logicAngkaIsian_(m[2]) : null;
+  return angka === null ? t : (m[1] ? 'rp' : '') + angka + (m[3] || '').replace(/\b([kcdm]?m|s)\^(-?\d)/g, '$1$2');
+}
+function logicRapiIsian_(s) {
+  return String(s === undefined || s === null ? '' : s).toLowerCase().replace(/[‐-―−]/g, '-')
+    .replace(/<sup>([^<]*)<\/sup>/g, '^$1').replace(/<\/?(?:sub|b|i|u|em|strong)>/g, '')
+    .replace(/[⁰¹²³⁴-⁹⁺⁻]+/g, function (x) { return '^' + x.split('').map(function (c) { return '0123456789+-'.charAt('⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻'.indexOf(c)); }).join(''); })
+    .replace(/[₀-₉]/g, function (c) { return String(c.charCodeAt(0) - 0x2080); })
+    .replace(/\s+/g, ' ').trim().replace(/[.]+$/, '').trim()
+    .replace(/(\d) ?[x×] ?(?=\d)/g, '$1×').replace(/ ?([=+×÷*\/^<>≤≥≠:°%()[\]{}-]) ?/g, '$1');
+}
+/** "1.250,5" → "1250.5", "3,50" → "3.5"; bukan angka → null. */
+function logicAngkaIsian_(t) {
+  var r = t.replace(/\s/g, '');
+  if (/^[-+]?\d{1,3}(\.\d{3})+(,\d+)?$/.test(r)) r = r.replace(/\./g, '').replace(',', '.'); // format Indonesia 1.250,5
+  else if (/^[-+]?\d+([.,]\d+)?$/.test(r)) r = r.replace(',', '.');
+  else return null;
+  return String(Number(r));
+}
+/** Jawaban yang berupa daftar dibandingkan per isinya: "11, 13" = "11 dan 13" = "11;13"; "(2, 3)" = "(2,3)". Urutannya harus sama. */
+function logicDaftarIsian_(s) {
+  return logicRapiIsian_(s).split(/[\s,;&]+/).filter(function (x) { return x && x !== 'dan' && x !== 'and'; }).map(logicNormIsian_).join(' ');
 }
 
 function logicIsianBenar_(jawaban, diterima) {
   var a = logicNormIsian_(jawaban);
   if (!a) return false;
-  return (diterima || []).some(function (k) { return logicNormIsian_(k) === a; });
+  var berdaftar = function (s) { return /[;&]|,\D|\D,|\s(?:dan|and)\s/i.test(String(s)); };
+  return (diterima || []).some(function (k) {
+    return logicNormIsian_(k) === a || ((berdaftar(k) || berdaftar(jawaban)) && logicDaftarIsian_(k) === logicDaftarIsian_(jawaban));
+  });
 }
 
 /**
