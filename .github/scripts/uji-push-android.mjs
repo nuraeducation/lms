@@ -49,7 +49,41 @@ function anotasi(jenis, judul, isi) {
 
 // ------------------------------------------------------------------ Emulator
 
-const adb = (...args) => new Promise((ok) => execFile("adb", args, { maxBuffer: 64 << 20, timeout: 60000 }, (e, out, err) => ok(String(out || "") + (e ? String(err || "") : ""))));
+const adbSekali = (...args) => new Promise((ok) => execFile("adb", args, { maxBuffer: 64 << 20, timeout: 60000 }, (e, out, err) => ok({ teks: String(out || "") + (e ? String(err || "") : ""), putus: !!e && (e.killed || /device offline|no devices|device '[^']*' not found|error: closed|protocol fault|cannot connect to daemon/i.test(String(err || ""))) })));
+/** Sambungan ke emulator dapat putus sesaat: tanpa diulang, perintahnya hilang diam-diam (mis. HP uji tetap tidur). */
+async function adb(...args) {
+  for (let i = 0; ; i++) {
+    const r = await adbSekali(...args);
+    if (!r.putus || i === 5) return r.teks;
+    jumlahPutus++;
+    console.log(`[adb] sambungan ke emulator putus (${r.teks.trim().split("\n").pop() || "tidak menjawab"}); perintah diulang`);
+    await adbSekali("wait-for-device");
+    await tidur(1000);
+  }
+}
+/** Jalur HP → server uji di komputer ini. Hilang setiap kali sambungan adb putus, lalu HP mengira tidak ada internet. */
+async function pastikanJalur() {
+  for (let i = 0; i < 5; i++) {
+    if ((await adb("reverse", "--list")).includes(`tcp:${PORT} tcp:${PORT}`)) return;
+    if (jalurPernahAda) {
+      jumlahPutus++;
+      console.log("[adb] jalur ke server uji hilang; dipasang lagi");
+    }
+    await adb("reverse", `tcp:${PORT}`, `tcp:${PORT}`);
+    jalurPernahAda = true;
+  }
+  console.log("[adb] jalur ke server uji tidak dapat dipastikan (adb reverse)");
+}
+let jalurPernahAda = false;
+let jumlahPutus = 0;
+let putusDimuatUlang = 0;
+/** Juga di tengah langkah: jalur yang hilang dipasang lagi dalam ±2 detik. */
+async function jagaJalur() {
+  for (;;) {
+    await tidur(2000);
+    await pastikanJalur();
+  }
+}
 const hp = async (perintah) => (await adb("shell", perintah)).replace(/\r/g, "");
 const prosesHp = async () => (await hp(`pidof ${PAKET}`)).trim().split(/\s+/).filter((x) => /^\d+$/.test(x));
 const adaDiBilah = async (judul) => (await hp("dumpsys notification --noredact")).includes(judul);
@@ -61,6 +95,20 @@ async function layarNyala() {
   await hp("wm dismiss-keyguard");
   await hp("input keyevent 82");
   await tidur(800);
+}
+
+/** Bangun dari Doze, dan pastikan memang sudah bangun. */
+async function bangunkan() {
+  let keadaan = "";
+  for (let i = 0; i < 5; i++) {
+    await hp("dumpsys deviceidle unforce");
+    await hp("dumpsys battery reset");
+    await layarNyala();
+    keadaan = (await hp("dumpsys deviceidle get deep")).trim();
+    if (!/IDLE/.test(keadaan)) return;
+    console.log(`[adb] HP uji masih tidur (${keadaan}); dibangunkan lagi`);
+  }
+  throw new Error(`HP uji tidak bangun dari Doze (${keadaan})`);
 }
 
 /** Baris riwayat di "Laporan notifikasi" aplikasi (tanpa token, alamat, atau isi pesan). */
@@ -89,6 +137,16 @@ class Halaman {
           const t = daftar.find((x) => x.type === "page" && x.url.startsWith(ASAL));
           if (t) return await new Halaman().buka(t.webSocketDebuggerUrl);
           galat = "halaman LMS belum terbuka: " + daftar.map((x) => x.url).join(", ");
+          // Halaman gagal dimuat karena sambungan ke emulator putus (bukan ulah aplikasi): muat ulang sekali per putus.
+          const gagalDimuat = daftar.find((x) => x.type === "page");
+          if (gagalDimuat && i >= 3 && jumlahPutus > putusDimuatUlang) {
+            putusDimuatUlang = jumlahPutus;
+            await pastikanJalur();
+            console.log("[adb] halaman LMS dimuat ulang setelah sambungan putus");
+            const x = await new Halaman().buka(gagalDimuat.webSocketDebuggerUrl);
+            await x.js(`location.href=${JSON.stringify(ASAL + "/")}`);
+            x.tutup();
+          }
         } catch (e) {
           galat = e.message;
         }
@@ -109,13 +167,22 @@ class Halaman {
       this.tunggu.delete(m.id);
       lanjut(m);
     };
+    this.ws.onclose = () => {
+      for (const lanjut of this.tunggu.values()) lanjut({ putus: true });
+      this.tunggu.clear();
+    };
     return new Promise((ok, gagal) => {
       this.ws.onopen = () => ok(this);
       this.ws.onerror = () => gagal(new Error("sambungan alat pengembang WebView gagal"));
     });
   }
 
-  async js(kode) {
+  async js(kode, ulang = 3) {
+    if (this.ws.readyState !== WebSocket.OPEN) {
+      console.log("[adb] kendali halaman putus; disambung lagi");
+      const { ws, tunggu, nomor } = await Halaman.sambung();
+      Object.assign(this, { ws, tunggu, nomor });
+    }
     const id = ++this.nomor;
     const m = await new Promise((ok, gagal) => {
       // Lebih lama daripada server uji ini tertahan saat mengulang push konfirmasi (Utilities.sleep).
@@ -123,6 +190,10 @@ class Halaman {
       this.tunggu.set(id, (x) => (clearTimeout(habis), ok(x)));
       this.ws.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression: kode, returnByValue: true } }));
     });
+    if (m.putus) {
+      if (ulang) return this.js(kode, ulang - 1);
+      throw new Error("kendali halaman putus terus: " + kode.slice(0, 80));
+    }
     if (m.error || (m.result && m.result.exceptionDetails)) throw new Error("galat di halaman: " + JSON.stringify(m.error || m.result.exceptionDetails).slice(0, 300));
     return m.result.result.value;
   }
@@ -138,7 +209,7 @@ class Halaman {
 
   async masuk(user, sandi) {
     await this.sampai("document.querySelector('#form-login #username')", 60, "halaman login");
-    await this.js(`(function(){document.querySelector('#username').value=${JSON.stringify(user)};document.querySelector('#sandi').value=${JSON.stringify(sandi)};
+    await this.js(`(function(){if(!document.querySelector('#form-login'))return;document.querySelector('#username').value=${JSON.stringify(user)};document.querySelector('#sandi').value=${JSON.stringify(sandi)};
       document.querySelector('#form-login button[type=submit]').click();})()`);
     await this.sampai("window.S&&S.user&&document.getElementById('view')", 30, "login");
   }
@@ -150,6 +221,7 @@ class Halaman {
 
 /** Buka aplikasi (atau kembali ke aplikasi) dan sambungkan alat pengembang WebView-nya. */
 async function bukaAplikasi() {
+  await pastikanJalur();
   await hp(`am start -n ${PAKET}/.UjiDebug --ez buka true`);
   await tidur(1500);
   return Halaman.sambung();
@@ -248,6 +320,7 @@ const gagal = [];
 
 /** Admin mengirim pesan ke siswa, lalu tunggu sampai muncul di HP. Mencatat detik sejak pesan dikirim. */
 async function ukur(nama, uid, muncul, { wajib = true } = {}) {
+  await pastikanJalur();
   const judul = `UjiPush ${nama} ${Math.random().toString(36).slice(2, 8)}`;
   const [k0, a0] = [kiriman.length, aksi.length];
   const mulai = performance.now();
@@ -266,6 +339,7 @@ async function ukur(nama, uid, muncul, { wajib = true } = {}) {
   const catatan = `Google menjawab ${push.map((x) => `HTTP ${x.kode}${x.bita ? "" : " (tanpa isi)"} dalam ${angka(x.lama)}`).join(", ") || "tidak dihubungi"}`;
   hasil.push({ nama, detik, catatan, bertanya, wajib });
   console.log(`[push] ${nama}: ${detik < 0 ? "TIDAK muncul" : angka(detik)} — ${catatan}${bertanya ? "; aplikasi mengambil isinya dari server" : ""}`);
+  if (detik < 0) await simpanLayar(nama.replace(/\W+/g, "-").toLowerCase());
   if (detik < 0 && wajib) gagal.push(nama);
   return { judul, detik, push, bertanya };
 }
@@ -341,11 +415,11 @@ async function utama() {
   await hp(`am force-stop ${PAKET}`);
   await hp(`pm clear ${PAKET}`);
   if (API >= 33) await hp(`pm grant ${PAKET} android.permission.POST_NOTIFICATIONS`);
-  await adb("reverse", `tcp:${PORT}`, `tcp:${PORT}`);
   await layarNyala();
 
   // Masuk seperti siswa biasa di halaman LMS; aplikasi membaca sesinya dan mendaftar sendiri ke Google.
   let h = await bukaAplikasi();
+  jagaJalur();
   const d = await masukSampaiAktif(h, "login pertama");
   const uid = await h.js("S.user.id");
   if (d.detik === undefined) {
@@ -367,20 +441,21 @@ async function utama() {
   await beranda();
   await tidur(3000);
   await ukur("aplikasi ditutup", uid, adaDiBilah);
-  await simpanLayar("ditutup");
 
   // 3. Layar mati dan HP tidur (Doze).
   await hp("dumpsys battery unplug");
   await hp("dumpsys deviceidle enable");
   await hp("input keyevent KEYCODE_SLEEP");
   await tidur(2000);
-  await hp("dumpsys deviceidle force-idle");
-  await tidur(3000);
-  const doze = (await hp("dumpsys deviceidle get deep")).trim();
+  let doze = "";
+  for (let i = 0; i < 3 && doze !== "IDLE"; i++) {
+    await hp("dumpsys deviceidle force-idle");
+    await tidur(3000);
+    doze = (await hp("dumpsys deviceidle get deep")).trim();
+  }
+  if (doze !== "IDLE") gagal.push(`HP uji tidak mau tidur (Doze ${doze})`);
   await ukur(`HP tidur (Doze ${doze})`, uid, adaDiBilah);
-  await hp("dumpsys deviceidle unforce");
-  await hp("dumpsys battery reset");
-  await layarNyala();
+  await bangunkan();
 
   // 4. Proses aplikasi sudah dihentikan.
   await beranda();

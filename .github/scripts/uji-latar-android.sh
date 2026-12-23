@@ -28,7 +28,22 @@ anotasi() {
   echo "::$1 title=$2::$s"
 }
 
-hp() { adb shell "$@" 2>&1 | tr -d '\r'; }
+# Sambungan adb ke emulator dapat putus sesaat (terutama Android 15). Tanpa diulang, perintahnya hilang diam-diam.
+adb_aman() {
+  local i keluaran kode=0
+  for i in 1 2 3 4 5 6; do
+    keluaran=$(adb "$@" 2>&1)
+    kode=$?
+    keluaran=$(grep -v '^\* daemon ' <<< "${keluaran//$'\r'/}")
+    grep -qE "^(adb|error): (device offline|no devices|closed|protocol fault|device .* not found)|cannot connect to daemon" <<< "$keluaran" || break
+    echo "[adb] sambungan ke emulator putus ($(tail -n 1 <<< "$keluaran")); perintah diulang" >&2
+    timeout 60 adb wait-for-device
+    sleep 1
+  done
+  [ -z "$keluaran" ] || printf '%s\n' "$keluaran"
+  return $kode
+}
+hp() { adb_aman shell "$@"; }
 
 layar_nyala() {
   hp input keyevent KEYCODE_WAKEUP > /dev/null
@@ -40,8 +55,21 @@ layar_nyala() {
 
 LOGCAT_PID=""
 rekam_mulai() { # $1 = nama skenario
-  adb logcat -c
-  adb logcat -v threadtime > "uji-latar/logcat-api$API-$1.txt" 2>&1 &
+  local f="uji-latar/logcat-api$API-$1.txt"
+  : > "$f"
+  hp logcat -c > /dev/null
+  (
+    anak=""
+    trap 'kill "$anak" 2> /dev/null; exit 0' TERM
+    while :; do
+      adb logcat -v threadtime >> "$f" 2>&1 &
+      anak=$!
+      wait "$anak"
+      echo "[adb] rekaman logcat putus; disambung lagi" # logcat mengulang isi memorinya: tidak ada baris yang hilang
+      timeout 60 adb wait-for-device
+      sleep 1
+    done
+  ) &
   LOGCAT_PID=$!
 }
 rekam_selesai() {
@@ -105,8 +133,8 @@ $(grep -E 'NuraLMS|AndroidRuntime|nuraeducation' "$f" | tail -n 25 | cut -c1-300
   sebab=$(sed -E 's/.*uji-latar: [^(]*\((.*)\)\s*$/\1/' <<< "$baris")
   sleep 2
   tampil=$(hp dumpsys notification --noredact | grep -c "pkg=$PAKET.*channel=pesan_berbunyi")
-  hp screencap -p "/sdcard/uji-$1.png" > /dev/null && adb pull "/sdcard/uji-$1.png" "uji-latar/layar-api$API-$1.png" > /dev/null 2>&1
   if ! grep -q "notifikasi tampil" <<< "$baris" || [ "$tampil" = 0 ]; then
+    hp screencap -p "/sdcard/uji-$1.png" > /dev/null && adb_aman pull "/sdcard/uji-$1.png" "uji-latar/layar-api$API-$1.png" > /dev/null
     anotasi error "Notifikasi uji tidak tampil di bilah notifikasi: $1 (API $API)" "$baris
 Catatan notifikasi aplikasi di sistem: $tampil"
     return 1
@@ -125,7 +153,7 @@ Pemeriksaan ke server tiruan: $sebab (server Google terjangkau; alamat tiruan me
 laporan() { # $1 = nama skenario
   local log="uji-latar/logcat-api$API-$1.txt" f="uji-latar/laporan-api$API-$1.txt" kurang="" k
   hp am start -n "$PAKET/.UjiDebug" --ez laporan true > /dev/null
-  for _ in $(seq 1 20); do
+  for _ in $(seq 1 30); do
     grep -q "NuraLMS-laporan: --- akhir laporan ---" "$log" && break
     sleep 1
   done
@@ -151,7 +179,7 @@ $(sed -n '/^Riwayat/,$p' "$f" | tail -n 15)"
   echo "[$1] laporan: $(wc -l < "$f") baris"
 }
 
-if ! hasil=$(adb install -r "$APK" 2>&1); then
+if ! hasil=$(adb_aman install -r "$APK"); then
   anotasi error "Gagal memasang APK uji (API $API)" "$hasil"
   exit 1
 fi
