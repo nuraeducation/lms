@@ -233,7 +233,8 @@ var SIM = (function () {
     },
     newBlob: function (bytes, mime, name) {
       if (typeof bytes === 'string') bytes = signed(new TextEncoder().encode(bytes));
-      return { bytes: bytes, mime: mime, name: name, getBytes: function () { return bytes; } };
+      var blob = { bytes: bytes, mime: mime, name: name, getBytes: function () { return bytes; }, getContentType: function () { return mime; }, setName: function (n) { blob.name = n; return blob; } };
+      return blob;
     },
     sleep: function () {},
   };
@@ -256,7 +257,7 @@ var SIM = (function () {
       if (/^https:\/\/www\.googleapis\.com\/(upload\/)?drive\//.test(url)) {
         // Drive API (konversi PDF/DOC/foto, unggahan bertahap file besar) memakai Google Drive sungguhan;
         // di simulasi offline tidak tersedia. File hingga 25 MB tetap dapat diunggah sekali kirim.
-        var galat = JSON.stringify({ error: { code: 503, message: 'Google Drive API tidak tersedia di simulasi offline: konversi PDF, Word lama (.doc), foto soal, dan unggahan file di atas 25 MB hanya berjalan di aplikasi sungguhan. Gunakan file Word (.docx) atau Excel (.xlsx)' } });
+        var galat = JSON.stringify({ error: { code: 503, message: 'Google Drive API tidak tersedia di simulasi offline: membaca PDF, foto soal, dan hasil scan, serta unggahan file di atas 25 MB hanya berjalan di aplikasi sungguhan. Di simulasi, gunakan file Word (.docx atau .doc) atau Excel (.xlsx)' } });
         return { getResponseCode: function () { return 503; }, getContentText: function () { return galat; } };
       }
       if (typeof p === 'string') { try { p = JSON.parse(p); } catch (e) { p = {}; } }
@@ -291,16 +292,21 @@ var SIM = (function () {
         return { hasNext: function () { return i < list.length; }, next: function () { return list[i++]; } };
       },
       createFolder: function (n) { return folder(n, id); },
-      createFile: function (blob) { return file(blob.name, blob.bytes.length, blob.mime); },
+      createFile: function (blob) { return file(blob.name, blob.bytes.length, blob.mime, blob.bytes); },
     };
     folders[id] = f;
     return f;
   }
-  function file(name, size, mime) {
+  function file(name, size, mime, bytes) {
     var id = 'fl' + seq++;
     var f = {
-      id: id, name: name, size: size, mime: mime, trashed: false,
+      id: id, name: name, size: size, mime: mime, bytes: bytes || [], trashed: false,
       getId: function () { return id; },
+      getName: function () { return f.name; },
+      getSize: function () { return f.size; },
+      getMimeType: function () { return f.mime; },
+      getBlob: function () { return self.Utilities.newBlob(f.bytes, f.mime, f.name); },
+      makeCopy: function (n) { return file(n || f.name, f.size, f.mime, f.bytes); },
       getUrl: function () { return 'https://drive.google.com/file/d/' + id + '/view'; },
       setSharing: function () {},
       setTrashed: function (t) { f.trashed = t; },
@@ -312,8 +318,8 @@ var SIM = (function () {
     return f;
   }
   self.DriveApp = {
-    Access: { ANYONE_WITH_LINK: 'ANYONE_WITH_LINK' },
-    Permission: { VIEW: 'VIEW' },
+    Access: { ANYONE_WITH_LINK: 'ANYONE_WITH_LINK', PRIVATE: 'PRIVATE' },
+    Permission: { VIEW: 'VIEW', EDIT: 'EDIT', NONE: 'NONE' },
     createFolder: function (n) { return folder(n, null); },
     getFolderById: function (id) { if (!folders[id]) throw new Error('Folder tidak ditemukan'); return folders[id]; },
     getFileById: function (id) {
@@ -328,6 +334,7 @@ var SIM = (function () {
   self.ScriptApp = {
     WeekDay: { MONDAY: 'MONDAY', TUESDAY: 'TUESDAY', WEDNESDAY: 'WEDNESDAY', THURSDAY: 'THURSDAY', FRIDAY: 'FRIDAY', SATURDAY: 'SATURDAY', SUNDAY: 'SUNDAY' },
     getOAuthToken: function () { return 'token-simulasi'; },
+    getScriptId: function () { return 'simulasi'; },
     getProjectTriggers: function () { return triggers.slice(); },
     deleteTrigger: function (t) { triggers.splice(triggers.indexOf(t), 1); },
     newTrigger: function (fn) {

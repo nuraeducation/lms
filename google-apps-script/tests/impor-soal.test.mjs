@@ -420,7 +420,7 @@ describe("Membaca file Word & Excel di peramban", () => {
         asing: await pesan(bacaFileSoal(new File(["x"], "soal.pptx"))),
       };
     });
-    assert.match(r.rusak, /bukan dokumen Office/);
+    assert.match(r.rusak, /bukan dokumen yang valid/);
     assert.match(r.kosong, /kosong/);
     assert.match(r.asing, /\.pptx belum didukung/);
   });
@@ -475,8 +475,8 @@ describe("Konversi PDF/DOC/foto lewat Google Drive (server)", () => {
     try {
       const r = g.call("trainer.soal.konversi", t.rina, { file: file("soal.pdf", "1. x") });
       assert.equal(r.ok, false);
-      assert.match(r.error, /aktifkan Drive API/);
-      assert.match(r.error, /Word \(\.docx\) dan Excel \(\.xlsx\) tetap dapat dibaca/);
+      assert.match(r.error, /Drive API\) belum aktif[\s\S]*Pengaturan & Otomasi → "Pembaca Google Drive"/);
+      assert.match(r.error, /PDF, Word, dan Excel yang teksnya dapat disorot tetap dapat dibaca/);
     } finally {
       g.driveApi.aktif = true;
     }

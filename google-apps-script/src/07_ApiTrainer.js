@@ -281,6 +281,8 @@ function tipeSoal_(v, label) {
   return gagal_(label + ': tipe soal "' + String(v || '').slice(0, 40) + '" tidak dikenal. Pilih Pilihan ganda, PG kompleks, Benar/Salah, Isian singkat, atau Esai.');
 }
 
+var MAKS_GAMBAR_SOAL = 30;
+
 /**
  * Validasi satu soal. Pilihan kosong dibuang dan kunci/poin ikut disesuaikan.
  * PG: kunci (indeks) atau poinOpsi (poin per pilihan, kunci = pilihan berpoin tertinggi).
@@ -301,8 +303,10 @@ function validasiSoal_(q, i, namaBagian) {
     kunciJamak: null,
     poinOpsi: null,
     bagian: '',
-    lampiran: q.lampiran && q.lampiran.fileId ? { fileId: String(q.lampiran.fileId), namaFile: q.lampiran.namaFile } : null,
+    lampiran: q.lampiran && q.lampiran.fileId ? q.lampiran : null,
+    gambar: (Array.isArray(q.gambar) ? q.gambar : []).filter(function (g) { return g && g.fileId; }),
   };
+  if (out.gambar.length > MAKS_GAMBAR_SOAL) gagal_(label + ': maksimal ' + MAKS_GAMBAR_SOAL + ' gambar tambahan.');
   if (namaBagian.length) {
     out.bagian = vTeks_(q.bagian, label + ': bagian', { maks: 60 });
     if (!out.bagian && namaBagian.length === 1) out.bagian = namaBagian[0];
@@ -429,15 +433,20 @@ function trainerEvaluasiSimpan_(ctx) {
   // Lampiran (file apa saja): yang sudah terpasang tetap sah; yang baru harus diunggah pengguna ini.
   var soalLama = lama ? soalEvaluasi_(lama.id) : [];
   var lampiranLama = {};
-  ((lama && lama.lampiran) || []).forEach(function (l) { lampiranLama[l.fileId] = l; });
-  soalLama.forEach(function (q) { if (q.lampiran && q.lampiran.fileId) lampiranLama[q.lampiran.fileId] = q.lampiran; });
+  ((lama && lama.lampiran) || []).concat((lama && lama.berkasSumber) || []).forEach(function (l) { lampiranLama[l.fileId] = l; });
+  soalLama.forEach(function (q) { [q.lampiran].concat(q.gambar || []).forEach(function (l) { if (l && l.fileId) lampiranLama[l.fileId] = l; }); });
   var syarat = { untuk: 'EVALUASI' };
   var daftarLampiran = Array.isArray(p.lampiran) ? p.lampiran : [];
   data.lampiran = daftarLampiran.map(function (l) { return lampiranSah_(l, ctx.user, lampiranLama, syarat); }).filter(Boolean);
-  soal.forEach(function (q) { q.lampiran = lampiranSah_(q.lampiran, ctx.user, lampiranLama, syarat); });
+  soal.forEach(function (q) {
+    q.lampiran = lampiranSoalSah_(q.lampiran, ctx.user, lampiranLama, syarat);
+    q.gambar = q.gambar.map(function (g) { return lampiranSoalSah_(g, ctx.user, lampiranLama, syarat); }).filter(Boolean);
+    logicNomoriGambar_(q);
+  });
+  data.berkasSumber = tipe !== 'KUIS' ? [] : Array.isArray(p.berkasSumber) ? berkasSumberSah_(p.berkasSumber, ctx.user, lampiranLama, lama) : (lama && lama.berkasSumber) || [];
   var dipakaiFile = {};
-  idLampiran_(data.lampiran).forEach(function (id) { dipakaiFile[id] = true; });
-  soal.forEach(function (q) { idLampiran_(q.lampiran).forEach(function (id) { dipakaiFile[id] = true; }); });
+  idLampiran_(data.lampiran).concat(idLampiran_(data.berkasSumber)).forEach(function (id) { dipakaiFile[id] = true; });
+  soal.forEach(function (q) { idLampiran_(q.lampiran).concat(idLampiran_(q.gambar)).forEach(function (id) { dipakaiFile[id] = true; }); });
 
   var id;
   if (lama) {
@@ -456,7 +465,7 @@ function trainerEvaluasiSimpan_(ctx) {
     soal.forEach(function (q, i) {
       var row = {
         evaluasiId: id, urutan: i + 1, tipe: q.tipe, pertanyaan: q.pertanyaan, opsi: q.opsi, kunci: q.kunci, bobot: q.bobot, pembahasan: q.pembahasan,
-        lampiran: q.lampiran, bagian: q.bagian, kunciJamak: q.kunciJamak, poinOpsi: q.poinOpsi,
+        lampiran: q.lampiran, bagian: q.bagian, kunciJamak: q.kunciJamak, poinOpsi: q.poinOpsi, gambar: q.gambar,
       };
       if (q.id && ada[q.id]) {
         dipakai[q.id] = true;
@@ -476,6 +485,35 @@ function trainerEvaluasiSimpan_(ctx) {
   Object.keys(lampiranLama).forEach(function (fid) { if (!dipakaiFile[fid]) buangFile_(fid); });
   catatLog_(ctx.user, lama ? 'EVALUASI_UBAH' : 'EVALUASI_TAMBAH', data.judul);
   return { id: id };
+}
+
+/** Lampiran/gambar soal yang sah beserta lebar tampilnya (piksel di dokumen asal). */
+function lampiranSoalSah_(item, user, lama, syarat) {
+  var l = lampiranSah_(item, user, lama, syarat);
+  if (!l) return null;
+  var hasil = { fileId: l.fileId, namaFile: l.namaFile, ukuran: l.ukuran, mime: l.mime };
+  var lebar = Math.round(Number(item.lebar));
+  if (lebar >= 8 && lebar <= 4000) hasil.lebar = lebar;
+  return hasil;
+}
+
+/**
+ * File sumber soal (PDF/Word yang dibaca menjadi CBT). Asalnya: lampiran/sumber evaluasi ini, unggahan baru, atau
+ * lampiran evaluasi lain yang boleh diakses ({dari: evaluasiId}; disalin agar evaluasi asalnya tidak terganggu).
+ * File bisa memuat kunci jawaban, jadi tautan berbaginya dicabut.
+ */
+function berkasSumberSah_(daftar, user, lampiranLama, lama) {
+  var sudah = {};
+  ((lama && lama.berkasSumber) || []).forEach(function (l) { sudah[l.fileId] = true; });
+  return daftar.slice(0, 20).map(function (item) {
+    if (!item || !item.fileId) return null;
+    var id = String(item.fileId);
+    if (sudah[id]) return lampiranLama[id];
+    if (!lampiranLama[id] && item.dari) return salinBerkasSumber_(user, String(item.dari), id);
+    var l = lampiranSah_(item, user, lampiranLama, null);
+    batasiFileStaf_(l.fileId);
+    return l;
+  }).filter(Boolean);
 }
 
 /** Setelah soal/kunci diubah, nilai semua jawaban yang sudah dikumpulkan dihitung ulang otomatis. */
@@ -509,9 +547,9 @@ function hapusEvaluasiBeserta_(ids) {
   });
   dbHapusBanyak_('Jawaban', jawaban.map(function (j) { return j.id; }));
   var soal = dbFilter_('Soal', function (q) { return set[q.evaluasiId]; });
-  soal.forEach(function (q) { idLampiran_(q.lampiran).forEach(buangFile_); });
+  soal.forEach(function (q) { idLampiran_(q.lampiran).concat(idLampiran_(q.gambar)).forEach(buangFile_); });
   dbHapusBanyak_('Soal', soal.map(function (q) { return q.id; }));
-  dbFilter_('Evaluasi', function (e) { return set[e.id]; }).forEach(function (e) { idLampiran_(e.lampiran).forEach(buangFile_); });
+  dbFilter_('Evaluasi', function (e) { return set[e.id]; }).forEach(function (e) { idLampiran_(e.lampiran).concat(idLampiran_(e.berkasSumber)).forEach(buangFile_); });
   dbHapusBanyak_('Evaluasi', ids);
 }
 

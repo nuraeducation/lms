@@ -5,7 +5,9 @@
  *   1. memastikan proyeknya benar (memuat penerapan yang dipakai pages/alamat-server.txt) sebelum mengubah apa pun;
  *   2. mengganti isi proyek dengan dist/Kode.gs & dist/Index.html (manifes: layanan & zona waktu yang ada dipertahankan);
  *   3. membuat versi baru dan memasangnya pada penerapan yang SAMA, sehingga alamat /exec tidak berubah;
- *   4. menanyakan versi ke server; bila server jadi rusak, penerapan dikembalikan ke versi sebelumnya.
+ *   4. menanyakan versi ke server; bila server jadi rusak, penerapan dikembalikan ke versi sebelumnya;
+ *   5. sesudah itu, terpisah: menyalakan layanan Google Drive (OCR hasil scan & foto soal) bila belum aktif. Langkah ini
+ *      hanya tambahan: bila server menolaknya, proyek dikembalikan ke keadaan sebelum langkah ini.
  * Isi proyek yang belum tersimpan sebagai versi dicadangkan dulu (Apps Script → Riwayat proyek).
  *
  * Dipakai oleh alur kerja .github/workflows/server.yml dan pengaturan awal (pasang.sh).
@@ -195,13 +197,16 @@ function sidik(files) {
   );
 }
 
-/** Menanyakan versi ke server seperti tampilan LMS. Hasil: { versi } atau { galat }. */
-export async function tanyaServer(alamat, ambil = fetch) {
+/**
+ * Menanyakan versi ke server seperti tampilan LMS. Hasil: { versi } atau { galat }.
+ * Dengan payload { layanan: true }, server 1.13+ menyertakan drive: { terpasang, aktif } (pembaca Google Drive).
+ */
+export async function tanyaServer(alamat, ambil = fetch, payload = {}) {
   try {
     const res = await ambil(alamat, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ action: "app.info", token: "", payload: {} }),
+      body: JSON.stringify({ action: "app.info", token: "", payload }),
       redirect: "follow",
       signal: AbortSignal.timeout(60000),
     });
@@ -212,7 +217,7 @@ export async function tanyaServer(alamat, ambil = fetch) {
     } catch {
       /* halaman kesalahan / halaman masuk Google */
     }
-    if (res.ok && j?.ok && j.data?.versi) return { versi: String(j.data.versi) };
+    if (res.ok && j?.ok && j.data?.versi) return { versi: String(j.data.versi), ...(j.data.drive ? { drive: j.data.drive } : {}) };
     if (/accounts\.google\.com|ServiceLogin/i.test(teks)) return { galat: "server meminta login Google" };
     return { galat: `jawaban tidak dikenal (HTTP ${res.status})` };
   } catch (e) {
@@ -282,6 +287,80 @@ export async function perbaruiServer({ api, alamat, berkas, ambil = fetch, catat
   throw new GalatPasang("RUSAK", `Kode baru sudah dipasang, tetapi server belum menjawab dengan benar (${hasil.galat}). Sebelum diperbarui pun server sudah bermasalah.`);
 }
 
+const LAYANAN_DRIVE = { userSymbol: "Drive", version: "v3", serviceId: "drive" };
+const KET_DRIVE = "layanan Google Drive";
+const daftarLayanan = (manifes) => manifes?.dependencies?.enabledAdvancedServices || [];
+
+/**
+ * Menyalakan layanan "Drive API" di proyek bila server melaporkan belum aktif: menambahkannya ke manifes, sama seperti
+ * menekan + Layanan → Drive API di editor. Dijalankan SETELAH kode baru terbukti jalan. Bila server menolak (mis. meminta
+ * izin baru), isi proyek & penerapan dikembalikan; setelah dua kali ditolak tidak dicoba lagi.
+ * Hasil: { status: "aktif" | "belum" | "dikembalikan" | "dilewati", baru: true bila baru saja dinyalakan, sebab }
+ */
+export async function nyalakanDrive({ api, alamat, ambil = fetch, catat = () => {}, jeda = 8000, maksTanya = 20 }) {
+  const tanya = () => tanyaServer(alamat, ambil, { layanan: true });
+  const kini = await tanya();
+  if (!kini.versi) return { status: "dilewati", sebab: kini.galat };
+  if (!kini.drive) return { status: "dilewati", sebab: `server versi ${kini.versi} belum dapat melaporkan keadaan Google Drive` };
+  if (kini.drive.aktif) return { status: "aktif" };
+
+  const { id, proyek, nomor } = await periksaProyek(api, alamat);
+  const terpasang = (await api("GET", "/content?versionNumber=" + nomor)).files || [];
+  const manifes = bacaManifes(terpasang);
+  if (!manifes) return { status: "dilewati", sebab: "manifes proyek tidak terbaca" };
+  if (daftarLayanan(manifes).some((x) => x.serviceId === "drive")) return { status: "belum", sebab: "layanannya sudah terpasang, tetapi API-nya belum aktif" };
+  const riwayat = (await api("GET", "/versions?pageSize=200")).versions || [];
+  if (riwayat.filter((v) => String(v.description || "").includes(KET_DRIVE)).length >= 2) return { status: "belum", sebab: "sudah dua kali dicoba dan ditolak server" };
+
+  const bersih = terpasang.map(({ name, type, source }) => ({ name, type, source }));
+  const berubah = bersih.map((f) =>
+    f.type === "JSON" && f.name === "appsscript"
+      ? { ...f, source: JSON.stringify({ ...manifes, dependencies: { ...manifes.dependencies, enabledAdvancedServices: [...daftarLayanan(manifes), LAYANAN_DRIVE] } }, null, 2) }
+      : f,
+  );
+  const sekarang = (await api("GET", "/content")).files || [];
+  if (sidik(sekarang) !== sidik(terpasang)) {
+    const c = await api("POST", "/versions", { description: "Cadangan sebelum pembaruan otomatis" });
+    catat(`Isi editor yang lama dicadangkan sebagai versi ${c.versionNumber}.`);
+  }
+  const pasang = (n, ket) =>
+    api("PUT", "/deployments/" + id, { deploymentConfig: { scriptId: proyek.scriptId, versionNumber: n, manifestFileName: "appsscript", description: ket } });
+  let terpasangBaru = false;
+  const kembalikan = async (sebab) => {
+    try {
+      await api("PUT", "/content", { files: bersih });
+      if (terpasangBaru) await pasang(nomor, `Nura LMS ${kini.versi} (dikembalikan otomatis)`);
+    } catch (e) {
+      throw new GalatPasang("RUSAK", `Server bermasalah setelah layanan Google Drive ditambahkan (${sebab}) dan gagal dikembalikan (${e.message}). Buka Apps Script → Terapkan → Kelola penerapan → ✏️ → pilih versi ${nomor} → Terapkan.`);
+    }
+    return { status: "dikembalikan", sebab };
+  };
+
+  catat("Menyalakan layanan Google Drive (pembaca hasil scan & foto soal)…");
+  try {
+    await api("PUT", "/content", { files: berubah });
+    const keterangan = `Nura LMS ${kini.versi} + ${KET_DRIVE}`;
+    const baru = Number((await api("POST", "/versions", { description: keterangan })).versionNumber);
+    if (!baru) throw new Error("Apps Script tidak memberi nomor versi baru");
+    terpasangBaru = true;
+    await pasang(baru, keterangan);
+  } catch (e) {
+    return kembalikan(e.message);
+  }
+  // Server lama dapat masih menjawab sebentar; versi baru dikenali dari layanan yang sudah "terpasang".
+  let gagal = 0;
+  let akhir = {};
+  for (let ke = 1; ke <= maksTanya; ke++) {
+    await tidur(jeda);
+    akhir = await tanya();
+    gagal = akhir.versi ? 0 : gagal + 1;
+    if (gagal >= 3) break;
+    if (akhir.drive?.terpasang && akhir.drive.aktif) return { status: "aktif", baru: true };
+  }
+  if (gagal) return kembalikan(akhir.galat);
+  return { status: "belum", baru: true, sebab: akhir.drive?.terpasang ? "layanannya sudah dipasang, API-nya belum menyala" : "versi dengan layanan itu belum terbaca" };
+}
+
 /** Membaca secret JSON { scriptId, clientId, clientSecret, refreshToken }. */
 export function bacaIzin(teks) {
   let j;
@@ -295,6 +374,22 @@ export function bacaIzin(teks) {
     throw new GalatPasang("LAIN", `Isi secret ${NAMA_SECRET} tidak lengkap. Ulangi pengaturan awal pembaruan otomatis.`);
   }
   return j;
+}
+
+const CARA_DRIVE = 'Cara manual: buka editor Apps Script → + di samping "Layanan" → Drive API → Tambahkan (bila "Drive" sudah ada di daftar itu: ⋮ → Hapus, lalu tambahkan lagi). Statusnya terlihat di LMS → Pengaturan & Otomasi → "Pembaca Google Drive". PDF, Word, dan Excel yang teksnya dapat disorot tetap terbaca tanpa layanan ini.';
+/** Menyalakan pembaca Google Drive lalu melaporkannya. Masalah di sini tidak menggagalkan pembaruan, kecuali server ikut rusak. */
+async function laporDrive({ api, lapor, menunggu }) {
+  if (menunggu) return 0;
+  let d;
+  try {
+    d = await nyalakanDrive({ api, alamat: bacaAlamat(), catat: (s) => console.log(s) });
+  } catch (e) {
+    if (e.kode === "RUSAK") throw e;
+    d = { status: "dilewati", sebab: e?.message || String(e) };
+  }
+  if (d.status === "aktif") lapor("notice", "Pembaca Google Drive (OCR) aktif", (d.baru ? "Baru saja dinyalakan. " : "") + "Hasil scan dan foto soal dapat dibaca.");
+  else lapor("warning", d.status === "dikembalikan" ? "Pembaca Google Drive (OCR) belum dapat dinyalakan otomatis" : "Pembaca Google Drive (OCR) belum aktif", `${d.sebab ? "Sebab: " + d.sebab + ". " : ""}${d.status === "dikembalikan" ? "Server sudah dikembalikan dan tetap berjalan. " : ""}${CARA_DRIVE}`);
+  return 0;
 }
 
 /** Jalur alur kerja GitHub. */
@@ -321,7 +416,7 @@ async function utama() {
     if (h.status === "sama") lapor("notice", `Server sudah versi ${h.versi}`, "Kode di Apps Script sama dengan kode di GitHub, tidak ada yang diubah.");
     else if (h.status === "diperbarui") lapor("notice", `Server diperbarui ke versi ${h.versi}`, `Sebelumnya: ${h.dari || "tidak menjawab"}. Dipasang sebagai versi ${h.nomor} pada alamat yang sama.`);
     else lapor("warning", `Server masih menjawab versi ${h.versi}`, `Versi ${berkas.versi} sudah dipasang (versi ${h.nomor}); biasanya terbaca dalam beberapa menit.`);
-    return 0;
+    return await laporDrive({ api, lapor, menunggu: h.status === "menunggu" });
   } catch (e) {
     lapor("error", "Server belum diperbarui", e?.message || String(e));
     return 1;

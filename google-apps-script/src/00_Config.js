@@ -5,7 +5,7 @@
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.12.1',
+  VERSI: '1.13.0',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
@@ -81,11 +81,12 @@ var SKEMA = {
     kunci: 'id',
     // cbt = mode Ujian CBT (token, satu soal per layar, simpan otomatis, pelanggaran, pemantauan pengawas).
     // bagian = [{nama, durasiMenit, ambang}] (subtes); waktuPerBagian = tiap bagian berwaktu sendiri & berurutan.
+    // berkasSumber = file PDF/Word yang dibaca menjadi soal; hanya untuk staf (bisa memuat kunci), tidak pernah dikirim ke siswa.
     kolom: ['id', 'kelasId', 'mapel', 'judul', 'deskripsi', 'tipe', 'mulai', 'tenggat', 'durasiMenit', 'kkm', 'acakSoal', 'tampilkanKunci', 'terbit', 'trainerId', 'dibuat', 'lampiran',
-      'cbt', 'token', 'acakOpsi', 'maksPelanggaran', 'minMenit', 'sembunyikanNilai', 'kunciPerangkat', 'bagian', 'waktuPerBagian'],
+      'cbt', 'token', 'acakOpsi', 'maksPelanggaran', 'minMenit', 'sembunyikanNilai', 'kunciPerangkat', 'bagian', 'waktuPerBagian', 'berkasSumber'],
     tipe: {
       mulai: 'ts', tenggat: 'ts', durasiMenit: 'num', kkm: 'num', acakSoal: 'bool', tampilkanKunci: 'bool', terbit: 'bool', dibuat: 'ts', lampiran: 'json',
-      cbt: 'bool', acakOpsi: 'bool', maksPelanggaran: 'num', minMenit: 'num', sembunyikanNilai: 'bool', kunciPerangkat: 'bool', bagian: 'json', waktuPerBagian: 'bool',
+      cbt: 'bool', acakOpsi: 'bool', maksPelanggaran: 'num', minMenit: 'num', sembunyikanNilai: 'bool', kunciPerangkat: 'bool', bagian: 'json', waktuPerBagian: 'bool', berkasSumber: 'json',
     },
   },
   Soal: {
@@ -93,8 +94,9 @@ var SKEMA = {
     // tipe: PG, PGK (pilihan ganda kompleks), BS (benar/salah per pernyataan), ISIAN (isian singkat), ESAI.
     // kunciJamak: PGK = [indeks benar], BS = [true/false per pernyataan], ISIAN = [jawaban yang diterima].
     // poinOpsi: PG dengan poin per pilihan (mis. TKP 1–5).
-    kolom: ['id', 'evaluasiId', 'urutan', 'tipe', 'pertanyaan', 'opsi', 'kunci', 'bobot', 'pembahasan', 'lampiran', 'bagian', 'kunciJamak', 'poinOpsi'],
-    tipe: { urutan: 'num', opsi: 'json', kunci: 'num', bobot: 'num', lampiran: 'json', kunciJamak: 'json', poinOpsi: 'json' },
+    // gambar = gambar tambahan [{fileId, namaFile, lebar}]; urutan [GAMBAR n] di teks = lampiran bergambar (bila ada) lalu gambar.
+    kolom: ['id', 'evaluasiId', 'urutan', 'tipe', 'pertanyaan', 'opsi', 'kunci', 'bobot', 'pembahasan', 'lampiran', 'bagian', 'kunciJamak', 'poinOpsi', 'gambar'],
+    tipe: { urutan: 'num', opsi: 'json', kunci: 'num', bobot: 'num', lampiran: 'json', kunciJamak: 'json', poinOpsi: 'json', gambar: 'json' },
   },
   Jawaban: {
     kunci: 'id',

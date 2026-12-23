@@ -54,6 +54,19 @@
     return new Promise(function (ok, gagal) { kirim(fn, args, ok, gagal); });
   };
 
+  // Gambar soal yang diunggah hanya ada di memori simulasi, bukan di Google Drive: diambil dari worker saat <img> gagal.
+  var gambarSim = {};
+  document.addEventListener('error', function (e) {
+    var img = e.target;
+    var m = img && img.tagName === 'IMG' && /^https:\/\/drive\.google\.com\/thumbnail\?id=(fl\d+)/.exec(img.src || '');
+    if (!m) return;
+    e.stopImmediatePropagation();
+    gambarSim[m[1]] = gambarSim[m[1]] || panggil('__isi', m[1]).then(function (f) {
+      return f ? URL.createObjectURL(new Blob([f.bytes], { type: f.mime })) : 'data:,';
+    });
+    gambarSim[m[1]].then(function (url) { img.src = url; });
+  }, true);
+
   // ------------------------------------------------------------------ Panel simulasi
   var AKUN = [
     { peran: 'Admin', u: 'admin', p: 'admin123', ket: 'Kelas, ruang, jadwal bergiliran & permintaan PTS' },
@@ -108,6 +121,7 @@
       ['Trainer', 'Sebagai Mr. Asmar: <b>Materi → ✏️ Ubah</b> pada "Ringkasan Bab Eksponen" membuka halaman <b>Ubah materi</b>. Ubah isinya, centang <b>Beri tahu siswa</b>, lalu <b>Simpan perubahan</b>. Menu <b>Lainnya ▾</b> berisi Terbitkan/Jadikan draf, <b>Salin ke kelas lain</b>, dan Hapus.'],
       ['Trainer', 'Masuk sebagai Mr. Asmar. <b>Evaluasi → Hasil</b> pada Kuis Eksponen: statistik, analisis butir, beri skor esai. <b>Buat evaluasi</b>: lampirkan file jenis apa saja (PDF, audio, GeoGebra, ZIP…).'],
       ['Siswa', 'Masuk sebagai Dinda: <b>Evaluasi → Try Out SKD #1</b> (Ujian CBT). Isi token <b>SKD2026</b>, lalu kerjakan: satu soal per layar, <b>☰ Soal</b> untuk panel nomor, <b>Ragu-ragu</b>, ukuran huruf, dan sisa waktu. Pindah tab sebentar untuk melihat peringatan pelanggaran. Setelah <b>Selesai ujian</b>, skor per bagian (TWK/TIU/TKP) dan ambang batas tampil.'],
+      ['Trainer', 'Sebagai Mr. Asmar: <b>Evaluasi → ⚡ CBT otomatis dari file soal → Pilih file soal</b>, lalu pilih naskah soal Word (.docx atau .doc) atau Excel milik Anda. Soal, pilihan, kunci, dan gambarnya langsung menjadi CBT. Coba juga <b>👁 Tampilan siswa</b>, <b>🔑 Isi kunci sekaligus</b>, dan <b>⚡ Jadikan CBT</b> pada tugas yang berlampiran. (PDF, foto, dan hasil scan dibaca di aplikasi sungguhan.)'],
       ['Admin', '<b>Evaluasi → Pantau</b> pada Try Out SKD #1: token besar untuk ditayangkan, jumlah peserta per status, progres & sisa waktu tiap siswa, catatan keluar halaman, serta tombol <b>Buka kunci</b>, <b>Pindah perangkat</b>, <b>+ Waktu</b>, <b>Akhiri</b>. <b>Hasil</b>: skor Galih per bagian & status lolos ambang batas.'],
       ['Trainer', 'Sebagai Mr. Asmar: <b>Evaluasi → Mini Try Out UTBK</b> memakai <b>waktu per bagian</b> (Penalaran Umum lalu Pengetahuan Kuantitatif) dan nilai disembunyikan. Masuk sebagai Rizky (token <b>UTBK01</b>) untuk mencoba, lalu di <b>Hasil</b> klik <b>Umumkan nilai</b>. <b>Buat evaluasi → Ujian CBT → Tempel soal → Lihat contoh</b> menampilkan format soal PG, PG kompleks, Benar/Salah, isian, dan poin TKP.'],
       ['Admin', '<b>WhatsApp</b>: grup X/XI/XII Reguler tersambung ke gateway tiruan; Kotak keluar berisi konfirmasi PTS pribadi ke Rizky. Untuk Persiapan Kedinasan, klik <b>Ambil daftar grup</b>, pilih grupnya, <b>Simpan</b>, lalu <b>Uji</b>.'],

@@ -13,13 +13,19 @@ export const MANIFES_LAMA = {
   runtimeVersion: "V8",
   webapp: { executeAs: "USER_DEPLOYING", access: "ANYONE_ANONYMOUS" },
 };
+/** Manifes bawaan repositori: layanan Drive belum pernah ditambahkan. */
+export const MANIFES_TANPA_DRIVE = { timeZone: "Asia/Makassar", exceptionLogging: "STACKDRIVER", runtimeVersion: "V8", webapp: MANIFES_LAMA.webapp };
 export const berkasProyek = (versi, manifes = MANIFES_LAMA) => [
   { name: "appsscript", type: "JSON", source: JSON.stringify(manifes) },
   { name: "Kode", type: "SERVER_JS", source: `var VERSI = '${versi}';` },
   { name: "Index", type: "HTML", source: `<p>${versi}</p>` },
 ];
 
-/** opsi: { sekarang, terpasang, apiMati, lingkup, izinHabis, rusakSetelahPasang, lambat, milik } */
+/**
+ * opsi: { sekarang, terpasang, apiMati, lingkup, izinHabis, rusakSetelahPasang, lambat, milik }
+ * Pembaca Google Drive: lapor (server mengenal app.info {layanan}), driveNyala ("manual" = API sudah aktif tanpa layanan,
+ * angka = API menyala setelah sekian pertanyaan sejak layanannya terpasang, false = tidak pernah), rusakDenganDrive.
+ */
 export function buatTiruan(opsi = {}) {
   const terpasang = opsi.terpasang || berkasProyek("1.0.0");
   const t = {
@@ -33,6 +39,7 @@ export function buatTiruan(opsi = {}) {
     lingkup: opsi.lingkup || SCOPE,
     tulis: [],
     sisaLambat: opsi.lambat || 0,
+    tanyaDrive: 0,
   };
   t.ambil = async (url, o = {}) => {
     const u = new URL(url);
@@ -53,7 +60,15 @@ export function buatTiruan(opsi = {}) {
       if (opsi.rusakSetelahPasang && n !== 7) return jawab(200, "<html>Error</html>");
       if (opsi.rusakDariAwal) return jawab(500, "<html>Error</html>");
       const kode = t.versi[n].find((f) => f.name === "Kode").source;
-      return jawab(200, { ok: true, data: { versi: /VERSI = '([\d.]+)'/.exec(kode)[1], nama: "Uji" } });
+      const data = { versi: /VERSI = '([\d.]+)'/.exec(kode)[1], nama: "Uji" };
+      const manifes = JSON.parse(t.versi[n].find((f) => f.name === "appsscript").source);
+      const terpasang = (manifes.dependencies?.enabledAdvancedServices || []).some((x) => x.serviceId === "drive");
+      if (terpasang && opsi.rusakDenganDrive) return jawab(200, "<html>Authorization is required to perform that action.</html>");
+      if (opsi.lapor && JSON.parse(o.body).payload?.layanan === true) {
+        if (terpasang) t.tanyaDrive++;
+        data.drive = { terpasang, aktif: opsi.driveNyala === "manual" || (terpasang && typeof opsi.driveNyala === "number" && t.tanyaDrive > opsi.driveNyala) };
+      }
+      return jawab(200, { ok: true, data });
     }
     if (u.host !== "script.googleapis.com") throw new Error("host tak terduga " + u.host);
     if (o.headers?.Authorization !== "Bearer akses-1") return galat(401, "Request had invalid authentication credentials.");
@@ -79,6 +94,9 @@ export function buatTiruan(opsi = {}) {
       if (metode === "PUT") t.isi = isi.files;
       const n = u.searchParams.get("versionNumber");
       return jawab(200, { scriptId: ID_PROYEK, files: n ? t.versi[n] : t.isi });
+    }
+    if (jalur === "/versions" && metode === "GET") {
+      return jawab(200, { versions: Object.keys(t.versi).map((n) => ({ versionNumber: Number(n), description: t.ket[n] })).reverse() });
     }
     if (jalur === "/versions" && metode === "POST") {
       if (opsi.versiPenuh) return galat(400, "Cannot create more versions: limit exceeded for this script.");

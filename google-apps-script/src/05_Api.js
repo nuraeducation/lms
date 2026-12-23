@@ -77,7 +77,10 @@ function daftarRute_() {
     'trainer.evaluasi.hasil': { peran: STAF, fn: trainerEvaluasiHasil_ },
     'trainer.evaluasi.ekspor': { peran: STAF, tulis: true, fn: trainerEvaluasiEkspor_ },
     'trainer.evaluasi.umumkan': { peran: STAF, tulis: true, fn: trainerEvaluasiUmumkan_ },
+    'trainer.evaluasi.berkas': { peran: STAF, fn: trainerEvaluasiBerkas_ },
     'trainer.soal.konversi': { peran: STAF, fn: trainerSoalKonversi_ },
+    'trainer.soal.gambar': { peran: STAF, fn: trainerSoalGambar_ },
+    'trainer.soal.layanan': { peran: STAF, fn: trainerSoalLayanan_ },
     'trainer.cbt.pantau': { peran: STAF, fn: trainerCbtPantau_ },
     'trainer.cbt.aksi': { peran: STAF, tulis: true, fn: trainerCbtAksi_ },
     'trainer.cbt.akhiriSemua': { peran: STAF, tulis: true, fn: trainerCbtAkhiriSemua_ },
@@ -196,9 +199,10 @@ function jsonAman_(data) {
   return JSON.parse(JSON.stringify(data, function (k, v) { return k === '_row' ? undefined : v; }));
 }
 
-function apiInfo_() {
+/** payload {layanan: true}: sertakan keadaan pembaca Google Drive (dipakai pembaruan server otomatis). */
+function apiInfo_(ctx) {
   var p = pengaturanSemua_();
-  return {
+  var info = {
     nama: p.namaLembaga,
     zonaWaktu: zonaWaktu_(),
     hariIni: hariIni_(),
@@ -206,6 +210,11 @@ function apiInfo_() {
     ekstensiDiblokir: p.ekstensiDiblokir,
     mapelReguler: MAPEL_REGULER,
   };
+  if (ctx && ctx.payload && ctx.payload.layanan === true) {
+    var s = statusDrive_();
+    info.drive = { terpasang: s.terpasang, aktif: s.aktif };
+  }
+  return info;
 }
 
 function profilSimpan_(ctx) {
@@ -316,8 +325,9 @@ function mimeSah_(mime) {
  * Simpan unggahan ke Drive. file = {nama, mime, data(base64)} untuk file kecil (sekali kirim), atau
  * {fileId} untuk file besar yang sudah diunggah bertahap (lihat 17_UnggahBertahap.js); syarat = {user, untuk, evaluasiId}.
  * Semua jenis file & ukuran diterima, kecuali ekstensi yang diblokir admin di Pengaturan.
+ * privat = file khusus staf (file sumber soal): tidak dibagikan lewat tautan.
  */
-function simpanFile_(file, subfolder, syarat) {
+function simpanFile_(file, subfolder, syarat, privat) {
   file = file || {};
   if (file.fileId && syarat) {
     var cek = { untuk: syarat.untuk };
@@ -332,13 +342,17 @@ function simpanFile_(file, subfolder, syarat) {
   var bytes = Utilities.base64Decode(data);
   var blob = Utilities.newBlob(bytes, mime, nama);
   var f = folderAplikasi_(subfolder).createFile(blob);
+  if (!privat) bagikanFile_(f);
+  return { fileId: f.getId(), url: 'https://drive.google.com/file/d/' + f.getId() + '/view', namaFile: nama, ukuran: bytes.length, mime: mime };
+}
+
+/** Siswa tidak memakai akun Google, jadi file untuk siswa dibagikan "siapa saja yang memiliki tautan". */
+function bagikanFile_(f) {
   try {
-    // Siswa tidak memakai akun Google, jadi file dibagikan "siapa saja yang memiliki tautan".
     f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   } catch (e) {
     console.warn('Tidak dapat membagikan file dengan tautan (kebijakan domain?): ' + e);
   }
-  return { fileId: f.getId(), url: 'https://drive.google.com/file/d/' + f.getId() + '/view', namaFile: nama, ukuran: bytes.length, mime: mime };
 }
 
 var JAM_UNGGAHAN_SEMENTARA = 6;
@@ -347,15 +361,15 @@ var JAM_UNGGAHAN_SEMENTARA = 6;
  * Unggah satu lampiran lebih dulu (sebelum formulir disimpan), agar banyak file dapat dilampirkan
  * tanpa satu permintaan yang terlalu besar. Bukti unggahan disimpan sementara di cache dan diperiksa
  * saat formulir disimpan, sehingga pengguna hanya dapat melampirkan file yang ia unggah sendiri.
- *   payload: {file, untuk: 'EVALUASI'|'ESAI', evaluasiId?}
+ *   payload: {file, untuk: 'EVALUASI'|'SUMBER'|'ESAI', evaluasiId?} (SUMBER = file sumber soal, khusus staf)
  */
 function fileUnggah_(ctx) {
   var p = ctx.payload;
   var user = ctx.user;
-  var untuk = vPilihan_(p.untuk, ['EVALUASI', 'ESAI'], 'Tujuan unggahan');
-  var folder = 'Lampiran Evaluasi';
+  var untuk = vPilihan_(p.untuk, ['EVALUASI', 'SUMBER', 'ESAI'], 'Tujuan unggahan');
+  var folder = TUJUAN_UNGGAH[untuk];
   var evaluasiId = '';
-  if (untuk === 'EVALUASI') {
+  if (untuk !== 'ESAI') {
     if (user.peran === PERAN.SISWA) gagal_('Anda tidak memiliki akses ke fitur ini.');
     if (!kelasAksesStaf_(user).length) gagal_('Anda belum memiliki kelas.');
   } else {
@@ -364,14 +378,16 @@ function fileUnggah_(ctx) {
     var j = jawabanSiswa_(ev.id, user.id);
     if (ev.tipe !== 'KUIS' || !j || j.status !== 'DIKERJAKAN') gagal_('Kuis tidak sedang dikerjakan.');
     evaluasiId = ev.id;
-    folder = 'Jawaban Siswa';
   }
-  var f = simpanFile_(p.file, folder);
+  return catatUnggahan_(simpanFile_(p.file, folder, null, untuk === 'SUMBER'), user, untuk, evaluasiId);
+}
+/** Catat unggahan yang belum dipakai formulir (lihat lampiranSah_) → metadata lampiran. */
+function catatUnggahan_(f, user, untuk, evaluasiId) {
   var meta = { fileId: f.fileId, namaFile: f.namaFile, ukuran: f.ukuran, mime: f.mime };
   try {
     CacheService.getScriptCache().put(
       'unggah:' + f.fileId,
-      JSON.stringify(Object.assign({ userId: user.id, untuk: untuk, evaluasiId: evaluasiId }, meta)),
+      JSON.stringify(Object.assign({ userId: user.id, untuk: untuk, evaluasiId: evaluasiId || '' }, meta)),
       JAM_UNGGAHAN_SEMENTARA * 3600,
     );
   } catch (e) {

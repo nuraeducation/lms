@@ -35,9 +35,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Tes server (logika, API, bundel, fitur)
+      - name: Tes server (logika, API, bundel, fitur, CBT)
         working-directory: google-apps-script
-        run: node tools/build.mjs && node --test --test-concurrency=1 tests/logic.test.mjs tests/api.test.mjs tests/bundle.test.mjs tests/fitur.test.mjs tests/nura.test.mjs
+        run: node tools/build.mjs && node --test --test-concurrency=1 tests/logic.test.mjs tests/api.test.mjs tests/bundle.test.mjs tests/fitur.test.mjs tests/nura.test.mjs tests/cbt.test.mjs tests/impor-soal.test.mjs tests/cbt-otomatis.test.mjs
       - name: Peringatan bila alamat server belum diisi
         if: vars.NURA_API_URL == ''
         run: echo "::warning title=NURA_API_URL belum diisi::Halaman tetap terbit, tetapi hanya menampilkan petunjuk. Isi variabel NURA_API_URL (URL aplikasi web Apps Script yang berakhiran /exec) di Settings → Secrets and variables → Actions → Variables, lalu jalankan ulang alur kerja ini."

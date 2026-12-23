@@ -137,13 +137,14 @@ describe("Ujian CBT (E2E)", () => {
     const jawab = {
       Pancasila: async () => sp.locator(".cbt-jawab .opt", { hasText: "18 Agustus" }).click(),
       prima: async () => {
-        await sp.locator(".cbt-jawab .opt", { hasText: /^\s*[A-D]\.\s*2\s*$/ }).click();
-        await sp.locator(".cbt-jawab .opt", { hasText: /^\s*[A-D]\.\s*5\s*$/ }).click();
+        await sp.locator(".cbt-jawab .opt", { hasText: /^\s*[A-D]\s*2\s*$/ }).click();
+        await sp.locator(".cbt-jawab .opt", { hasText: /^\s*[A-D]\s*5\s*$/ }).click();
       },
       "benar atau salah": async () => {
-        const rows = sp.locator(".cbt-jawab tbody tr");
-        await rows.nth(0).locator("input").nth(0).check();
-        await rows.nth(1).locator("input").nth(1).check();
+        const baris = sp.locator(".cbt-jawab .bs-baris");
+        await baris.nth(0).locator(".benar").click();
+        await baris.nth(1).locator(".salah").click();
+        assert.deepEqual(await baris.locator("input:checked").evaluateAll((x) => x.map((y) => y.value)), ["true", "false"]);
       },
       "1.200": async () => sp.locator(".cbt-jawab input").fill("300"),
       "Rekan kerja": async () => sp.locator(".cbt-jawab .opt", { hasText: "Menawarkan bantuan" }).click(),

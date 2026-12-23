@@ -96,13 +96,13 @@ describe("UI fitur lampiran & WhatsApp (E2E)", () => {
     await page.click("#add-esai");
     await page.locator("#daftar-soal .q textarea").first().fill("Jelaskan arti grafik pada gambar!");
     await page.setInputFiles("#daftar-soal [data-lamp-soal]", { name: "grafik.png", mimeType: "image/png", buffer: PNG });
-    await page.locator("#daftar-soal .lamp", { hasText: "grafik.png" }).waitFor();
+    await page.locator("#daftar-soal .item-gambar", { hasText: "grafik.png" }).waitFor();
     await page.check("#form-atur [name=terbit]");
     await foto(page, "21-trainer-lampiran");
     await page.click("#form-atur button[type=submit]");
     await toast(page, /Evaluasi disimpan/);
     await page.getByRole("heading", { name: "Ubah evaluasi" }).waitFor();
-    await page.locator("#daftar-soal .lamp", { hasText: "grafik.png" }).waitFor();
+    await page.locator("#daftar-soal .item-gambar", { hasText: "grafik.png" }).waitFor();
     assert.deepEqual(page.errors, []);
     await page.close();
   });
@@ -120,7 +120,7 @@ describe("UI fitur lampiran & WhatsApp (E2E)", () => {
     await page.click("#mulai");
     await tombolModal(page, "Mulai");
     await page.locator("#form-kuis").waitFor();
-    await page.locator(".q .lamp", { hasText: "grafik.png" }).waitFor();
+    await page.locator(".q .gbr img").first().waitFor({ state: "attached" }); // gambar tampil di dalam soal
     await page.setInputFiles("[data-unggah-esai]", { name: "jawaban-ahmad.jpg", mimeType: "image/jpeg", buffer: Buffer.from("jpeg") });
     await page.locator(".q", { hasText: "jawaban-ahmad.jpg" }).waitFor();
     assert.equal(await page.locator("#terjawab").innerText(), "1", "file dihitung sebagai jawaban");

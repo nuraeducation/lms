@@ -295,6 +295,10 @@ export function createGas(options = {}) {
   const toSigned = (buf) => vmArray(Array.from(buf, (b) => (b > 127 ? b - 256 : b)));
   // Teks (UTF-8) atau Byte[] Apps Script (bertanda -128..127) → Buffer.
   const keBuffer = (v) => (v !== null && typeof v === "object" && typeof v.length === "number" ? Buffer.from(Array.from(v, (x) => x & 255)) : Buffer.from(String(v), "utf8"));
+  const buatBlob = (bytes, mime, name) => {
+    const b = { bytes, mime, name, getBytes: () => b.bytes, getContentType: () => b.mime, getName: () => b.name, setName: (n) => ((b.name = n), b) };
+    return b;
+  };
   const Utilities = {
     DigestAlgorithm: { SHA_256: "sha256" },
     Charset: { UTF_8: "utf8" },
@@ -306,7 +310,7 @@ export function createGas(options = {}) {
     base64Encode: (b) => Buffer.from(typeof b === "string" ? Buffer.from(b, "utf8") : Array.from(b, (x) => x & 255)).toString("base64"),
     newBlob: (bytes, mime, name) => {
       if (typeof bytes === "string") bytes = toSigned(Buffer.from(bytes, "utf8"));
-      return { bytes, mime, name, getBytes: () => bytes };
+      return buatBlob(bytes, mime, name);
     },
     sleep: () => {},
   };
@@ -324,7 +328,8 @@ export function createGas(options = {}) {
   // Tiruan Google Drive API v3 (konversi file soal): unggahan multipart dikonversi menjadi .docx.
   // Isi PDF/gambar tiruan dianggap teks biasa; file .docx diteruskan apa adanya.
   // Unggahan bertahap (resumable): sesi → {meta, total, data[]}; eksporMaks meniru batas ekspor 10 MB Google.
-  const driveApi = { aktif: true, dokumen: new Map(), permintaan: [], dihapus: [], sesi: new Map(), eksporMaks: 10 * 1024 * 1024, isiFile: new Map() };
+  // driveApi.ocr(nama, buf) (opsional): teks yang "terbaca" dari foto/halaman hasil scan.
+  const driveApi = { aktif: true, ocr: null, dokumen: new Map(), permintaan: [], dihapus: [], sesi: new Map(), eksporMaks: 10 * 1024 * 1024, isiFile: new Map(), blobMaks: 50 * 1024 * 1024 };
   const balasDrive = (url, opsi) => {
     const req = { url, method: String(opsi.method || "get").toLowerCase(), headers: { ...(opsi.headers || {}) } };
     driveApi.permintaan.push(req);
@@ -338,7 +343,7 @@ export function createGas(options = {}) {
     const konversiDok = (meta, buf) => {
       const id = "gdoc" + driveApi.dokumen.size + "_" + crypto.randomBytes(3).toString("hex");
       const pk = buf.subarray(0, 2).toString("latin1") === "PK";
-      const teks = pk ? "(isi dokumen Word)" : buf.toString("utf8");
+      const teks = pk ? "(isi dokumen Word)" : driveApi.ocr ? driveApi.ocr(meta.name, buf) : buf.toString("utf8");
       driveApi.dokumen.set(id, { docx: pk ? Buffer.from(buf) : docxDariTeks(teks), teks });
       return id;
     };
@@ -407,6 +412,13 @@ export function createGas(options = {}) {
         return jawab(403, { error: { code: 403, message: "This file is too large to be exported.", errors: [{ reason: "exportSizeLimitExceeded" }] } });
       }
       return jawab(200, "", doc.docx);
+    }
+    if (/\/drive\/v3\/about\?fields=kind$/.test(url)) return jawab(200, { kind: "drive#about" });
+    if ((m = /\/drive\/v3\/files\/([^/?]+)\?alt=media/.exec(url))) {
+      const isi = driveApi.isiFile.get(decodeURIComponent(m[1]));
+      const r = /^bytes=(\d+)-(\d+)$/.exec(req.headers.Range || "");
+      if (!isi) return jawab(404, { error: { code: 404, message: "File not found" } });
+      return r ? jawab(206, "", isi.subarray(+r[1], +r[2] + 1)) : jawab(200, "", isi);
     }
     if ((m = /\/drive\/v3\/files\/([^/?]+)$/.exec(url)) && req.method === "delete") {
       const id = decodeURIComponent(m[1]);
@@ -515,7 +527,7 @@ export function createGas(options = {}) {
       const r = wa.balas(req);
       if (r instanceof Error) throw r;
       const teks = typeof r.isi === "string" ? r.isi : JSON.stringify(r.isi);
-      return { getResponseCode: () => r.kode, getContentText: () => teks };
+      return { getResponseCode: () => r.kode, getContentText: () => teks, getBlob: () => buatBlob(toSigned(r.bytes || Buffer.from(teks)), r.mime || "text/plain", "unduhan") };
     },
   };
   const users = { active: options.activeUser ?? "pemilik@contoh.id", effective: "pemilik@contoh.id" };
@@ -542,7 +554,12 @@ export function createGas(options = {}) {
         return { hasNext: () => i < list.length, next: () => list[i++] };
       },
       createFolder: (n) => makeFolder(n, id),
-      createFile: (blob) => makeFile(blob.name, blob.bytes.length, id),
+      createFile: (blob) => {
+        const f = makeFile(blob.name, blob.bytes.length, id);
+        f.mime = blob.mime;
+        driveApi.isiFile.set(f.id, keBuffer(blob.bytes));
+        return f;
+      },
     };
     folders.set(id, f);
     return f;
@@ -557,8 +574,27 @@ export function createGas(options = {}) {
       trashed: false,
       sharing: null,
       getId: () => id,
+      getName: () => f.name,
+      getSize: () => f.size,
+      getMimeType: () => f.mime || "application/octet-stream",
       getUrl: () => "https://drive.google.com/file/d/" + id + "/view",
-      setSharing: (a, p) => (f.sharing = a + "/" + p),
+      // Seperti DriveApp aslinya: Permission.NONE hanya sah bersama Access.ANYONE.
+      setSharing: (a, p) => {
+        if (!a || !p || (p === "NONE" && a !== "ANYONE")) throw new Error("Invalid argument: permissionType");
+        f.sharing = a === "PRIVATE" ? null : a + "/" + p;
+        return f;
+      },
+      getBlob: () => {
+        const isi = driveApi.isiFile.get(f.id) || Buffer.alloc(0);
+        if (isi.length > driveApi.blobMaks) throw new Error("File " + f.name + " exceeds the maximum file size.");
+        return buatBlob(toSigned(isi), f.getMimeType(), f.name);
+      },
+      makeCopy: (nama, folder) => {
+        const c = makeFile(nama || "Salinan " + f.name, f.size, folder ? folder.getId() : f.folderId);
+        c.mime = f.mime;
+        driveApi.isiFile.set(c.id, driveApi.isiFile.get(f.id) || Buffer.alloc(0));
+        return c;
+      },
       setTrashed: (t) => (f.trashed = t),
       moveTo: (folder) => (f.folderId = folder.getId()),
       getEditors: () => vmArray([]),
@@ -568,8 +604,8 @@ export function createGas(options = {}) {
     return f;
   }
   const DriveApp = {
-    Access: { ANYONE_WITH_LINK: "ANYONE_WITH_LINK" },
-    Permission: { VIEW: "VIEW" },
+    Access: { ANYONE: "ANYONE", ANYONE_WITH_LINK: "ANYONE_WITH_LINK", PRIVATE: "PRIVATE" },
+    Permission: { VIEW: "VIEW", EDIT: "EDIT", NONE: "NONE" },
     createFolder: (n) => makeFolder(n, null),
     getFolderById: (id) => {
       if (!folders.has(id)) throw new Error("Folder tidak ditemukan");

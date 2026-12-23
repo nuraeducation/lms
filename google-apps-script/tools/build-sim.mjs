@@ -45,7 +45,8 @@ const html = baca("dist/Index.html").replace(
     gaya +
     '\n    <script type="text/plain" id="kode-server">' +
     worker +
-    "</script>\n    <script>" +
+    // Satu file tanpa internet: pustaka pembaca PDF & rumus tidak ikut (rumus tampil sebagai teks yang tetap terbaca).
+    "</script>\n    <script>window.NURA_PUSTAKA = '';\n" +
     baca("sim/sim-client.js") +
     "</script>",
 );

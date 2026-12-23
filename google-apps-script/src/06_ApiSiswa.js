@@ -117,6 +117,7 @@ function skorBagian_(ev, soal, jawaban) {
   return {
     poin: hasil.poin,
     total: hasil.total,
+    rekap: hasil.rekap,
     bagian: daftar.length > 1 || (daftar[0] && daftar[0].nama) ? daftar : [],
     lulusAmbang: adaAmbang ? daftar.every(function (b) { return b.lulus !== false; }) : null,
   };
@@ -162,6 +163,11 @@ function soalUntukSiswa_(soal, ev, jawaban, tampilkanKunci, opts) {
       lampiran: q.lampiran || null,
       bagian: nb,
     };
+    var gambar = tampilkanKunci ? logicGambarSoal_(q) : logicGambarTanpaPembahasan_(q);
+    if (gambar.length) {
+      o.daftarGambar = gambar;
+      if (gambar[0] === null && logicFileGambar_(q.lampiran)) o.lampiran = null;
+    }
     if (ev.acakOpsi && jawaban && (o.tipe === 'PG' || o.tipe === 'PGK') && o.opsi.length > 1) {
       o.urutOpsi = logicShuffle_(o.opsi.map(function (x, k) { return k; }), jawaban.id + ':' + q.id);
     }

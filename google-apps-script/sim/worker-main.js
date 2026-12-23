@@ -57,6 +57,10 @@ self.onmessage = function (e) {
       var f = SIM.files[m.args[0]];
       return balas({ result: f ? { nama: f.name, ukuran: f.size, dibuang: f.trashed } : null });
     }
+    if (m.fn === '__isi') {
+      var x = SIM.files[m.args[0]];
+      return balas({ result: x && x.bytes.length ? { mime: x.mime, bytes: new Uint8Array(x.bytes) } : null });
+    }
     if (m.fn !== 'api') throw new Error('Script function not found: ' + m.fn);
     balas({ result: G.call(m.args[0].action, m.args[0].token, m.args[0].payload) });
   } catch (err) {

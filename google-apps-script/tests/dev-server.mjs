@@ -3,11 +3,19 @@
  * google.script.run.api(...) ke kode server Apps Script yang berjalan di atas Google tiruan.
  *   node tests/dev-server.mjs [port]
  */
+import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { createGas } from "./harness.mjs";
 import { seedDemo } from "./demo-data.mjs";
 
+/** Pustaka pihak ketiga (pdf.js, KaTeX) yang di situs LMS berada di folder pustaka/. */
+const PUSTAKA = path.join(path.dirname(fileURLToPath(import.meta.url)), "../pages/pustaka");
+const JENIS = { ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".woff2": "font/woff2" };
+
 const SHIM = `<script>
+window.NURA_PUSTAKA = '/pustaka/';
 (function () {
   function runner(ok, fail) {
     return new Proxy({}, {
@@ -72,6 +80,13 @@ export function startDevServer({ port = 0, seed = true } = {}) {
       const html = out.getContent().replace("<head>", "<head>" + SHIM).replace("<title>", "<title>").replace("</head>", "<title>" + out.title + "</title></head>");
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       res.end(html);
+      return;
+    }
+    const pustaka = req.method === "GET" && /^\/pustaka\/([A-Za-z0-9_./-]+)$/.exec(req.url);
+    const berkas = pustaka && !pustaka[1].includes("..") ? path.join(PUSTAKA, pustaka[1]) : "";
+    if (berkas && fs.existsSync(berkas) && fs.statSync(berkas).isFile()) {
+      res.writeHead(200, { "Content-Type": JENIS[path.extname(berkas)] || "application/octet-stream" });
+      res.end(fs.readFileSync(berkas));
       return;
     }
     res.writeHead(404);

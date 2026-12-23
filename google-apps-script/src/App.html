@@ -83,7 +83,7 @@ function rpc(action, payload) {
  * Apps Script baru ikut berubah setelah admin menempel kode baru DAN menerapkan versi baru.
  * Nilai ini harus sama dengan package.json & APP.VERSI (diperiksa tes bundel).
  */
-var VERSI_TAMPILAN = '1.12.1';
+var VERSI_TAMPILAN = '1.13.0';
 
 /** Bandingkan dua versi "1.8.0": hasil -1, 0, atau 1. */
 function bandingVersi(a, b) {
@@ -114,6 +114,7 @@ var FITUR_VERSI = [
 var FITUR_TAMBAHAN = [
   ['1.11.0', 'notifikasi push saat LMS ditutup (iPhone dari Layar Utama, Chrome, Edge, Firefox)'],
   ['1.12.0', 'notifikasi yang langsung tiba di aplikasi Android dan iPhone beserta isi pesannya; pesan terjadwal dan pengingat les tepat waktu'],
+  ['1.13.0', 'soal CBT dengan banyak gambar, tombol "Jadikan CBT" untuk file soal yang sudah diunggah, dan penyimpanan file asli soal khusus staf'],
 ];
 /** Versi server terendah agar LMS berjalan normal dengan tampilan ini (perubahan tampilan saja tidak menuntut server baru). */
 var SERVER_MINIMAL = FITUR_VERSI[FITUR_VERSI.length - 1][0];
@@ -200,7 +201,7 @@ function bannerPerbaruiApk() {
 function infoServerLama(pesan) {
   var m = modal({
     judul: 'Server LMS perlu diperbarui',
-    isi: (pesan ? '<p>' + esc(pesan) + '</p>' : '<p>Server LMS masih versi <b>' + esc(S.info.versi) + '</b>, sedangkan tampilan ini versi <b>' + VERSI_TAMPILAN + '</b>. Langkah berikut dilakukan oleh pengelola Apps Script (pemilik Spreadsheet database):</p>') +
+    isi: (pesan ? '<p style="margin-bottom:12px">' + esc(pesan) + '</p>' : '<p style="margin-bottom:12px">Server LMS masih versi <b>' + esc(S.info.versi) + '</b>, sedangkan tampilan ini versi <b>' + VERSI_TAMPILAN + '</b>. Langkah berikut dilakukan oleh pengelola Apps Script (pemilik Spreadsheet database):</p>') +
       langkahPerbaruiDariHp() +
       '<details class="cara-manual"><summary>Cara manual: salin-tempel kode (lebih mudah di laptop)</summary>' + langkahPerbaruiServer() + '</details>',
     lebar: true,
@@ -454,7 +455,7 @@ function jenisFile(l) {
 var IKON_FILE = { gambar: '🖼️', audio: '🎧', video: '🎬', pdf: '📄', lain: '📎' };
 
 /**
- * Tampilan satu lampiran. opts.pratinjau = tampilkan gambar/pemutar langsung di halaman.
+ * Tampilan satu lampiran. opts.pratinjau = tampilkan gambar/pemutar langsung di halaman; opts.aksi = tombol tambahan (HTML).
  * File lain tampil sebagai kartu dengan tombol Buka & Unduh (pratinjau Google Drive).
  */
 function lampiranHtml(l, opts) {
@@ -470,7 +471,7 @@ function lampiranHtml(l, opts) {
   return html + '<div class="lamp"><span class="lamp-ikon">' + IKON_FILE[jenis] + '</span><span class="grow"><b>' + esc(l.namaFile || 'Lampiran') + '</b>' +
     (l.ukuran ? ' <span class="muted small">' + ukuranTeks(l.ukuran) + '</span>' : '') + '</span>' +
     '<a class="btn sm sec" href="' + esc(urlDrive(l.fileId)) + '" target="_blank" rel="noopener">Buka</a>' +
-    '<a class="btn sm out" href="' + esc(urlUnduh(l.fileId)) + '" target="_blank" rel="noopener">Unduh</a>' +
+    '<a class="btn sm out" href="' + esc(urlUnduh(l.fileId)) + '" target="_blank" rel="noopener">Unduh</a>' + (opts.aksi || '') +
     (opts.hapus !== undefined ? '<button type="button" class="btn icon sm ghost" data-hapus-lamp="' + esc(opts.hapus) + '" title="Lepas lampiran" style="color:var(--danger)">✕</button>' : '') + '</div>';
 }
 
@@ -488,17 +489,10 @@ function lampiranUjianHtml(l) {
   return '<div class="embed' + (jenis === 'audio' ? ' audio' : jenis === 'video' ? '' : ' dok') + '"><iframe src="https://drive.google.com/file/d/' + id + '/preview" allow="autoplay"></iframe></div>' +
     '<div class="muted small">' + IKON_FILE[jenis] + ' ' + esc(l.namaFile || 'Lampiran') + '</div>';
 }
-function pasangZoom(root) {
-  $all('[data-zoom]', root).forEach(function (b) {
-    b.onclick = function () {
-      modal({ judul: 'Gambar', lebar: true, isi: '<img class="zoom-besar" alt="" src="https://drive.google.com/thumbnail?id=' + encodeURIComponent(b.dataset.zoom) + '&sz=w2400">' });
-    };
-  });
-}
 
 /**
  * Pasang tombol "Tambah file" yang mengunggah banyak file satu per satu.
- * selesai(meta) dipanggil untuk setiap file yang berhasil diunggah.
+ * selesai(meta, file) dipanggil untuk setiap file yang berhasil diunggah; opts.akhir([meta]) setelah semuanya selesai.
  */
 function pasangUnggahBanyak(input, untuk, evaluasiId, selesai, opts) {
   opts = opts || {};
@@ -509,15 +503,16 @@ function pasangUnggahBanyak(input, untuk, evaluasiId, selesai, opts) {
     var label = opts.label;
     var asli = label ? label.innerHTML : '';
     var urut = Promise.resolve();
+    var jadi = [];
     daftar.forEach(function (f, i) {
       urut = urut.then(function () {
         var awalan = 'Mengunggah ' + (daftar.length > 1 ? (i + 1) + '/' + daftar.length + ' ' : '');
         if (label) label.innerHTML = awalan + '…';
         var kabar = function (persen) { if (label) label.innerHTML = esc(awalan + persen + '%…'); };
-        return unggahLampiran(f, untuk, evaluasiId, kabar).then(selesai).catch(function (e) { toast(e.message, 'err'); });
+        return unggahLampiran(f, untuk, evaluasiId, kabar).then(function (meta) { jadi.push(meta); return selesai(meta, f); }).catch(function (e) { toast(e.message, 'err'); });
       });
     });
-    urut.then(function () { if (label) label.innerHTML = asli; });
+    urut.then(function () { if (label) label.innerHTML = asli; if (opts.akhir && jadi.length) opts.akhir(jadi); });
   };
 }
 
@@ -763,7 +758,7 @@ function go(name, params, gantiRiwayat) {
   var h = hashDari(name, params);
   try {
     if (MODE_GAS) {
-      if (!gantiRiwayat && google.script.history) google.script.history.push({ h: h }, null, h);
+      if (google.script.history) google.script.history[gantiRiwayat ? 'replace' : 'push']({ h: h }, null, h);
     } else if (location.hash.replace(/^#/, '') !== h) {
       history[gantiRiwayat ? 'replaceState' : 'pushState'](null, '', '#' + h);
     } else kabariHp();

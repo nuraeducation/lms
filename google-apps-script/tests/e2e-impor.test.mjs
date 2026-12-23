@@ -125,7 +125,7 @@ describe("Impor soal dari file (E2E)", () => {
     assert.match(await soalKe(tp, 1).innerText(), /sel\.png/, "gambar soal 2 dilampirkan");
     const ringkas = await tp.locator(".impor-hasil").innerText();
     assert.match(ringkas, /5 soal terbaca dari Try Out Biologi\.docx/);
-    assert.match(ringkas, /1 gambar dilampirkan/);
+    assert.match(ringkas, /1 gambar ikut dipasang/);
     assert.match(ringkas, /Bagian baru: Sel, Genetika/);
     assert.match(ringkas, /Diisi otomatis dari file: judul, mata pelajaran, petunjuk, durasi/);
     await foto(tp, "impor-01-word");
@@ -141,12 +141,10 @@ describe("Impor soal dari file (E2E)", () => {
     assert.deepEqual(tp.errors, []);
   });
 
-  it("Unggah file PDF ke ujian yang sudah ada: dikonversi lewat Google Drive, ditambahkan di akhir, lalu dibatalkan", async () => {
-    const pdf = Buffer.from(
-      ["Bagian: Genetika", "6. Hukum Mendel I disebut juga hukum ...", "A. segregasi", "B. asortasi", "C. dominasi", "Kunci: A", "7. Kromosom manusia berjumlah ... pasang.", "Jawaban: 23"].join("\n"),
-      "utf8",
-    );
-    const sebelum = srv.g.driveApi.dihapus.length;
+  it("Unggah file PDF ke ujian yang sudah ada: ditambahkan di akhir, lalu dibatalkan", async () => {
+    // PDF hasil ketikan dibaca di browser: tidak ada dokumen sementara di Google Drive.
+    const pdf = fs.readFileSync(new URL("berkas/soal-tambahan.pdf", import.meta.url));
+    const sebelum = srv.g.driveApi.permintaan.length;
     await tp.setInputFiles("#file-impor", { name: "Soal tambahan.pdf", mimeType: "application/pdf", buffer: pdf });
     await tp.locator(".modal h2", { hasText: "Soal dari file" }).waitFor();
     assert.match(await tp.locator(".modal").last().innerText(), /2 soal[\s\S]*5 soal/);
@@ -156,7 +154,7 @@ describe("Impor soal dari file (E2E)", () => {
     assert.equal(await soalKe(tp, 5).locator("[data-kunci='0']").isChecked(), true);
     assert.equal(await soalKe(tp, 6).locator("[data-isian]").inputValue(), "23");
     assert.deepEqual(await tp.locator("tr[data-b] [data-bf=nama]").evaluateAll((s) => s.map((x) => x.value)), ["Sel", "Genetika"], "bagian yang sama tidak digandakan");
-    assert.equal(srv.g.driveApi.dihapus.length, sebelum + 1, "dokumen konversi sementara dihapus dari Drive");
+    assert.equal(srv.g.driveApi.permintaan.length, sebelum, "tanpa permintaan ke Drive API");
     assert.match(await tp.locator(".impor-hasil").innerText(), /Diisi otomatis|2 soal terbaca/);
     await tp.click("[data-batal-impor]");
     await toast(tp, "Impor dibatalkan");
@@ -172,17 +170,23 @@ describe("Impor soal dari file (E2E)", () => {
     assert.deepEqual(tp.errors, []);
   });
 
-  it("Drive API belum aktif: pesan jelas cara mengaktifkannya", async () => {
+  it("Drive API belum aktif: pesan jelas cara mengaktifkannya; file rusak disebut rusak", async () => {
+    const galat = tp.locator("#hasil-impor .alert");
     srv.g.driveApi.aktif = false;
     try {
-      await tp.setInputFiles("#file-impor", { name: "scan soal.jpg", mimeType: "image/jpeg", buffer: Buffer.from("1. Soal dari foto") });
-      const galat = tp.locator("#hasil-impor .alert");
+      await tp.setInputFiles("#file-impor", new URL("berkas/foto-soal.jpg", import.meta.url).pathname);
       await galat.waitFor();
-      assert.match(await galat.innerText(), /File soal tidak dapat dibaca[\s\S]*aktifkan Drive API[\s\S]*Layanan/);
+      assert.match(await galat.innerText(), /File soal tidak dapat dibaca[\s\S]*Drive API\) belum aktif di server[\s\S]*Pengaturan & Otomasi → "Pembaca Google Drive"/);
       assert.equal(await tp.locator("#daftar-soal .q").count(), 5);
     } finally {
       srv.g.driveApi.aktif = true;
     }
+    // Isi file tidak sesuai namanya: bukan "format belum didukung", melainkan filenya yang rusak.
+    for (const [nama, pesan] of [["foto rusak.jpg", /isinya bukan foto yang valid/], ["dokumen rusak.pdf", /isinya bukan dokumen yang valid/], ["video.mp4", /Format \.mp4 belum didukung/]]) {
+      await tp.setInputFiles("#file-impor", { name: nama, mimeType: "application/octet-stream", buffer: Buffer.from("bukan isi yang sebenarnya") });
+      await tp.locator("#hasil-impor .alert", { hasText: pesan }).waitFor();
+    }
+    assert.equal(await tp.locator("#daftar-soal .q").count(), 5);
   });
 
   it("Ujian baru dari Excel lewat zona unggah: bagian per lembar, soal tanpa kunci ditandai lalu dilengkapi; templat Word dapat diunduh", async () => {

@@ -13,6 +13,12 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const src = path.join(root, "src");
 const dist = path.join(root, "dist");
 fs.mkdirSync(dist, { recursive: true });
+/** Tulis ke file sementara lalu ganti namanya: proses lain yang sedang membaca dist/ tidak pernah melihat file setengah jadi. */
+const tulis = (nama, isi) => {
+  const sementara = path.join(dist, `.${nama}.${process.pid}.tmp`);
+  fs.writeFileSync(sementara, isi);
+  fs.renameSync(sementara, path.join(dist, nama));
+};
 
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 const jsFiles = fs.readdirSync(src).filter((f) => f.endsWith(".js")).sort();
@@ -34,14 +40,14 @@ const kode =
     })
     .join("\n");
 if (!kode.includes("var ALAMAT_SERVER_APLIKASI_ = '")) throw new Error("Penanda ALAMAT_SERVER_APLIKASI_ tidak ditemukan di src/10_Main.js");
-fs.writeFileSync(path.join(dist, "Kode.gs"), kode);
+tulis("Kode.gs", kode);
 
 const html = fs
   .readFileSync(path.join(src, "Index.html"), "utf8")
   .replace(/<\?!=\s*include\('([A-Za-z]+)'\);?\s*\?>/g, (_, nama) => fs.readFileSync(path.join(src, nama + ".html"), "utf8").trim());
 if (html.includes("<?")) throw new Error("Masih ada scriptlet di Index.html hasil build");
-fs.writeFileSync(path.join(dist, "Index.html"), html);
-fs.copyFileSync(path.join(src, "appsscript.json"), path.join(dist, "appsscript.json"));
+tulis("Index.html", html);
+tulis("appsscript.json", fs.readFileSync(path.join(src, "appsscript.json")));
 
 const kb = (f) => (fs.statSync(path.join(dist, f)).size / 1024).toFixed(0) + " KB";
 console.log(`dist/Kode.gs (${kb("Kode.gs")}), dist/Index.html (${kb("Index.html")}), dist/appsscript.json`);

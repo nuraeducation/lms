@@ -195,8 +195,8 @@ describe("UI Nura LMS (E2E)", () => {
     await page.locator("#form-kuis").waitFor();
     await page.locator(".timer .clock").waitFor();
     const soal = (t) => page.locator(".q", { hasText: t });
-    await soal("²log 8").locator(".opt", { hasText: /^B\./ }).click();
-    await soal("³log 81").locator(".opt", { hasText: /^A\./ }).click();
+    await soal("²log 8").locator(".opt", { has: page.locator(".huruf", { hasText: /^B$/ }) }).click();
+    await soal("³log 81").locator(".opt", { has: page.locator(".huruf", { hasText: /^A$/ }) }).click();
     await soal("definisi logaritma").locator("textarea").fill("Logaritma adalah invers dari eksponen.");
     assert.equal(await page.locator("#terjawab").innerText(), "3");
     assert.equal(await soal("²log 8").locator("input:checked").getAttribute("value"), "1", "PG 1 memilih B");

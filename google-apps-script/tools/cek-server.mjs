@@ -36,7 +36,7 @@ try {
   const res = await fetch(alamat, {
     method: "POST",
     headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify({ action: "app.info", token: "", payload: {} }),
+    body: JSON.stringify({ action: "app.info", token: "", payload: { layanan: true } }),
     redirect: "follow",
     signal: AbortSignal.timeout(60000),
   });
@@ -60,7 +60,9 @@ try {
   } else if (banding(j.data.versi, minimal) < 0) {
     anotasi("warning", `Server ${ujung} masih versi ${j.data.versi}`, `Tampilan membutuhkan server minimal ${minimal} (terbaru ${terbaru}). Terapkan → Kelola penerapan → ✏️ → Versi baru → Terapkan.`);
   } else {
-    anotasi("notice", `Server ${ujung} versi ${j.data.versi}`, `Server siap dipakai (${j.data.nama || "Nura LMS"}). Versi terbaru di repositori: ${terbaru}.`);
+    // Server 1.13+ menyertakan keadaan pembaca Google Drive (OCR hasil scan & foto soal).
+    const drive = !j.data.drive ? "" : j.data.drive.aktif ? " Pembaca Google Drive (OCR) aktif." : ' Pembaca Google Drive (OCR) belum aktif: lihat LMS → Pengaturan & Otomasi → "Pembaca Google Drive".';
+    anotasi("notice", `Server ${ujung} versi ${j.data.versi}`, `Server siap dipakai (${j.data.nama || "Nura LMS"}). Versi terbaru di repositori: ${terbaru}.${drive}`);
   }
 } catch (e) {
   anotasi("warning", `Server ${ujung} tidak dapat dihubungi`, e && e.message ? e.message : String(e));

@@ -11,6 +11,7 @@ var POTONGAN_UNGGAH_BYTE = 8 * 1024 * 1024; // kelipatan 256 KB sesuai aturan Dr
 var DETIK_SESI_UNGGAH = 21600;
 var TUJUAN_UNGGAH = {
   EVALUASI: 'Lampiran Evaluasi',
+  SUMBER: 'File Sumber Soal',
   MATERI: 'Materi',
   ESAI: 'Jawaban Siswa',
   TUGAS: 'Tugas Siswa',
@@ -19,7 +20,7 @@ var TUJUAN_UNGGAH = {
 
 /** Pastikan pengguna boleh mengunggah untuk tujuan ini; kembalikan evaluasiId terkait (bila ada). */
 function izinUnggah_(user, untuk, evaluasiId) {
-  if (untuk === 'EVALUASI' || untuk === 'MATERI' || untuk === 'KONVERSI') {
+  if (untuk === 'EVALUASI' || untuk === 'MATERI' || untuk === 'KONVERSI' || untuk === 'SUMBER') {
     if (user.peran === PERAN.SISWA) gagal_('Anda tidak memiliki akses ke fitur ini.');
     if (!kelasAksesStaf_(user).length) gagal_('Anda belum memiliki kelas.');
     return '';
@@ -119,13 +120,12 @@ function fileBertahapKirim_(ctx) {
   cache.remove(kunci);
   var fileId = JSON.parse(res.getContentText()).id;
   if (sesi.untuk === 'KONVERSI') return { selesai: true, hasil: eksporKonversiSoal_(fileId, sesi.nama, ScriptApp.getOAuthToken()) };
-  try {
-    // Siswa tidak memakai akun Google, jadi file dibagikan "siapa saja yang memiliki tautan".
-    DriveApp.getFileById(fileId).setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-  } catch (e) {
-    console.warn('Tidak dapat membagikan file dengan tautan (kebijakan domain?): ' + e);
+  if (sesi.untuk !== 'SUMBER') {
+    try {
+      bagikanFile_(DriveApp.getFileById(fileId));
+    } catch (e) {
+      console.warn('File yang baru diunggah belum dapat dibuka lewat DriveApp: ' + e);
+    }
   }
-  var meta = { fileId: fileId, namaFile: sesi.nama, ukuran: sesi.ukuran, mime: sesi.mime };
-  cache.put('unggah:' + fileId, JSON.stringify(Object.assign({ userId: sesi.userId, untuk: sesi.untuk, evaluasiId: sesi.evaluasiId }, meta)), JAM_UNGGAHAN_SEMENTARA * 3600);
-  return { selesai: true, hasil: meta };
+  return { selesai: true, hasil: catatUnggahan_({ fileId: fileId, namaFile: sesi.nama, ukuran: sesi.ukuran, mime: sesi.mime }, ctx.user, sesi.untuk, sesi.evaluasiId) };
 }

@@ -70,7 +70,7 @@ function serverApi(g) {
 
 /** Server berkas statis, seperti GitHub Pages. */
 function serverStatis(dir) {
-  const jenis = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
+  const jenis = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json", ".css": "text/css; charset=utf-8", ".wasm": "application/wasm", ".woff2": "font/woff2" };
   const server = http.createServer((req, res) => {
     const nama = decodeURIComponent(new URL(req.url, "http://x").pathname).replace(/^\/+/, "") || "index.html";
     const file = path.join(dir, nama);
@@ -134,14 +134,15 @@ describe("Versi GitHub Pages (E2E lintas origin)", () => {
     assert.match(html, /worker-src 'self'/);
     assert.ok(html.includes('<meta name="apple-mobile-web-app-capable" content="yes">'));
     assert.ok(html.includes('navigator.serviceWorker.register("sw.js")'));
-    assert.match(html, /Content-Security-Policy" content="[^"]*connect-src http:\/\/127\.0\.0\.1:(\d+) http:\/\/localhost:\1;/);
+    assert.match(html, /Content-Security-Policy" content="[^"]*connect-src 'self' http:\/\/127\.0\.0\.1:(\d+) http:\/\/localhost:\1;/);
+    assert.match(html, /script-src 'self' 'unsafe-inline';/);
     assert.ok(!html.includes('<base target="_top">'));
     assert.ok(!html.includes("<?"));
     for (const f of ["manifest.webmanifest", "sw.js", "favicon-32.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png", "apple-touch-icon.png"]) assert.ok(fs.existsSync(path.join(dirPages, f)), f);
     assert.equal(JSON.parse(fs.readFileSync(path.join(dirPages, "manifest.webmanifest"), "utf8")).short_name, "Nura LMS");
 
     const prod = susunPages("https://script.google.com/macros/s/AKfycbx_contohIDpenerapan1234567890/exec", false);
-    assert.match(fs.readFileSync(path.join(prod, "index.html"), "utf8"), /connect-src https:\/\/script\.google\.com https:\/\/script\.googleusercontent\.com;/);
+    assert.match(fs.readFileSync(path.join(prod, "index.html"), "utf8"), /connect-src 'self' https:\/\/script\.google\.com https:\/\/script\.googleusercontent\.com;/);
     for (const salah of ["https://script.google.com/home/projects/abc/edit", "https://script.google.com/macros/s/AKfycbx_contohIDpenerapan1234567890/dev", "http://127.0.0.1:9/exec", "https://contoh.com/exec"]) {
       assert.throws(() => susunPages(salah, false), /NURA_API_URL tidak valid/, salah);
     }
@@ -407,6 +408,56 @@ describe("Versi GitHub Pages (E2E lintas origin)", () => {
     await ctx.setOffline(false);
     await page.click("#coba-lagi");
     await page.locator("#username").waitFor();
+    await ctx.close();
+  });
+
+  it("CBT otomatis di situs GitHub Pages: PDF & hasil scan terbaca dengan CSP asli; pustakanya tersimpan sehingga rumus tetap tampil tanpa koneksi", async () => {
+    const berkas = (nama) => path.join(ROOT, "tests/berkas", nama);
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(15000);
+    const galat = [];
+    page.on("pageerror", (e) => galat.push(e.message));
+    page.on("console", (m) => m.type() === "error" && galat.push(m.text())); // termasuk pelanggaran CSP
+    const diunduh = [];
+    page.on("response", (r) => r.url().includes("/pustaka/") && diunduh.push(r.status() + " " + new URL(r.url()).pathname));
+    await page.goto(web.url);
+    await page.locator("#username").waitFor();
+    assert.deepEqual(diunduh, [], "pustaka baru diunduh saat dibutuhkan");
+    await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    await page.reload(); // kini dikendalikan service worker
+    await masuk(page, "rina", "trainer123");
+
+    await page.evaluate(() => go("evaluasi"));
+    await page.setInputFiles("#file-cbt", berkas("matematika-rumus.pdf"));
+    await page.locator(".impor-hasil", { hasText: "6 soal terbaca" }).waitFor();
+    await page.locator("#daftar-soal .pratinjau-soal .katex").first().waitFor();
+    assert.equal(await page.evaluate(() => document.fonts.ready.then(() => [...document.fonts].some((f) => /KaTeX/.test(f.family) && f.status === "loaded"))), true, "font rumus termuat");
+
+    // Hasil scan: halaman 2 memakai JPEG 2000, jadi pdf.js harus menemukan wasm/openjpeg.wasm.
+    g.driveApi.ocr = (nama) => (/-1\./.test(nama) ? "1. Ibu kota Jepang adalah ....\nA. Tokyo\nB. Kyoto" : "2. Ibu kota Mesir adalah ....\nA. Kairo\nB. Giza\nKUNCI\n1. A 2. A");
+    await page.evaluate(() => { S.jaga = null; go("evaluasi"); });
+    await page.setInputFiles("#file-cbt", berkas("hasil-scan.pdf"));
+    await page.locator(".impor-hasil", { hasText: "2 soal terbaca" }).waitFor();
+    g.driveApi.ocr = null;
+    assert.ok(diunduh.includes("200 /pustaka/pdfjs/wasm/openjpeg.wasm"), diunduh.join("\n"));
+    assert.ok(diunduh.every((x) => x.startsWith("200 ")), diunduh.join("\n"));
+    assert.deepEqual(galat, []);
+
+    // Koneksi terputus: pustaka diambil dari simpanan service worker.
+    const simpanan = await page.evaluate(() => caches.keys().then((k) => k.filter((x) => /^nura-pustaka-/.test(x))));
+    assert.equal(simpanan.length, 1);
+    await ctx.setOffline(true);
+    const luring = await page.evaluate(async () => {
+      const teks = await fetch("pustaka/katex/katex.min.js").then((r) => r.text());
+      const wadah = document.createElement("div");
+      document.body.appendChild(wadah);
+      wadah.innerHTML = isiSoal({ tipe: "ESAI", pertanyaan: "Hitung $\\sqrt{16}$", opsi: [] }).tanya;
+      await new Promise((ok) => setTimeout(ok, 300));
+      return { ukuran: teks.length, rumus: wadah.querySelectorAll(".katex").length };
+    });
+    assert.ok(luring.ukuran > 200000);
+    assert.ok(luring.rumus >= 1, "rumus tetap tampil");
     await ctx.close();
   });
 

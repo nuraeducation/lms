@@ -186,7 +186,7 @@ describe("Tanpa batas: teks panjang & unggahan besar", () => {
   it("Drive API belum aktif: unggahan bertahap memberi petunjuk mengaktifkannya; ekstensi terblokir tetap ditolak", () => {
     g.driveApi.aktif = false;
     try {
-      err(g.call("file.bertahap.mulai", t.rina, { nama: "besar.zip", ukuran: 50 * 1024 * KB, untuk: "EVALUASI" }), /file besar[\s\S]*aktifkan Drive API/);
+      err(g.call("file.bertahap.mulai", t.rina, { nama: "besar.zip", ukuran: 50 * 1024 * KB, untuk: "EVALUASI" }), /Drive API\) belum aktif[\s\S]*file besar[\s\S]*Pembaca Google Drive/);
     } finally {
       g.driveApi.aktif = true;
     }

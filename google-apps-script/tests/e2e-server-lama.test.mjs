@@ -99,7 +99,7 @@ describe("Server Apps Script belum diperbarui (E2E)", () => {
     await page.fill("#form-ev [name=judul]", "Kuis campuran");
     await page.locator("#form-ev .seg label", { hasText: "Kuis" }).first().click();
     await page.click("#add-isian");
-    await page.locator("#daftar-soal .q textarea").first().fill("Ibu kota Jepang adalah …");
+    await page.locator("#daftar-soal .q [data-f=pertanyaan]").first().fill("Ibu kota Jepang adalah …");
     await page.fill("#daftar-soal [data-isian]", "Tokyo");
     const sebelum = srv.g.ctx.dbSemua_("Evaluasi").length;
     await page.click("#form-atur button[type=submit]");
@@ -108,7 +108,7 @@ describe("Server Apps Script belum diperbarui (E2E)", () => {
     assert.match(await m.innerText(), /versi 1\.7\.0[\s\S]*Isian singkat[\s\S]*belum disimpan dan tetap ada di halaman ini/);
     assert.equal(srv.g.ctx.dbSemua_("Evaluasi").length, sebelum, "tidak ada evaluasi setengah jadi di server");
     await m.locator("button", { hasText: "Mengerti" }).click();
-    assert.equal(await page.locator("#daftar-soal .q textarea").first().inputValue(), "Ibu kota Jepang adalah …", "soal tidak hilang");
+    assert.equal(await page.locator("#daftar-soal .q [data-f=pertanyaan]").first().inputValue(), "Ibu kota Jepang adalah …", "soal tidak hilang");
     // Jalur lain yang tetap sampai ke server lama: pesannya bukan lagi sekadar "tipe tidak valid".
     const kelasId = (await page.evaluate(() => rpc("trainer.kelas"))).find((k) => k.nama === "X IPA 1").id;
     const pesan = await page.evaluate((kelasId) => rpc("trainer.evaluasi.simpan", { kelasId, judul: "x", tipe: "KUIS", soal: [{ tipe: "ISIAN", pertanyaan: "?", kunciJamak: ["a"] }] }).then(() => "", (e) => e.kode + " " + e.message), kelasId);
@@ -146,10 +146,10 @@ describe("Server Apps Script belum diperbarui (E2E)", () => {
     await page.fill("#form-ev [name=judul]", "Kuis semua bentuk soal");
     await page.locator("#form-ev .seg label", { hasText: "Kuis" }).first().click();
     await page.click("#add-isian");
-    await page.locator("#daftar-soal .q textarea").first().fill("Ibu kota Jepang adalah …");
+    await page.locator("#daftar-soal .q [data-f=pertanyaan]").first().fill("Ibu kota Jepang adalah …");
     await page.fill("#daftar-soal [data-isian]", "Tokyo | tokyo");
     await page.click("#add-esai");
-    await page.locator("#daftar-soal .q textarea").nth(1).fill("Jelaskan proses fotosintesis!");
+    await page.locator("#daftar-soal .q [data-f=pertanyaan]").nth(1).fill("Jelaskan proses fotosintesis!");
     await page.click("#form-atur button[type=submit]");
     await page.locator(".toast", { hasText: "Evaluasi disimpan" }).waitFor();
     const ev = srv.g.ctx.dbSemua_("Evaluasi").find((e) => e.judul === "Kuis semua bentuk soal");

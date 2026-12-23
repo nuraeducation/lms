@@ -38,7 +38,7 @@ jobs:
         with:
           node-version: 22
       - name: Susun kode & tes server
-        run: node tools/build.mjs && node --test tests/logic.test.mjs tests/api.test.mjs tests/bundle.test.mjs tests/fitur.test.mjs tests/nura.test.mjs tests/push.test.mjs tests/pasang-server.test.mjs
+        run: node tools/build.mjs && node --test tests/logic.test.mjs tests/api.test.mjs tests/bundle.test.mjs tests/fitur.test.mjs tests/nura.test.mjs tests/cbt.test.mjs tests/impor-soal.test.mjs tests/cbt-otomatis.test.mjs tests/push.test.mjs tests/pasang-server.test.mjs
       - name: Pasang ke Apps Script (alamat /exec tetap)
         env:
           NURA_APPS_SCRIPT: ${{ secrets.NURA_APPS_SCRIPT }}

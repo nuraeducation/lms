@@ -402,11 +402,18 @@ function logicIsianBenar_(jawaban, diterima) {
   return (diterima || []).some(function (k) { return logicNormIsian_(k) === a; });
 }
 
-/** Apakah soal dianggap sudah dijawab (dipakai untuk hitungan "terjawab" & analisis butir). */
+/**
+ * Apakah soal dianggap sudah dijawab (dipakai untuk hitungan "terjawab" & analisis butir).
+ * Benar/Salah baru dihitung terjawab bila SEMUA pernyataannya diisi (sama dengan model CBT Try Out).
+ */
 function logicSudahDijawab_(q, a) {
   if (a === undefined || a === null || a === '') return false;
   if (q.tipe === 'PGK') return Array.isArray(a) && a.length > 0;
-  if (q.tipe === 'BS') return Array.isArray(a) && a.some(function (x) { return x === true || x === false; });
+  if (q.tipe === 'BS') {
+    if (!Array.isArray(a) || !a.length) return false;
+    for (var i = 0; i < Math.max(a.length, (q.opsi || []).length); i++) if (a[i] !== true && a[i] !== false) return false;
+    return true;
+  }
   if (q.tipe === 'ISIAN' || q.tipe === 'ESAI') return String(a).trim() !== '';
   return !isNaN(Number(a));
 }
@@ -462,6 +469,8 @@ function logicGradeQuiz_(questions, answers, essayScores) {
   var essayPending = 0;
   var details = [];
   var perBagian = {};
+  // Rekap jumlah soal; poin = soal berpoin per pilihan (TKP) yang tidak mengenal benar/salah.
+  var rekap = { benar: 0, salah: 0, kosong: 0, poin: 0, esai: 0 };
   questions.forEach(function (q) {
     var bobot = logicBobotSoal_(q);
     var nama = q.bagian || '';
@@ -476,12 +485,17 @@ function logicGradeQuiz_(questions, answers, essayScores) {
       if (!graded) essayPending++;
       essayPoints += pts;
       b.poin += pts;
+      rekap.esai++;
       details.push({ id: q.id, tipe: 'ESAI', poin: pts, dinilai: graded, bagian: nama });
     } else {
       var r = logicSkorSoal_(q, answers[q.id]);
       pgPoints += r.poin;
       b.poin += r.poin;
       if (r.benar) b.benar++;
+      if (!r.dijawab) rekap.kosong++;
+      else if (Array.isArray(q.poinOpsi) && q.poinOpsi.length) rekap.poin++;
+      else if (r.benar) rekap.benar++;
+      else rekap.salah++;
       details.push({ id: q.id, tipe: q.tipe || 'PG', poin: r.poin, benar: r.benar, bagian: nama });
     }
   });
@@ -496,7 +510,47 @@ function logicGradeQuiz_(questions, answers, essayScores) {
     perluDinilai: essayPending > 0,
     rincian: details,
     perBagian: perBagian,
+    rekap: rekap,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Gambar di dalam soal: penanda [GAMBAR n] pada pertanyaan, pilihan, dan pembahasan
+// ---------------------------------------------------------------------------
+
+function logicFileGambar_(l) {
+  if (!l || !l.fileId) return false;
+  return /^image\//.test(String(l.mime || '')) || /\.(png|jpe?g|gif|webp|bmp|svg|heic)$/i.test(String(l.namaFile || ''));
+}
+/** Semua gambar satu soal berurutan: lampiran bergambar (bila ada) lalu q.gambar. */
+function logicGambarSoal_(q) {
+  return (logicFileGambar_(q.lampiran) ? [q.lampiran] : []).concat(Array.isArray(q.gambar) ? q.gambar : []);
+}
+/** Penanda [GAMBAR] tanpa nomor diberi nomor berurutan (pertanyaan → pilihan → pembahasan). Mengubah q langsung. */
+function logicNomoriGambar_(q) {
+  var n = 0;
+  var ubah = function (t) {
+    return String(t || '').replace(/\[\s*(?:GAMBAR|GBR)\s*(\d{0,2})\s*\]/gi, function (_, no) {
+      n = no ? Math.max(n, Number(no)) : n + 1;
+      return '[GAMBAR ' + (no ? Number(no) : n) + ']';
+    });
+  };
+  q.pertanyaan = ubah(q.pertanyaan);
+  q.opsi = (q.opsi || []).map(ubah);
+  q.pembahasan = ubah(q.pembahasan);
+  return q;
+}
+/** Nomor gambar yang disebut di sebuah teks → {nomor: true}. */
+function logicNomorGambarDipakai_(teks) {
+  var ada = {};
+  String(teks || '').replace(/\[\s*(?:GAMBAR|GBR)\s*(\d{1,2})\s*\]/gi, function (_, no) { ada[Number(no)] = true; return ''; });
+  return ada;
+}
+/** Daftar gambar untuk siswa yang belum boleh melihat pembahasan: gambar yang hanya dipakai pembahasan diganti null. */
+function logicGambarTanpaPembahasan_(q) {
+  var bahas = logicNomorGambarDipakai_(q.pembahasan);
+  var soal = logicNomorGambarDipakai_([q.pertanyaan].concat(q.opsi || []).join('\n'));
+  return logicGambarSoal_(q).map(function (g, i) { return bahas[i + 1] && !soal[i + 1] ? null : g; });
 }
 
 /** Statistik nilai untuk satu evaluasi. */

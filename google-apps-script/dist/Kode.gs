@@ -1,5 +1,5 @@
 /**
- * Nura LMS v1.12.1 — Google Apps Script
+ * Nura LMS v1.13.0 — Google Apps Script
  * File gabungan dari src/*.js (dibuat oleh tools/build.mjs). Jangan diedit langsung;
  * ubah file di src/ lalu jalankan ulang build.
  */
@@ -12,7 +12,7 @@
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.12.1',
+  VERSI: '1.13.0',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
@@ -88,11 +88,12 @@ var SKEMA = {
     kunci: 'id',
     // cbt = mode Ujian CBT (token, satu soal per layar, simpan otomatis, pelanggaran, pemantauan pengawas).
     // bagian = [{nama, durasiMenit, ambang}] (subtes); waktuPerBagian = tiap bagian berwaktu sendiri & berurutan.
+    // berkasSumber = file PDF/Word yang dibaca menjadi soal; hanya untuk staf (bisa memuat kunci), tidak pernah dikirim ke siswa.
     kolom: ['id', 'kelasId', 'mapel', 'judul', 'deskripsi', 'tipe', 'mulai', 'tenggat', 'durasiMenit', 'kkm', 'acakSoal', 'tampilkanKunci', 'terbit', 'trainerId', 'dibuat', 'lampiran',
-      'cbt', 'token', 'acakOpsi', 'maksPelanggaran', 'minMenit', 'sembunyikanNilai', 'kunciPerangkat', 'bagian', 'waktuPerBagian'],
+      'cbt', 'token', 'acakOpsi', 'maksPelanggaran', 'minMenit', 'sembunyikanNilai', 'kunciPerangkat', 'bagian', 'waktuPerBagian', 'berkasSumber'],
     tipe: {
       mulai: 'ts', tenggat: 'ts', durasiMenit: 'num', kkm: 'num', acakSoal: 'bool', tampilkanKunci: 'bool', terbit: 'bool', dibuat: 'ts', lampiran: 'json',
-      cbt: 'bool', acakOpsi: 'bool', maksPelanggaran: 'num', minMenit: 'num', sembunyikanNilai: 'bool', kunciPerangkat: 'bool', bagian: 'json', waktuPerBagian: 'bool',
+      cbt: 'bool', acakOpsi: 'bool', maksPelanggaran: 'num', minMenit: 'num', sembunyikanNilai: 'bool', kunciPerangkat: 'bool', bagian: 'json', waktuPerBagian: 'bool', berkasSumber: 'json',
     },
   },
   Soal: {
@@ -100,8 +101,9 @@ var SKEMA = {
     // tipe: PG, PGK (pilihan ganda kompleks), BS (benar/salah per pernyataan), ISIAN (isian singkat), ESAI.
     // kunciJamak: PGK = [indeks benar], BS = [true/false per pernyataan], ISIAN = [jawaban yang diterima].
     // poinOpsi: PG dengan poin per pilihan (mis. TKP 1–5).
-    kolom: ['id', 'evaluasiId', 'urutan', 'tipe', 'pertanyaan', 'opsi', 'kunci', 'bobot', 'pembahasan', 'lampiran', 'bagian', 'kunciJamak', 'poinOpsi'],
-    tipe: { urutan: 'num', opsi: 'json', kunci: 'num', bobot: 'num', lampiran: 'json', kunciJamak: 'json', poinOpsi: 'json' },
+    // gambar = gambar tambahan [{fileId, namaFile, lebar}]; urutan [GAMBAR n] di teks = lampiran bergambar (bila ada) lalu gambar.
+    kolom: ['id', 'evaluasiId', 'urutan', 'tipe', 'pertanyaan', 'opsi', 'kunci', 'bobot', 'pembahasan', 'lampiran', 'bagian', 'kunciJamak', 'poinOpsi', 'gambar'],
+    tipe: { urutan: 'num', opsi: 'json', kunci: 'num', bobot: 'num', lampiran: 'json', kunciJamak: 'json', poinOpsi: 'json', gambar: 'json' },
   },
   Jawaban: {
     kunci: 'id',
@@ -802,11 +804,18 @@ function logicIsianBenar_(jawaban, diterima) {
   return (diterima || []).some(function (k) { return logicNormIsian_(k) === a; });
 }
 
-/** Apakah soal dianggap sudah dijawab (dipakai untuk hitungan "terjawab" & analisis butir). */
+/**
+ * Apakah soal dianggap sudah dijawab (dipakai untuk hitungan "terjawab" & analisis butir).
+ * Benar/Salah baru dihitung terjawab bila SEMUA pernyataannya diisi (sama dengan model CBT Try Out).
+ */
 function logicSudahDijawab_(q, a) {
   if (a === undefined || a === null || a === '') return false;
   if (q.tipe === 'PGK') return Array.isArray(a) && a.length > 0;
-  if (q.tipe === 'BS') return Array.isArray(a) && a.some(function (x) { return x === true || x === false; });
+  if (q.tipe === 'BS') {
+    if (!Array.isArray(a) || !a.length) return false;
+    for (var i = 0; i < Math.max(a.length, (q.opsi || []).length); i++) if (a[i] !== true && a[i] !== false) return false;
+    return true;
+  }
   if (q.tipe === 'ISIAN' || q.tipe === 'ESAI') return String(a).trim() !== '';
   return !isNaN(Number(a));
 }
@@ -862,6 +871,8 @@ function logicGradeQuiz_(questions, answers, essayScores) {
   var essayPending = 0;
   var details = [];
   var perBagian = {};
+  // Rekap jumlah soal; poin = soal berpoin per pilihan (TKP) yang tidak mengenal benar/salah.
+  var rekap = { benar: 0, salah: 0, kosong: 0, poin: 0, esai: 0 };
   questions.forEach(function (q) {
     var bobot = logicBobotSoal_(q);
     var nama = q.bagian || '';
@@ -876,12 +887,17 @@ function logicGradeQuiz_(questions, answers, essayScores) {
       if (!graded) essayPending++;
       essayPoints += pts;
       b.poin += pts;
+      rekap.esai++;
       details.push({ id: q.id, tipe: 'ESAI', poin: pts, dinilai: graded, bagian: nama });
     } else {
       var r = logicSkorSoal_(q, answers[q.id]);
       pgPoints += r.poin;
       b.poin += r.poin;
       if (r.benar) b.benar++;
+      if (!r.dijawab) rekap.kosong++;
+      else if (Array.isArray(q.poinOpsi) && q.poinOpsi.length) rekap.poin++;
+      else if (r.benar) rekap.benar++;
+      else rekap.salah++;
       details.push({ id: q.id, tipe: q.tipe || 'PG', poin: r.poin, benar: r.benar, bagian: nama });
     }
   });
@@ -896,7 +912,47 @@ function logicGradeQuiz_(questions, answers, essayScores) {
     perluDinilai: essayPending > 0,
     rincian: details,
     perBagian: perBagian,
+    rekap: rekap,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Gambar di dalam soal: penanda [GAMBAR n] pada pertanyaan, pilihan, dan pembahasan
+// ---------------------------------------------------------------------------
+
+function logicFileGambar_(l) {
+  if (!l || !l.fileId) return false;
+  return /^image\//.test(String(l.mime || '')) || /\.(png|jpe?g|gif|webp|bmp|svg|heic)$/i.test(String(l.namaFile || ''));
+}
+/** Semua gambar satu soal berurutan: lampiran bergambar (bila ada) lalu q.gambar. */
+function logicGambarSoal_(q) {
+  return (logicFileGambar_(q.lampiran) ? [q.lampiran] : []).concat(Array.isArray(q.gambar) ? q.gambar : []);
+}
+/** Penanda [GAMBAR] tanpa nomor diberi nomor berurutan (pertanyaan → pilihan → pembahasan). Mengubah q langsung. */
+function logicNomoriGambar_(q) {
+  var n = 0;
+  var ubah = function (t) {
+    return String(t || '').replace(/\[\s*(?:GAMBAR|GBR)\s*(\d{0,2})\s*\]/gi, function (_, no) {
+      n = no ? Math.max(n, Number(no)) : n + 1;
+      return '[GAMBAR ' + (no ? Number(no) : n) + ']';
+    });
+  };
+  q.pertanyaan = ubah(q.pertanyaan);
+  q.opsi = (q.opsi || []).map(ubah);
+  q.pembahasan = ubah(q.pembahasan);
+  return q;
+}
+/** Nomor gambar yang disebut di sebuah teks → {nomor: true}. */
+function logicNomorGambarDipakai_(teks) {
+  var ada = {};
+  String(teks || '').replace(/\[\s*(?:GAMBAR|GBR)\s*(\d{1,2})\s*\]/gi, function (_, no) { ada[Number(no)] = true; return ''; });
+  return ada;
+}
+/** Daftar gambar untuk siswa yang belum boleh melihat pembahasan: gambar yang hanya dipakai pembahasan diganti null. */
+function logicGambarTanpaPembahasan_(q) {
+  var bahas = logicNomorGambarDipakai_(q.pembahasan);
+  var soal = logicNomorGambarDipakai_([q.pertanyaan].concat(q.opsi || []).join('\n'));
+  return logicGambarSoal_(q).map(function (g, i) { return bahas[i + 1] && !soal[i + 1] ? null : g; });
 }
 
 /** Statistik nilai untuk satu evaluasi. */
@@ -1896,7 +1952,10 @@ function daftarRute_() {
     'trainer.evaluasi.hasil': { peran: STAF, fn: trainerEvaluasiHasil_ },
     'trainer.evaluasi.ekspor': { peran: STAF, tulis: true, fn: trainerEvaluasiEkspor_ },
     'trainer.evaluasi.umumkan': { peran: STAF, tulis: true, fn: trainerEvaluasiUmumkan_ },
+    'trainer.evaluasi.berkas': { peran: STAF, fn: trainerEvaluasiBerkas_ },
     'trainer.soal.konversi': { peran: STAF, fn: trainerSoalKonversi_ },
+    'trainer.soal.gambar': { peran: STAF, fn: trainerSoalGambar_ },
+    'trainer.soal.layanan': { peran: STAF, fn: trainerSoalLayanan_ },
     'trainer.cbt.pantau': { peran: STAF, fn: trainerCbtPantau_ },
     'trainer.cbt.aksi': { peran: STAF, tulis: true, fn: trainerCbtAksi_ },
     'trainer.cbt.akhiriSemua': { peran: STAF, tulis: true, fn: trainerCbtAkhiriSemua_ },
@@ -2015,9 +2074,10 @@ function jsonAman_(data) {
   return JSON.parse(JSON.stringify(data, function (k, v) { return k === '_row' ? undefined : v; }));
 }
 
-function apiInfo_() {
+/** payload {layanan: true}: sertakan keadaan pembaca Google Drive (dipakai pembaruan server otomatis). */
+function apiInfo_(ctx) {
   var p = pengaturanSemua_();
-  return {
+  var info = {
     nama: p.namaLembaga,
     zonaWaktu: zonaWaktu_(),
     hariIni: hariIni_(),
@@ -2025,6 +2085,11 @@ function apiInfo_() {
     ekstensiDiblokir: p.ekstensiDiblokir,
     mapelReguler: MAPEL_REGULER,
   };
+  if (ctx && ctx.payload && ctx.payload.layanan === true) {
+    var s = statusDrive_();
+    info.drive = { terpasang: s.terpasang, aktif: s.aktif };
+  }
+  return info;
 }
 
 function profilSimpan_(ctx) {
@@ -2135,8 +2200,9 @@ function mimeSah_(mime) {
  * Simpan unggahan ke Drive. file = {nama, mime, data(base64)} untuk file kecil (sekali kirim), atau
  * {fileId} untuk file besar yang sudah diunggah bertahap (lihat 17_UnggahBertahap.js); syarat = {user, untuk, evaluasiId}.
  * Semua jenis file & ukuran diterima, kecuali ekstensi yang diblokir admin di Pengaturan.
+ * privat = file khusus staf (file sumber soal): tidak dibagikan lewat tautan.
  */
-function simpanFile_(file, subfolder, syarat) {
+function simpanFile_(file, subfolder, syarat, privat) {
   file = file || {};
   if (file.fileId && syarat) {
     var cek = { untuk: syarat.untuk };
@@ -2151,13 +2217,17 @@ function simpanFile_(file, subfolder, syarat) {
   var bytes = Utilities.base64Decode(data);
   var blob = Utilities.newBlob(bytes, mime, nama);
   var f = folderAplikasi_(subfolder).createFile(blob);
+  if (!privat) bagikanFile_(f);
+  return { fileId: f.getId(), url: 'https://drive.google.com/file/d/' + f.getId() + '/view', namaFile: nama, ukuran: bytes.length, mime: mime };
+}
+
+/** Siswa tidak memakai akun Google, jadi file untuk siswa dibagikan "siapa saja yang memiliki tautan". */
+function bagikanFile_(f) {
   try {
-    // Siswa tidak memakai akun Google, jadi file dibagikan "siapa saja yang memiliki tautan".
     f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
   } catch (e) {
     console.warn('Tidak dapat membagikan file dengan tautan (kebijakan domain?): ' + e);
   }
-  return { fileId: f.getId(), url: 'https://drive.google.com/file/d/' + f.getId() + '/view', namaFile: nama, ukuran: bytes.length, mime: mime };
 }
 
 var JAM_UNGGAHAN_SEMENTARA = 6;
@@ -2166,15 +2236,15 @@ var JAM_UNGGAHAN_SEMENTARA = 6;
  * Unggah satu lampiran lebih dulu (sebelum formulir disimpan), agar banyak file dapat dilampirkan
  * tanpa satu permintaan yang terlalu besar. Bukti unggahan disimpan sementara di cache dan diperiksa
  * saat formulir disimpan, sehingga pengguna hanya dapat melampirkan file yang ia unggah sendiri.
- *   payload: {file, untuk: 'EVALUASI'|'ESAI', evaluasiId?}
+ *   payload: {file, untuk: 'EVALUASI'|'SUMBER'|'ESAI', evaluasiId?} (SUMBER = file sumber soal, khusus staf)
  */
 function fileUnggah_(ctx) {
   var p = ctx.payload;
   var user = ctx.user;
-  var untuk = vPilihan_(p.untuk, ['EVALUASI', 'ESAI'], 'Tujuan unggahan');
-  var folder = 'Lampiran Evaluasi';
+  var untuk = vPilihan_(p.untuk, ['EVALUASI', 'SUMBER', 'ESAI'], 'Tujuan unggahan');
+  var folder = TUJUAN_UNGGAH[untuk];
   var evaluasiId = '';
-  if (untuk === 'EVALUASI') {
+  if (untuk !== 'ESAI') {
     if (user.peran === PERAN.SISWA) gagal_('Anda tidak memiliki akses ke fitur ini.');
     if (!kelasAksesStaf_(user).length) gagal_('Anda belum memiliki kelas.');
   } else {
@@ -2183,14 +2253,16 @@ function fileUnggah_(ctx) {
     var j = jawabanSiswa_(ev.id, user.id);
     if (ev.tipe !== 'KUIS' || !j || j.status !== 'DIKERJAKAN') gagal_('Kuis tidak sedang dikerjakan.');
     evaluasiId = ev.id;
-    folder = 'Jawaban Siswa';
   }
-  var f = simpanFile_(p.file, folder);
+  return catatUnggahan_(simpanFile_(p.file, folder, null, untuk === 'SUMBER'), user, untuk, evaluasiId);
+}
+/** Catat unggahan yang belum dipakai formulir (lihat lampiranSah_) → metadata lampiran. */
+function catatUnggahan_(f, user, untuk, evaluasiId) {
   var meta = { fileId: f.fileId, namaFile: f.namaFile, ukuran: f.ukuran, mime: f.mime };
   try {
     CacheService.getScriptCache().put(
       'unggah:' + f.fileId,
-      JSON.stringify(Object.assign({ userId: user.id, untuk: untuk, evaluasiId: evaluasiId }, meta)),
+      JSON.stringify(Object.assign({ userId: user.id, untuk: untuk, evaluasiId: evaluasiId || '' }, meta)),
       JAM_UNGGAHAN_SEMENTARA * 3600,
     );
   } catch (e) {
@@ -2386,6 +2458,7 @@ function skorBagian_(ev, soal, jawaban) {
   return {
     poin: hasil.poin,
     total: hasil.total,
+    rekap: hasil.rekap,
     bagian: daftar.length > 1 || (daftar[0] && daftar[0].nama) ? daftar : [],
     lulusAmbang: adaAmbang ? daftar.every(function (b) { return b.lulus !== false; }) : null,
   };
@@ -2431,6 +2504,11 @@ function soalUntukSiswa_(soal, ev, jawaban, tampilkanKunci, opts) {
       lampiran: q.lampiran || null,
       bagian: nb,
     };
+    var gambar = tampilkanKunci ? logicGambarSoal_(q) : logicGambarTanpaPembahasan_(q);
+    if (gambar.length) {
+      o.daftarGambar = gambar;
+      if (gambar[0] === null && logicFileGambar_(q.lampiran)) o.lampiran = null;
+    }
     if (ev.acakOpsi && jawaban && (o.tipe === 'PG' || o.tipe === 'PGK') && o.opsi.length > 1) {
       o.urutOpsi = logicShuffle_(o.opsi.map(function (x, k) { return k; }), jawaban.id + ':' + q.id);
     }
@@ -3076,6 +3154,8 @@ function tipeSoal_(v, label) {
   return gagal_(label + ': tipe soal "' + String(v || '').slice(0, 40) + '" tidak dikenal. Pilih Pilihan ganda, PG kompleks, Benar/Salah, Isian singkat, atau Esai.');
 }
 
+var MAKS_GAMBAR_SOAL = 30;
+
 /**
  * Validasi satu soal. Pilihan kosong dibuang dan kunci/poin ikut disesuaikan.
  * PG: kunci (indeks) atau poinOpsi (poin per pilihan, kunci = pilihan berpoin tertinggi).
@@ -3096,8 +3176,10 @@ function validasiSoal_(q, i, namaBagian) {
     kunciJamak: null,
     poinOpsi: null,
     bagian: '',
-    lampiran: q.lampiran && q.lampiran.fileId ? { fileId: String(q.lampiran.fileId), namaFile: q.lampiran.namaFile } : null,
+    lampiran: q.lampiran && q.lampiran.fileId ? q.lampiran : null,
+    gambar: (Array.isArray(q.gambar) ? q.gambar : []).filter(function (g) { return g && g.fileId; }),
   };
+  if (out.gambar.length > MAKS_GAMBAR_SOAL) gagal_(label + ': maksimal ' + MAKS_GAMBAR_SOAL + ' gambar tambahan.');
   if (namaBagian.length) {
     out.bagian = vTeks_(q.bagian, label + ': bagian', { maks: 60 });
     if (!out.bagian && namaBagian.length === 1) out.bagian = namaBagian[0];
@@ -3224,15 +3306,20 @@ function trainerEvaluasiSimpan_(ctx) {
   // Lampiran (file apa saja): yang sudah terpasang tetap sah; yang baru harus diunggah pengguna ini.
   var soalLama = lama ? soalEvaluasi_(lama.id) : [];
   var lampiranLama = {};
-  ((lama && lama.lampiran) || []).forEach(function (l) { lampiranLama[l.fileId] = l; });
-  soalLama.forEach(function (q) { if (q.lampiran && q.lampiran.fileId) lampiranLama[q.lampiran.fileId] = q.lampiran; });
+  ((lama && lama.lampiran) || []).concat((lama && lama.berkasSumber) || []).forEach(function (l) { lampiranLama[l.fileId] = l; });
+  soalLama.forEach(function (q) { [q.lampiran].concat(q.gambar || []).forEach(function (l) { if (l && l.fileId) lampiranLama[l.fileId] = l; }); });
   var syarat = { untuk: 'EVALUASI' };
   var daftarLampiran = Array.isArray(p.lampiran) ? p.lampiran : [];
   data.lampiran = daftarLampiran.map(function (l) { return lampiranSah_(l, ctx.user, lampiranLama, syarat); }).filter(Boolean);
-  soal.forEach(function (q) { q.lampiran = lampiranSah_(q.lampiran, ctx.user, lampiranLama, syarat); });
+  soal.forEach(function (q) {
+    q.lampiran = lampiranSoalSah_(q.lampiran, ctx.user, lampiranLama, syarat);
+    q.gambar = q.gambar.map(function (g) { return lampiranSoalSah_(g, ctx.user, lampiranLama, syarat); }).filter(Boolean);
+    logicNomoriGambar_(q);
+  });
+  data.berkasSumber = tipe !== 'KUIS' ? [] : Array.isArray(p.berkasSumber) ? berkasSumberSah_(p.berkasSumber, ctx.user, lampiranLama, lama) : (lama && lama.berkasSumber) || [];
   var dipakaiFile = {};
-  idLampiran_(data.lampiran).forEach(function (id) { dipakaiFile[id] = true; });
-  soal.forEach(function (q) { idLampiran_(q.lampiran).forEach(function (id) { dipakaiFile[id] = true; }); });
+  idLampiran_(data.lampiran).concat(idLampiran_(data.berkasSumber)).forEach(function (id) { dipakaiFile[id] = true; });
+  soal.forEach(function (q) { idLampiran_(q.lampiran).concat(idLampiran_(q.gambar)).forEach(function (id) { dipakaiFile[id] = true; }); });
 
   var id;
   if (lama) {
@@ -3251,7 +3338,7 @@ function trainerEvaluasiSimpan_(ctx) {
     soal.forEach(function (q, i) {
       var row = {
         evaluasiId: id, urutan: i + 1, tipe: q.tipe, pertanyaan: q.pertanyaan, opsi: q.opsi, kunci: q.kunci, bobot: q.bobot, pembahasan: q.pembahasan,
-        lampiran: q.lampiran, bagian: q.bagian, kunciJamak: q.kunciJamak, poinOpsi: q.poinOpsi,
+        lampiran: q.lampiran, bagian: q.bagian, kunciJamak: q.kunciJamak, poinOpsi: q.poinOpsi, gambar: q.gambar,
       };
       if (q.id && ada[q.id]) {
         dipakai[q.id] = true;
@@ -3271,6 +3358,35 @@ function trainerEvaluasiSimpan_(ctx) {
   Object.keys(lampiranLama).forEach(function (fid) { if (!dipakaiFile[fid]) buangFile_(fid); });
   catatLog_(ctx.user, lama ? 'EVALUASI_UBAH' : 'EVALUASI_TAMBAH', data.judul);
   return { id: id };
+}
+
+/** Lampiran/gambar soal yang sah beserta lebar tampilnya (piksel di dokumen asal). */
+function lampiranSoalSah_(item, user, lama, syarat) {
+  var l = lampiranSah_(item, user, lama, syarat);
+  if (!l) return null;
+  var hasil = { fileId: l.fileId, namaFile: l.namaFile, ukuran: l.ukuran, mime: l.mime };
+  var lebar = Math.round(Number(item.lebar));
+  if (lebar >= 8 && lebar <= 4000) hasil.lebar = lebar;
+  return hasil;
+}
+
+/**
+ * File sumber soal (PDF/Word yang dibaca menjadi CBT). Asalnya: lampiran/sumber evaluasi ini, unggahan baru, atau
+ * lampiran evaluasi lain yang boleh diakses ({dari: evaluasiId}; disalin agar evaluasi asalnya tidak terganggu).
+ * File bisa memuat kunci jawaban, jadi tautan berbaginya dicabut.
+ */
+function berkasSumberSah_(daftar, user, lampiranLama, lama) {
+  var sudah = {};
+  ((lama && lama.berkasSumber) || []).forEach(function (l) { sudah[l.fileId] = true; });
+  return daftar.slice(0, 20).map(function (item) {
+    if (!item || !item.fileId) return null;
+    var id = String(item.fileId);
+    if (sudah[id]) return lampiranLama[id];
+    if (!lampiranLama[id] && item.dari) return salinBerkasSumber_(user, String(item.dari), id);
+    var l = lampiranSah_(item, user, lampiranLama, null);
+    batasiFileStaf_(l.fileId);
+    return l;
+  }).filter(Boolean);
 }
 
 /** Setelah soal/kunci diubah, nilai semua jawaban yang sudah dikumpulkan dihitung ulang otomatis. */
@@ -3304,9 +3420,9 @@ function hapusEvaluasiBeserta_(ids) {
   });
   dbHapusBanyak_('Jawaban', jawaban.map(function (j) { return j.id; }));
   var soal = dbFilter_('Soal', function (q) { return set[q.evaluasiId]; });
-  soal.forEach(function (q) { idLampiran_(q.lampiran).forEach(buangFile_); });
+  soal.forEach(function (q) { idLampiran_(q.lampiran).concat(idLampiran_(q.gambar)).forEach(buangFile_); });
   dbHapusBanyak_('Soal', soal.map(function (q) { return q.id; }));
-  dbFilter_('Evaluasi', function (e) { return set[e.id]; }).forEach(function (e) { idLampiran_(e.lampiran).forEach(buangFile_); });
+  dbFilter_('Evaluasi', function (e) { return set[e.id]; }).forEach(function (e) { idLampiran_(e.lampiran).concat(idLampiran_(e.berkasSumber)).forEach(buangFile_); });
   dbHapusBanyak_('Evaluasi', ids);
 }
 
@@ -4839,7 +4955,7 @@ function doPost(e) {
 
 /** Dipakai di Index.html: <?!= include('Styles'); ?> */
 function include(nama) {
-  if (['Styles', 'Logo', 'App', 'ImporSoal', 'ViewsSiswa', 'ViewsTrainer', 'ViewsAdmin'].indexOf(nama) < 0) throw new Error('File tidak dikenal.');
+  if (['Styles', 'Logo', 'App', 'TeksKaya', 'ViewsSiswa', 'ImporSoal', 'BacaPdf', 'BacaDoc', 'EditorSoal', 'ViewsTrainer', 'ViewsAdmin'].indexOf(nama) < 0) throw new Error('File tidak dikenal.');
   return HtmlService.createHtmlOutputFromFile(nama).getContent();
 }
 
@@ -5095,7 +5211,7 @@ function menuWhatsApp() {
  * Versi kode di file ini. Sengaja ditulis terpisah dari APP.VERSI: bila proyek Apps Script masih berisi
  * kode LMS lama di file lain (mis. Code.gs), APP.VERSI ikut tertimpa versi lama, tetapi nilai ini tidak.
  */
-var VERSI_KODE_INI_ = '1.12.1';
+var VERSI_KODE_INI_ = '1.13.0';
 
 /** Alamat server (…/exec) yang dipakai GitHub Pages & aplikasi HP. Diisi tools/build.mjs dari pages/alamat-server.txt. */
 var ALAMAT_SERVER_APLIKASI_ = 'https://script.google.com/macros/s/AKfycbwornzHI-1EanLkQzGuSaDnJfz1t64wJ98fh1HHd7uVCzyWTPNdjCQJ167vpGYmdHpl_w/exec';
@@ -7480,10 +7596,11 @@ function trainerEvaluasiUmumkan_(ctx) {
 // ===== 16_ImporSoal.js =====
 /**
  * Impor soal dari file.
- * Word (.docx) dan Excel (.xlsx) dibaca langsung di peramban. Format lain (PDF, Word lama .doc, ODT, RTF,
- * dan foto/scan soal) dikonversi di sini lewat Google Drive menjadi Google Dokumen (dengan OCR untuk
- * PDF/gambar), lalu diekspor sebagai .docx agar peramban dapat membacanya dengan cara yang sama.
+ * PDF, Word (.docx/.doc), dan Excel (.xlsx) dibaca langsung di peramban. Yang butuh Google Drive milik lembaga
+ * dikerjakan di sini: hasil scan & foto soal (OCR), ODT, RTF, dan Word yang sangat lama. Filenya dikonversi menjadi
+ * Google Dokumen, lalu diekspor sebagai .docx agar peramban dapat membacanya dengan cara yang sama.
  * File sementara langsung dihapus; isi file tidak disimpan.
+ * Di sini juga: isi file yang sudah diunggah ke Evaluasi (untuk dijadikan CBT) dan gambar soal dari tautan.
  */
 
 var MIME_KONVERSI_SOAL = {
@@ -7501,10 +7618,11 @@ var MIME_KONVERSI_SOAL = {
   gif: 'image/gif',
 };
 var MIME_DOCX_SOAL = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+// "Drive API" di pesan ini dikenali tampilan (App.html & ImporSoal.html) untuk memilih jalan lain; jangan dihilangkan.
 var PESAN_DRIVE_API =
-  'Untuk membaca PDF, Word lama (.doc), dan foto soal, serta mengunggah file besar (di atas 10 MB), aktifkan Drive API sekali: ' +
-  'buka editor Apps Script → klik + di samping "Layanan" → pilih "Drive API" → Tambahkan, lalu deploy ulang. ' +
-  'File Word (.docx) dan Excel (.xlsx) tetap dapat dibaca tanpa langkah ini.';
+  'Layanan Google Drive (Drive API) belum aktif di server. Layanan ini dipakai untuk membaca hasil scan dan foto soal (OCR), ' +
+  'file ODT/RTF, serta mengunggah file besar (di atas 10 MB). Admin dapat menyalakannya lewat menu Pengaturan & Otomasi → "Pembaca Google Drive". ' +
+  'File PDF, Word, dan Excel yang teksnya dapat disorot tetap dapat dibaca tanpa layanan ini.';
 var SARAN_KONVERSI_SOAL = 'Coba simpan soal sebagai Word (.docx) lalu unggah ulang.';
 
 /** Ekstensi file soal yang dapat dikonversi Google Drive → jenis MIME-nya. */
@@ -7587,12 +7705,168 @@ function periksaDrive_(res, aksi, saran) {
     pesan = teks.slice(0, 200);
   }
   console.warn('Drive API gagal ' + aksi + ' (' + kode + '): ' + teks.slice(0, 500));
-  if (kode === 403 && /accessNotConfigured|SERVICE_DISABLED|has not been used|is disabled/i.test(teks)) gagal_(PESAN_DRIVE_API);
+  if (kode === 403 && /accessNotConfigured|SERVICE_DISABLED|has not been used|is disabled/i.test(teks)) {
+    CacheService.getScriptCache().remove('layanan:drive');
+    gagal_(PESAN_DRIVE_API);
+  }
   if (/storageQuotaExceeded|quotaExceeded/i.test(teks)) gagal_('Penyimpanan Google Drive akun pemasang aplikasi sudah penuh. Kosongkan ruang Drive atau tambah kapasitas, lalu coba lagi.');
   if (kode === 401 || (kode === 403 && /insufficient|scope/i.test(teks))) {
     gagal_('Izin Google Drive belum lengkap. Admin: buka editor Apps Script, jalankan fungsi setup sekali untuk memberi izin, lalu coba lagi.');
   }
   gagal_('Gagal ' + aksi + ' (kode ' + kode + ')' + (pesan ? ': ' + pesan : '') + '.' + (saran ? ' ' + saran : ''));
+}
+
+/**
+ * Apakah pembaca Google Drive (Drive API) siap? Dipakai untuk scan/foto (OCR), ODT/RTF, dan file di atas 10 MB.
+ * → {terpasang: layanan "Drive API" ada di proyek Apps Script, aktif: API-nya dapat dipakai, pesan}.
+ * Keadaan aktif diingat 6 jam, belum aktif 1 menit; `ulang` = periksa sekarang juga.
+ */
+function statusDrive_(ulang) {
+  var cache = CacheService.getScriptCache();
+  var ingat = cache.get('layanan:drive');
+  if (!ingat || (ulang && ingat !== '1')) {
+    ingat = '1';
+    try {
+      periksaDrive_(UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/about?fields=kind', {
+        headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+        muteHttpExceptions: true,
+      }), 'memeriksa Google Drive', '');
+    } catch (e) {
+      ingat = String((e && e.message) || 'Google Drive tidak dapat diperiksa.');
+    }
+    cache.put('layanan:drive', ingat, ingat === '1' ? 21600 : 60);
+  }
+  return { terpasang: typeof Drive !== 'undefined', aktif: ingat === '1', pesan: ingat === '1' ? '' : ingat };
+}
+
+/** Status pembaca Google Drive untuk trainer & admin. payload: {ulang}. Admin mendapat tautan ke editor Apps Script. */
+function trainerSoalLayanan_(ctx) {
+  var s = statusDrive_(ctx.payload.ulang === true);
+  if (!s.aktif && ctx.user.peran === PERAN.ADMIN) s.editor = 'https://script.google.com/home/projects/' + ScriptApp.getScriptId() + '/edit';
+  return s;
+}
+
+// ---------------------------------------------------------------------------
+// File yang sudah diunggah ke Evaluasi: dibaca menjadi soal, atau disimpan sebagai file sumber (khusus staf)
+// ---------------------------------------------------------------------------
+
+var POTONGAN_BACA_BYTE = 6 * 1024 * 1024;
+
+/** Lampiran atau file sumber soal sebuah evaluasi yang boleh dibuka staf ini → metadatanya. */
+function berkasEvaluasiStaf_(user, evaluasiId, fileId) {
+  var ev = evaluasiStaf_(user, evaluasiId);
+  var l = (ev.lampiran || []).concat(ev.berkasSumber || []).filter(function (x) { return x && x.fileId === fileId; })[0];
+  if (!l) gagal_('File tidak ditemukan di evaluasi ini.');
+  return l;
+}
+
+/**
+ * Isi file evaluasi untuk layar staf, dikirim per potongan. payload: {evaluasiId, fileId, awal?}, atau
+ * {fileId, awal?} untuk unggahan milik sendiri yang belum disimpan. → {nama, mime, ukuran, awal, data(base64), selesai}
+ */
+function trainerEvaluasiBerkas_(ctx) {
+  var p = ctx.payload || {};
+  var id = vTeks_(p.fileId, 'File', { wajib: true, maks: 200 });
+  var l = p.evaluasiId ? berkasEvaluasiStaf_(ctx.user, String(p.evaluasiId), id) : lampiranSah_({ fileId: id }, ctx.user, null, null);
+  var awal = vAngka_(p.awal, 'Posisi', { bulat: true, min: 0, bawaan: 0 });
+  var isi = bacaFileDrive_(l, awal, POTONGAN_BACA_BYTE);
+  return { nama: l.namaFile, mime: l.mime, ukuran: isi.ukuran, awal: awal, data: Utilities.base64Encode(isi.bytes), selesai: awal + isi.bytes.length >= isi.ukuran };
+}
+
+/** Potongan isi file Drive. File besar dibaca per rentang lewat Drive API agar tidak dimuat seluruhnya tiap kali. */
+function bacaFileDrive_(l, awal, panjang) {
+  var f = null;
+  try {
+    f = DriveApp.getFileById(l.fileId);
+  } catch (e) {
+    gagal_('File "' + l.namaFile + '" tidak ditemukan di Google Drive. Mungkin sudah dihapus.');
+  }
+  var ukuran = f.getSize();
+  if (ukuran > panjang) {
+    var res = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(l.fileId) + '?alt=media&supportsAllDrives=true', {
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), Range: 'bytes=' + awal + '-' + (awal + panjang - 1) },
+      muteHttpExceptions: true,
+    });
+    if (res.getResponseCode() === 206) return { bytes: res.getBlob().getBytes(), ukuran: ukuran };
+    // Drive API belum aktif: DriveApp membaca file utuh (paling besar ±50 MB), lalu dipotong di sini.
+  }
+  var bytes = null;
+  try {
+    bytes = f.getBlob().getBytes();
+  } catch (e) {
+    console.warn('Gagal membaca file ' + l.fileId + ': ' + e);
+    gagal_('File "' + l.namaFile + '" terlalu besar atau tidak dapat dibaca dari Google Drive. Pilih filenya langsung dari perangkat Anda.');
+  }
+  return { bytes: bytes.length > panjang ? bytes.slice(awal, awal + panjang) : bytes, ukuran: bytes.length };
+}
+
+/** Salinan lampiran evaluasi lain sebagai file sumber (tidak dibagikan), agar evaluasi asalnya tidak terganggu. */
+function salinBerkasSumber_(user, evaluasiId, fileId) {
+  var l = berkasEvaluasiStaf_(user, evaluasiId, fileId);
+  try {
+    var salinan = DriveApp.getFileById(l.fileId).makeCopy(l.namaFile, folderAplikasi_(TUJUAN_UNGGAH.SUMBER));
+    return { fileId: salinan.getId(), namaFile: l.namaFile, ukuran: l.ukuran, mime: l.mime };
+  } catch (e) {
+    console.warn('File sumber soal tidak dapat disalin: ' + e);
+    return null;
+  }
+}
+
+/** File khusus staf (bisa memuat kunci jawaban): cabut akses "siapa saja yang memiliki tautan". */
+function batasiFileStaf_(fileId) {
+  // Permission.NONE hanya boleh bersama Access.ANYONE, jadi PRIVATE dipasangkan dengan VIEW (atau EDIT).
+  var cara = [DriveApp.Permission.VIEW, DriveApp.Permission.EDIT];
+  for (var i = 0; i < cara.length; i++) {
+    try {
+      DriveApp.getFileById(fileId).setSharing(DriveApp.Access.PRIVATE, cara[i]);
+      return true;
+    } catch (e) {
+      console.warn('Tautan file sumber soal belum dapat dicabut: ' + e);
+    }
+  }
+  return false;
+}
+
+/**
+ * Salin gambar soal dari tautan (mis. kolom "URL Gambar Soal" pada database Try Out) ke folder lampiran LMS.
+ * payload: {url, nama?} → metadata lampiran seperti file.unggah.
+ */
+function trainerSoalGambar_(ctx) {
+  if (!kelasAksesStaf_(ctx.user).length) gagal_('Anda belum memiliki kelas.');
+  var p = ctx.payload || {};
+  var url = vTeks_(p.url, 'Tautan gambar', { wajib: true, maks: 2000 });
+  if (!/^https?:\/\//i.test(url)) gagal_('Tautan gambar harus diawali https://');
+  var folder = folderAplikasi_(TUJUAN_UNGGAH.EVALUASI);
+  var drive = /^https?:\/\/(?:drive|docs|lh\d+)\.google(?:usercontent)?\.com\/(?:.*?\/d\/|.*?[?&]id=)([A-Za-z0-9_-]{15,})/.exec(url);
+  var f = null;
+  var mime = '';
+  if (drive) {
+    try {
+      var asal = DriveApp.getFileById(drive[1]);
+      mime = String(asal.getMimeType() || '');
+      if (/^image\//.test(mime)) f = asal.makeCopy(namaFileSah_(asal.getName()), folder);
+    } catch (e) {
+      console.warn('Gambar Drive tidak dapat disalin: ' + e);
+      mime = '';
+    }
+    if (mime && !f) gagal_('Tautan itu bukan gambar.');
+    if (!f) url = 'https://drive.google.com/uc?export=download&id=' + drive[1];
+  }
+  if (!f) {
+    var res = null;
+    try {
+      res = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    } catch (e) {
+      gagal_('Gambar tidak dapat diambil dari tautannya. Unggah gambarnya secara manual.');
+    }
+    var blob = res.getBlob();
+    mime = String(blob.getContentType() || '').split(';')[0].toLowerCase();
+    if (res.getResponseCode() !== 200 || !/^image\//.test(mime)) gagal_('Gambar tidak dapat diambil dari tautannya. Pastikan gambarnya dibagikan "siapa saja yang memiliki link", atau unggah secara manual.');
+    var eks = { 'image/jpeg': 'jpg', 'image/svg+xml': 'svg' }[mime] || mime.slice(6).replace(/[^a-z0-9]/g, '');
+    f = folder.createFile(blob.setName(namaFileSah_(String(p.nama || 'Gambar soal').replace(/\.[a-z0-9]{2,5}$/i, '') + '.' + eks)));
+  }
+  bagikanFile_(f);
+  return catatUnggahan_({ fileId: f.getId(), namaFile: f.getName(), ukuran: f.getSize(), mime: mime }, ctx.user, 'EVALUASI', '');
 }
 
 // ===== 17_UnggahBertahap.js =====
@@ -7609,6 +7883,7 @@ var POTONGAN_UNGGAH_BYTE = 8 * 1024 * 1024; // kelipatan 256 KB sesuai aturan Dr
 var DETIK_SESI_UNGGAH = 21600;
 var TUJUAN_UNGGAH = {
   EVALUASI: 'Lampiran Evaluasi',
+  SUMBER: 'File Sumber Soal',
   MATERI: 'Materi',
   ESAI: 'Jawaban Siswa',
   TUGAS: 'Tugas Siswa',
@@ -7617,7 +7892,7 @@ var TUJUAN_UNGGAH = {
 
 /** Pastikan pengguna boleh mengunggah untuk tujuan ini; kembalikan evaluasiId terkait (bila ada). */
 function izinUnggah_(user, untuk, evaluasiId) {
-  if (untuk === 'EVALUASI' || untuk === 'MATERI' || untuk === 'KONVERSI') {
+  if (untuk === 'EVALUASI' || untuk === 'MATERI' || untuk === 'KONVERSI' || untuk === 'SUMBER') {
     if (user.peran === PERAN.SISWA) gagal_('Anda tidak memiliki akses ke fitur ini.');
     if (!kelasAksesStaf_(user).length) gagal_('Anda belum memiliki kelas.');
     return '';
@@ -7717,15 +7992,14 @@ function fileBertahapKirim_(ctx) {
   cache.remove(kunci);
   var fileId = JSON.parse(res.getContentText()).id;
   if (sesi.untuk === 'KONVERSI') return { selesai: true, hasil: eksporKonversiSoal_(fileId, sesi.nama, ScriptApp.getOAuthToken()) };
-  try {
-    // Siswa tidak memakai akun Google, jadi file dibagikan "siapa saja yang memiliki tautan".
-    DriveApp.getFileById(fileId).setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-  } catch (e) {
-    console.warn('Tidak dapat membagikan file dengan tautan (kebijakan domain?): ' + e);
+  if (sesi.untuk !== 'SUMBER') {
+    try {
+      bagikanFile_(DriveApp.getFileById(fileId));
+    } catch (e) {
+      console.warn('File yang baru diunggah belum dapat dibuka lewat DriveApp: ' + e);
+    }
   }
-  var meta = { fileId: fileId, namaFile: sesi.nama, ukuran: sesi.ukuran, mime: sesi.mime };
-  cache.put('unggah:' + fileId, JSON.stringify(Object.assign({ userId: sesi.userId, untuk: sesi.untuk, evaluasiId: sesi.evaluasiId }, meta)), JAM_UNGGAHAN_SEMENTARA * 3600);
-  return { selesai: true, hasil: meta };
+  return { selesai: true, hasil: catatUnggahan_({ fileId: fileId, namaFile: sesi.nama, ukuran: sesi.ukuran, mime: sesi.mime }, ctx.user, sesi.untuk, sesi.evaluasiId) };
 }
 
 // ===== 18_Push.js =====

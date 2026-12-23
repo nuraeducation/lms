@@ -57,22 +57,21 @@ if (iosUrl && !/^https:\/\/(apps\.apple\.com|testflight\.apple\.com)\/[A-Za-z0-9
 
 // Apps Script menjawab POST dengan pengalihan ke script.googleusercontent.com; CSP berlaku juga untuk tujuan pengalihan.
 // (Mode uji lokal meniru ini dengan 127.0.0.1 → localhost pada port yang sama.)
-const sambung = !apiUrl
-  ? "'self'"
-  : lokal
-    ? `${new URL(apiUrl).origin} http://localhost:${new URL(apiUrl).port}`
-    : "https://script.google.com https://script.googleusercontent.com";
+// 'self': pembaca PDF mengambil berkas pendukungnya (wasm, font) dari folder pustaka/ di situs ini.
+const sambung =
+  "'self'" +
+  (!apiUrl ? "" : lokal ? ` ${new URL(apiUrl).origin} http://localhost:${new URL(apiUrl).port}` : " https://script.google.com https://script.googleusercontent.com");
 const csp = [
   "default-src 'self'",
-  "script-src 'unsafe-inline'",
-  "style-src 'unsafe-inline'",
+  "script-src 'self' 'unsafe-inline'", // 'self': pustaka/ (pdf.js & KaTeX)
+  "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "media-src 'self' data: blob: https:",
   "font-src 'self' data:",
   "connect-src " + sambung,
   "frame-src https://www.youtube-nocookie.com https://drive.google.com https://docs.google.com",
   "manifest-src 'self'",
-  "worker-src 'self'", // sw.js (cadangan saat tidak ada koneksi)
+  "worker-src 'self'", // sw.js (cadangan saat tidak ada koneksi) & pembaca PDF
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
@@ -111,6 +110,9 @@ fs.rmSync(keluaran, { recursive: true, force: true });
 fs.mkdirSync(keluaran, { recursive: true });
 fs.writeFileSync(path.join(keluaran, "index.html"), html);
 for (const f of fs.readdirSync(statis)) fs.copyFileSync(path.join(statis, f), path.join(keluaran, f));
+// Pustaka pembaca PDF & rumus (pages/pustaka/BACA-SAYA.md), diunduh peramban hanya saat dibutuhkan.
+const pustaka = path.join(root, "pages/pustaka");
+fs.cpSync(pustaka, path.join(keluaran, "pustaka"), { recursive: true });
 
 // ------------------------------------------------------------------ kode.html: menyalin kode server dari HP
 fs.mkdirSync(path.join(keluaran, "kode"), { recursive: true });
@@ -152,6 +154,10 @@ fs.writeFileSync(
 // Service worker: halaman selalu diambil dari jaringan (versi terbaru); salinan terakhir hanya dipakai saat tidak ada
 // koneksi, sehingga ikon di layar utama tetap terbuka dan menampilkan pesan "Gagal terhubung" beserta tombol coba lagi.
 // Permintaan ke server Apps Script (origin lain) tidak pernah disentuh.
+// Pustaka (pustaka/) disimpan terpisah setelah pertama kali dipakai: tidak diunduh ulang setiap LMS diperbarui, dan rumus
+// tetap tampil saat koneksi terputus di tengah ujian.
+const versiPustaka = crypto.createHash("sha256");
+for (const f of fs.readdirSync(pustaka, { recursive: true }).map(String).filter((f) => fs.statSync(path.join(pustaka, f)).isFile()).sort()) versiPustaka.update(f).update(fs.readFileSync(path.join(pustaka, f)));
 const versiCache = crypto.createHash("sha256");
 for (const f of fs.readdirSync(keluaran).filter((f) => fs.statSync(path.join(keluaran, f)).isFile()).sort()) versiCache.update(f).update(fs.readFileSync(path.join(keluaran, f)));
 const INTI = ["./", "manifest.webmanifest", ...fs.readdirSync(statis).filter((f) => f.endsWith(".png")).sort()];
@@ -161,6 +167,7 @@ fs.writeFileSync(
   path.join(keluaran, "sw.js"),
   `// Dibuat oleh tools/build-pages.mjs.
 const CACHE = "nura-lms-${versiCache.digest("hex").slice(0, 12)}";
+const PUSTAKA = "nura-pustaka-${versiPustaka.digest("hex").slice(0, 12)}";
 const INTI = ${JSON.stringify(INTI)};
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(INTI)).then(() => self.skipWaiting()));
@@ -168,11 +175,20 @@ self.addEventListener("install", (e) => {
 self.addEventListener("activate", (e) => {
   e.waitUntil(
     caches.keys()
-      .then((ks) => Promise.all(ks.filter((k) => k.startsWith("nura-lms-") && k !== CACHE).map((k) => caches.delete(k))))
+      .then((ks) => Promise.all(ks.filter((k) => /^nura-(lms|pustaka)-/.test(k) && k !== CACHE && k !== PUSTAKA).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
 const BERANDA = ["./", "index.html"].map((x) => new URL(x, self.location).pathname);
+const FOLDER_PUSTAKA = new URL("pustaka/", self.location).pathname;
+async function ambilPustaka(r) {
+  const c = await caches.open(PUSTAKA).catch(() => null);
+  const ada = c && (await c.match(r.url).catch(() => null));
+  if (ada) return ada;
+  const res = await fetch(r);
+  if (c && res.status === 200) c.put(r.url, res.clone()).catch(() => {});
+  return res;
+}
 self.addEventListener("fetch", (e) => {
   const r = e.request;
   if (r.method !== "GET" || new URL(r.url).origin !== location.origin) return;
@@ -188,7 +204,7 @@ self.addEventListener("fetch", (e) => {
     );
     return;
   }
-  e.respondWith(caches.match(r).then((ada) => ada || fetch(r)));
+  e.respondWith(new URL(r.url).pathname.startsWith(FOLDER_PUSTAKA) ? ambilPustaka(r) : caches.match(r).then((ada) => ada || fetch(r)));
 });
 // Notifikasi perangkat diketuk: buka LMS (atau tampilkan jendela yang sudah terbuka) di halaman Notifikasi.
 self.addEventListener("notificationclick", (e) => {

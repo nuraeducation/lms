@@ -41,7 +41,7 @@ function doPost(e) {
 
 /** Dipakai di Index.html: <?!= include('Styles'); ?> */
 function include(nama) {
-  if (['Styles', 'Logo', 'App', 'ImporSoal', 'ViewsSiswa', 'ViewsTrainer', 'ViewsAdmin'].indexOf(nama) < 0) throw new Error('File tidak dikenal.');
+  if (['Styles', 'Logo', 'App', 'TeksKaya', 'ViewsSiswa', 'ImporSoal', 'BacaPdf', 'BacaDoc', 'EditorSoal', 'ViewsTrainer', 'ViewsAdmin'].indexOf(nama) < 0) throw new Error('File tidak dikenal.');
   return HtmlService.createHtmlOutputFromFile(nama).getContent();
 }
 
@@ -297,7 +297,7 @@ function menuWhatsApp() {
  * Versi kode di file ini. Sengaja ditulis terpisah dari APP.VERSI: bila proyek Apps Script masih berisi
  * kode LMS lama di file lain (mis. Code.gs), APP.VERSI ikut tertimpa versi lama, tetapi nilai ini tidak.
  */
-var VERSI_KODE_INI_ = '1.12.1';
+var VERSI_KODE_INI_ = '1.13.0';
 
 /** Alamat server (…/exec) yang dipakai GitHub Pages & aplikasi HP. Diisi tools/build.mjs dari pages/alamat-server.txt. */
 var ALAMAT_SERVER_APLIKASI_ = '';
