@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
-import { bacaAlamatIzin, bacaTautanProyek, siapkan } from "../tools/siapkan-otomatis.mjs";
+import { bacaAlamatIzin, bacaTautanProyek, siapkan, tautanIzin } from "../tools/siapkan-otomatis.mjs";
 import { ALAMAT, ID_PROYEK, buatTiruan } from "./apps-script-tiruan.mjs";
 
 const BERKAS = { kode: "var VERSI = '2.0.0';", html: "<p>2.0.0</p>", versi: "2.0.0", manifes: { runtimeVersion: "V8", webapp: { executeAs: "USER_DEPLOYING", access: "ANYONE_ANONYMOUS" } } };
@@ -14,8 +14,8 @@ const TAUTAN = `https://script.google.com/u/0/home/projects/${ID_PROYEK}/edit`;
 const CLASP = `
 import fs from "node:fs"; import path from "node:path"; import readline from "node:readline";
 const m = JSON.parse(fs.readFileSync("appsscript.json", "utf8"));
-const state = "st" + process.pid;
-console.log("Authorize clasp by visiting this url: https://accounts.google.com/o/oauth2/v2/auth?scope=" + encodeURIComponent(m.oauthScopes.join(" ")) + "&state=" + state + "&client_id=k");
+const state = "st-" + String(process.pid).padStart(40, "0");
+console.log("Authorize clasp by visiting this url: https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2Flocalhost%3A8888&access_type=offline&scope=" + encodeURIComponent(m.oauthScopes.join(" ")) + "&state=" + state + "&code_challenge=" + "c".repeat(43) + "&code_challenge_method=S256&response_type=code&client_id=1072944905499-vm2v2i5dvn0a0d2o4ca36i1vge8cvbn0.apps.googleusercontent.com");
 readline.createInterface({ input: process.stdin }).once("line", (b) => {
   const q = new URL(b).searchParams;
   if (q.get("state") !== state || q.get("code") === "basi") { console.error("rejected"); process.exit(1); }
@@ -86,6 +86,7 @@ test("lewat halaman web: izin → proyek → server diperbarui → secret GitHub
   const minta = new URL(s.tugas.tautan.url).searchParams;
   assert.ok(!/cloud-platform|auth\/drive|gmail|spreadsheets/.test(minta.get("scope")), "hanya izin Apps Script");
   assert.match(minta.get("prompt"), /consent/);
+  assert.equal(minta.get("redirect_uri"), "http://localhost:8888");
   await u.jawab(s, "halo");
   s = await u.tugas("Beri izin", (x) => /bukan alamat lengkap/.test(x.galat));
   await u.jawab(s, u.izin(s, "basi"));
@@ -168,6 +169,40 @@ test("server rusak setelah diperbarui: dikembalikan, dan halaman menampilkan seb
   assert.match(s.selesai.isi, /dikembalikan ke versi 1\.0\.0/);
   await assert.rejects(u.hasil);
   assert.equal(u.google.penerapan, 7);
+});
+
+test("tautan izin tahan diubah Cloud Shell: tanpa alamat localhost yang terbaca, di halaman maupun terminal", async (t) => {
+  // Meniru pengubah alamat: localhost:PORT (biasa / kode persen) menjadi alamat pratinjau.
+  const ubah = (s) => s.replace(/http(:|%3A)(\/\/|%2F%2F)localhost(:|%3A)(\d+)/gi, (_, a, b, c, p) => encodeURIComponent(`https://${p}-cs-1.cloudshell.dev`));
+  const u = await mulai(t);
+  const s = await u.tugas("Beri izin");
+  assert.equal(new URL(ubah(s.tugas.tautan.url)).searchParams.get("redirect_uri"), "http://localhost:8888");
+  const pendek = /Buka izin Google: (\S+)/.exec(u.layar())[1];
+  assert.match(pendek, /^https:\/\/nuraeducation\.github\.io\/lms\/izin\.html#[\w-]+\.c{43}$/);
+  assert.ok(!/localhost|redirect/.test(pendek));
+
+  // izin.html menyusun permintaan yang sama persis dengan milik clasp.
+  const halaman = fs.readFileSync(new URL("../pages/izin.html", import.meta.url), "utf8");
+  const unsur = {};
+  const dok = { getElementById: (id) => (unsur[id] ||= {}) };
+  const jalankan = (hash) => new Function("document", "location", "window", /<script>([\s\S]*)<\/script>/.exec(halaman)[1])(dok, { hash }, { addEventListener() {} });
+  jalankan(new URL(pendek).hash);
+  const isi = (x) => Object.fromEntries(new URL(x).searchParams);
+  assert.deepEqual(isi(unsur.buka.href), isi(s.tugas.tautan.url));
+  assert.equal(unsur.ada.hidden, false);
+  delete unsur.buka;
+  jalankan("#javascript:alert(1)");
+  assert.equal(unsur.ada.hidden, true);
+  assert.equal(unsur.buka, undefined);
+
+  // clasp meminta hal lain: terminal memakai tautan lengkap, bukan izin.html yang isinya tidak cocok.
+  const lain = tautanIzin(s.tugas.tautan.url.replace("access_type=offline", "access_type=online"));
+  assert.equal(lain.terminal, lain.halaman);
+  await u.jawab(s, "https://accounts.google.com/signin/oauth/error?authError=Cg&client_id=k");
+  const baru = await u.tugas("Beri izin", (x) => /Google menolak tautan izinnya/.test(x.galat));
+  await u.jawab(baru, u.izin(baru));
+  await u.jawab(await u.tugas("Pilih proyek"), TAUTAN);
+  assert.equal((await u.hasil).status, "diperbarui");
 });
 
 test("pembaca tautan proyek & alamat izin", () => {

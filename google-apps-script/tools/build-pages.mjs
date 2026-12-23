@@ -124,6 +124,8 @@ fs.writeFileSync(
     .replaceAll("__VERSI__", JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version)
     .replaceAll("__PENERAPAN__", idServer ? "…" + idServer.slice(-8) : "yang dipakai LMS"),
 );
+// izin.html: membuka izin Google untuk pasang.sh dari tautan pendek di terminal (lihat tools/siapkan-otomatis.mjs).
+fs.copyFileSync(path.join(root, "pages/izin.html"), path.join(keluaran, "izin.html"));
 fs.writeFileSync(
   path.join(keluaran, "manifest.webmanifest"),
   JSON.stringify(

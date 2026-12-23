@@ -474,7 +474,7 @@ Setelah diatur satu kali, setiap versi baru di GitHub **langsung dipasang ke ser
    rm -rf nura-lms-pasang; git clone -q --depth 1 https://github.com/nuraeducation/lms nura-lms-pasang && bash nura-lms-pasang/google-apps-script/pasang.sh
    ```
 3. Ketuk tautan yang muncul (`https://8080-…cloudshell.dev/…`). Halaman bertombol akan memandu empat langkah:
-   1. **Izin Google**: pilih akun, centang semua kotak, **Lanjutkan**. Browser lalu menampilkan halaman `localhost` yang gagal dibuka. Itu memang seharusnya; salin alamat halaman itu dan tempel di halaman panduan.
+   1. **Izin Google**: pilih akun, centang semua kotak, **Lanjutkan**. Browser lalu menampilkan halaman `localhost` yang gagal dibuka. Itu memang seharusnya; salin alamat halaman itu dan tempel di halaman panduan. Bila Google menulis *Akses diblokir: Permintaan aplikasi ini tidak valid*, alamat `localhost` di dalam tautannya berubah di perjalanan. Jalankan ulang perintah di atas supaya memakai alat terbaru, yang tautannya tidak dapat berubah.
    2. **Pilih proyek LMS**: buka daftar proyek, ketuk proyek LMS, lalu tempel alamat halamannya. Bila *Google Apps Script API* belum aktif, halaman panduan menampilkan tombol untuk menyalakannya.
    3. **Perbarui server**: berjalan sendiri. Server langsung memakai versi terbaru.
    4. **Sambungkan GitHub**: salin kode yang tampil, buka GitHub, tempel, lalu **Authorize**.
@@ -755,6 +755,7 @@ tools/build-pages.mjs menyusun pages/dist/ (tampilan GitHub Pages; alamat server
 assets/             logo asli Nura Education (sumber semua turunan logo)
 tools/buat-logo.mjs membuat src/Logo.html, ikon GitHub Pages, ikon aplikasi Android & iPhone dari logo asli (jalankan bila logo berganti)
 pages/static/       favicon & ikon aplikasi untuk GitHub Pages (hasil tools/buat-logo.mjs)
+pages/izin.html     membuka izin Google untuk pasang.sh dari tautan pendek di terminal, terbit sebagai izin.html
 pages/kode.html     halaman menyalin Kode.gs/Index.html dari HP (pembaruan manual), terbit sebagai kode.html
 pages/sw-push.js    penerima notifikasi push di service worker GitHub Pages (disisipkan ke sw.js oleh tools/build-pages.mjs)
 android/            aplikasi Android (Java, WebView) yang membuka tampilan GitHub Pages; tes unit di app/src/test

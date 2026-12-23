@@ -35,6 +35,36 @@ export function bacaTautanProyek(teks) {
   return m ? { id: m[1] } : { galat: "Tautan proyek belum terbaca. Buka proyeknya sampai kodenya terlihat, lalu salin alamat dari browser." };
 }
 
+/** Isi permintaan izin clasp yang tetap; pages/izin.html memakai isi yang sama (dijaga tes). */
+const IZIN_TETAP = {
+  redirect_uri: "http://localhost:8888",
+  access_type: "offline",
+  scope: LINGKUP.join(" "),
+  code_challenge_method: "S256",
+  response_type: "code",
+  client_id: "1072944905499-vm2v2i5dvn0a0d2o4ca36i1vge8cvbn0.apps.googleusercontent.com",
+};
+const HALAMAN_IZIN = "https://nuraeducation.github.io/lms/izin.html";
+
+/**
+ * Tautan izin Google yang tahan diubah di perjalanan. Google menolak permintaan ("Permintaan aplikasi ini tidak valid")
+ * bila redirect_uri bukan localhost, dan alamat localhost di dalam tautan dapat diganti menjadi alamat pratinjau
+ * (…cloudshell.dev) sebelum sampai di browser.
+ *   halaman : tautan Google langsung, alamat localhost-nya ditulis sebagai kode persen (Google membacanya sama);
+ *   terminal: tautan pendek ke izin.html yang tidak memuat alamat localhost sama sekali. Bila clasp meminta hal yang
+ *             berbeda dari IZIN_TETAP, terminal memakai tautan yang sama dengan halaman.
+ */
+export function tautanIzin(url) {
+  const u = new URL(url);
+  u.searchParams.set("prompt", "select_account consent");
+  const q = u.searchParams;
+  const samar = [...Buffer.from(q.get("redirect_uri") || "")].map((b) => "%" + b.toString(16).padStart(2, "0")).join("");
+  const halaman = u.href.replace(/([?&]redirect_uri=)[^&]*/, "$1" + samar);
+  const bagian = [q.get("state") || "", q.get("code_challenge") || ""];
+  const baku = Object.entries(IZIN_TETAP).every(([k, v]) => q.get(k) === v) && bagian.every((b) => /^[\w-]{20,}$/.test(b));
+  return { halaman, terminal: baku ? HALAMAN_IZIN + "#" + bagian.join(".") : halaman, state: q.get("state") };
+}
+
 /** Memeriksa alamat http://localhost… hasil izin Google sebelum diteruskan ke clasp. */
 export function bacaAlamatIzin(teks, state) {
   const s = String(teks || "").trim();
@@ -42,10 +72,11 @@ export function bacaAlamatIzin(teks, state) {
   try {
     q = new URL(s).searchParams;
   } catch {
-    return { galat: "Itu bukan alamat lengkap. Salin seluruh isi kotak alamat browser, yang diawali http://localhost:8888/" };
+    return { galat: "Itu bukan alamat lengkap. Salin seluruh isi kotak alamat browser, yang diawali http://localhost" };
   }
+  if (q.get("authError")) return { batal: true, galat: "Google menolak tautan izinnya. Ketuk tombol izin yang baru di bawah ini." };
   if (q.get("error")) return { batal: true, galat: "Izin belum diberikan. Coba lagi, lalu ketuk Izinkan / Lanjutkan." };
-  if (!q.get("code")) return { galat: "Alamat itu belum memuat izinnya. Salin alamat halaman yang gagal dibuka setelah Anda mengetuk Lanjutkan (diawali http://localhost:8888/)." };
+  if (!q.get("code")) return { galat: "Alamat itu belum memuat izinnya. Salin alamat halaman yang gagal dibuka setelah Anda mengetuk Lanjutkan (diawali http://localhost)." };
   if (state && q.get("state") !== state) return { batal: true, galat: "Alamat itu dari percobaan sebelumnya. Ketuk tombol izin yang baru, lalu salin alamat yang baru." };
   return { alamat: s };
 }
@@ -171,7 +202,7 @@ function buatPapan({ keluar, masuk, port, webHost, laporTautan }) {
       if (tugas.galat) tulis("⚠ " + tugas.galat);
       (tugas.petunjuk || []).forEach((p, i) => tulis(`  ${i + 1}. ${p}`));
       if (tugas.kode) tulis("  Kode: " + tugas.kode);
-      if (tugas.tautan) tulis(`  ${tugas.tautan.teks}: ${tugas.tautan.url}`);
+      if (tugas.tautan) tulis(`  ${tugas.tautan.teks}: ${tugas.tautan.terminal || tugas.tautan.url}`);
       if (tugas.salin) tulis("  Tombol salinnya ada di halaman web (tautan di atas).");
       if (tugas.isian) tulis(`${tugas.isian}, lalu tekan Enter:`);
       else if (tugas.tombol) tulis(`Tekan Enter bila sudah (${tugas.tombol}).`);
@@ -254,8 +285,7 @@ async function izinGoogle({ papan, tmp, clasp, ambil }) {
       p.kill();
       throw new Error("Alat izin Google (clasp) tidak dapat dijalankan. Jalankan ulang perintahnya.");
     }
-    const tautan = new URL(url);
-    tautan.searchParams.set("prompt", "select_account consent");
+    const tautan = tautanIzin(url);
     let alamat = "";
     for (;;) {
       const j = await papan.tanya({
@@ -265,12 +295,12 @@ async function izinGoogle({ papan, tmp, clasp, ambil }) {
           "Ketuk tombol biru, lalu pilih akun Google yang dipakai memasang LMS.",
           "Centang semua kotak izin, lalu ketuk Lanjutkan.",
           "Browser akan menampilkan halaman yang gagal dibuka (localhost). Itu memang seharusnya.",
-          "Ketuk kotak alamat browser di halaman itu, salin seluruh alamatnya (http://localhost:8888/…), lalu tempel di bawah ini.",
+          "Ketuk kotak alamat browser di halaman itu, salin seluruh alamatnya (diawali http://localhost), lalu tempel di bawah ini.",
         ],
-        tautan: { teks: "Buka izin Google", url: tautan.href },
+        tautan: { teks: "Buka izin Google", url: tautan.halaman, terminal: tautan.terminal },
         isian: "Tempel alamat http://localhost… di sini",
       });
-      const h = bacaAlamatIzin(j, tautan.searchParams.get("state"));
+      const h = bacaAlamatIzin(j, tautan.state);
       galat = h.galat || "";
       if (h.batal) break;
       if (h.alamat) {

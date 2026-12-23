@@ -410,6 +410,22 @@ describe("Versi GitHub Pages (E2E lintas origin)", () => {
     await ctx.close();
   });
 
+  it("izin.html: tautan pendek dari terminal menjadi tombol izin Google; tanpa kode tidak ada tombol", async () => {
+    const page = await browser.newPage();
+    const galat = [];
+    page.on("pageerror", (e) => galat.push(e.message));
+    page.on("console", (m) => m.type() === "error" && galat.push(m.text()));
+    await page.goto(new URL("izin.html", web.url).href);
+    assert.equal(await page.locator("#buka").isVisible(), false);
+    await page.goto(new URL("izin.html#" + "s".repeat(43) + "." + "c".repeat(43), web.url).href);
+    await page.locator("#buka").waitFor();
+    const q = new URL(await page.locator("#buka").getAttribute("href")).searchParams;
+    assert.equal(q.get("redirect_uri"), "http://localhost:8888");
+    assert.equal(q.get("state"), "s".repeat(43));
+    assert.deepEqual(galat, []);
+    await page.close();
+  });
+
   it("kode.html: Kode.gs & Index.html tersalin utuh dengan satu ketukan, dan tidak menjadi cadangan luring LMS", async () => {
     const ctx = await browser.newContext({ viewport: { width: 412, height: 839 }, permissions: ["clipboard-read", "clipboard-write"] });
     const page = await ctx.newPage();

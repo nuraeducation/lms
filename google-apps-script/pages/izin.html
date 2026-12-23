@@ -1,0 +1,65 @@
+<!doctype html>
+<!-- Membuka izin Google untuk pasang.sh. Tautan di terminal Cloud Shell hanya membawa dua kode acak (izin.html#state.challenge);
+     permintaan lengkapnya disusun di sini supaya alamat localhost di dalamnya tidak ikut diubah di perjalanan.
+     Isinya harus sama dengan IZIN_TETAP di tools/siapkan-otomatis.mjs (dijaga tests/siapkan-otomatis.test.mjs). -->
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="favicon-32.png">
+<title>Izin Google untuk Nura LMS</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.55 system-ui, sans-serif; background: #f5f8f8; color: #0f172a; }
+  main { max-width: 560px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 22px; margin: 0 0 10px; }
+  li { margin-bottom: 8px; }
+  a { display: block; min-height: 50px; padding: 13px; border-radius: 10px; background: #146d5e; color: #fff; font-weight: 700; text-align: center; text-decoration: none; }
+  p { margin: 14px 0 0; }
+</style>
+</head>
+<body>
+<main id="isi">
+  <h1>Izin Google untuk Nura LMS</h1>
+  <p id="kosong">Buka halaman ini dari tautan yang tertulis di Cloud Shell.</p>
+  <div id="ada" hidden>
+    <ol>
+      <li>Ketuk tombol di bawah, lalu pilih akun Google yang dipakai memasang LMS.</li>
+      <li>Centang semua kotak izin, lalu ketuk <b>Lanjutkan</b>.</li>
+      <li>Browser menampilkan halaman yang gagal dibuka. Itu memang seharusnya. Salin seluruh alamatnya dari kotak alamat browser.</li>
+      <li>Kembali ke Cloud Shell, tempel alamat itu, lalu tekan Enter.</li>
+    </ol>
+    <a id="buka" rel="noreferrer">Buka izin Google</a>
+    <p>Lanjutkan hanya bila Anda sendiri yang sedang menjalankan pembaruan server Nura LMS. Jangan kirim alamat hasilnya kepada siapa pun.</p>
+  </div>
+</main>
+<script>
+(function () {
+  function susun() {
+    var m = /^#([\w-]{20,200})\.([\w-]{20,200})$/.exec(location.hash);
+    document.getElementById('kosong').hidden = !!m;
+    document.getElementById('ada').hidden = !m;
+    if (!m) return;
+    var g = 'https://www.googleapis.com/auth/';
+    var isi = {
+      redirect_uri: 'http://localhost:8888',
+      access_type: 'offline',
+      scope: [g + 'script.projects', g + 'script.deployments', g + 'script.webapp.deploy', g + 'userinfo.email'].join(' '),
+      state: m[1],
+      code_challenge: m[2],
+      code_challenge_method: 'S256',
+      response_type: 'code',
+      client_id: '1072944905499-vm2v2i5dvn0a0d2o4ca36i1vge8cvbn0.apps.googleusercontent.com',
+      prompt: 'select_account consent'
+    };
+    document.getElementById('buka').href = 'https://accounts.google.com/o/oauth2/v2/auth?' + Object.keys(isi).map(function (k) { return k + '=' + encodeURIComponent(isi[k]); }).join('&');
+  }
+  window.addEventListener('hashchange', susun);
+  susun();
+})();
+</script>
+</body>
+</html>
