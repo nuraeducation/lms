@@ -744,7 +744,7 @@ VIEWS.pengaturan = {
         ([30, 60, 90, 180, 365].indexOf(p.notif.simpanHari) < 0 ? '<option value="' + p.notif.simpanHari + '" selected>' + p.notif.simpanHari + ' hari</option>' : '') + '</select><small>Notifikasi yang lebih lama dihapus oleh pemeliharaan harian.</small></label>' +
         (p.notif.pengingat ? '<p class="small">⏰ Pengingat les otomatis: <b>' + (p.notif.pengingat.aktif ? labelMenit(p.notif.pengingat.menit) + ' sebelum kelas dimulai' : 'nonaktif') + '</b> · <button type="button" class="linkbtn" id="ke-pengingat">Atur di Notifikasi → Pengingat les</button></p>' : '') +
         '<div><button class="btn" type="submit">Simpan pengaturan</button></div></form></div></div>' +
-        '<div class="stack"><div class="card"><div class="card-head"><h2>Otomasi terjadwal</h2></div><div class="card-body"><form class="form" id="form-oto">' +
+        '<div class="stack">' + kartuVersiHtml() + '<div class="card"><div class="card-head"><h2>Otomasi terjadwal</h2></div><div class="card-body"><form class="form" id="form-oto">' +
         '<label class="check"><input type="checkbox" name="mingguan"' + (o.mingguan ? ' checked' : '') + '><span><b>Buat jadwal & rotasi ruang mingguan</b><br><span class="muted small">Menambah pertemuan untuk minggu-minggu ke depan sesuai pola.</span></span></label>' +
         '<div class="row"><label class="field"><span>Hari</span><select class="input" name="hariMingguan">' + [1, 2, 3, 4, 5, 6, 7].map(function (h) { return '<option value="' + h + '"' + (h === o.hariMingguan ? ' selected' : '') + '>' + HARI_PANJANG[h] + '</option>'; }).join('') + '</select></label>' +
         '<label class="field"><span>Jam (perkiraan)</span><select class="input" name="jamMingguan">' + jamOpsi(o.jamMingguan) + '</select></label></div>' +
@@ -778,6 +778,7 @@ VIEWS.pengaturan = {
           });
         });
       };
+      if ($('#versi-perbarui', el)) $('#versi-perbarui', el).onclick = function () { infoServerLama(''); };
       $('#data-awal', el).onclick = isiDataAwalNura;
       if ($('#ke-pengingat', el)) $('#ke-pengingat', el).onclick = function () { go('notifikasi', { tab: 'pengingat' }); };
       var fo = $('#form-oto', el);

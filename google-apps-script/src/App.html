@@ -82,7 +82,7 @@ function rpc(action, payload) {
  * Apps Script baru ikut berubah setelah admin menempel kode baru DAN menerapkan versi baru.
  * Nilai ini harus sama dengan package.json & APP.VERSI (diperiksa tes bundel).
  */
-var VERSI_TAMPILAN = '1.11.1';
+var VERSI_TAMPILAN = '1.11.2';
 
 /** Bandingkan dua versi "1.8.0": hasil -1, 0, atau 1. */
 function bandingVersi(a, b) {
@@ -105,12 +105,18 @@ var FITUR_VERSI = [
   ['1.9.0', 'membaca soal dari PDF/foto'],
   ['1.9.1', 'unggahan file besar dan soal/jawaban sangat panjang'],
   ['1.10.0', 'pengingat les otomatis 3 jam sebelum kelas'],
+];
+/**
+ * Fitur tambahan yang hanya dipakai sebagian perangkat dan sudah menjelaskan sendiri kebutuhan servernya di tempatnya
+ * (kartu push di menu Notifikasi). LMS berjalan normal tanpanya, jadi tidak memunculkan peringatan di setiap halaman.
+ */
+var FITUR_TAMBAHAN = [
   ['1.11.0', 'notifikasi push saat LMS ditutup (iPhone dari Layar Utama, Chrome, Edge, Firefox)'],
 ];
-/** Versi server terendah yang sudah cukup untuk semua fitur tampilan ini (perubahan tampilan saja tidak menuntut server baru). */
+/** Versi server terendah agar LMS berjalan normal dengan tampilan ini (perubahan tampilan saja tidak menuntut server baru). */
 var SERVER_MINIMAL = FITUR_VERSI[FITUR_VERSI.length - 1][0];
 function fiturMenungguServer() {
-  return FITUR_VERSI.filter(function (f) { return serverSebelum(f[0]); }).map(function (f) { return f[1]; });
+  return FITUR_VERSI.concat(FITUR_TAMBAHAN).filter(function (f) { return serverSebelum(f[0]); }).map(function (f) { return f[1]; });
 }
 /** Id penerapan dari alamat aplikasi web …/macros/s/<id>/exec (untuk dicocokkan di Kelola penerapan). */
 function idPenerapan(url) {
@@ -141,7 +147,7 @@ function langkahPerbaruiServer() {
     '<li>Buka file <b>Kode.gs</b> dan <b>Index.html</b> versi ' + VERSI_TAMPILAN + ' di repositori GitHub, folder <code>google-apps-script/dist</code>.</li>' +
     '<li>Di editor Apps Script, ganti seluruh isi <b>Kode.gs</b> dan <b>Index.html</b> dengan isi file tersebut, lalu klik <b>Simpan</b>.</li>' +
     penerapan +
-    '<li>Muat ulang halaman ini. Peringatan kuning hilang bila server sudah diperbarui.</li>' +
+    '<li>Muat ulang halaman ini. Versi server yang baru tampil di <b>Pengaturan &amp; Otomasi → Versi</b> (admin).</li>' +
     '</ol>' +
     '<p class="small muted">Menyimpan kode saja belum cukup: alamat aplikasi web (…/exec) tetap menjalankan versi yang terakhir <b>diterapkan</b>. ' +
     'Untuk memastikan, buka menu Spreadsheet <b>Nura LMS → Cek versi server</b>: sejak versi 1.10.2 menu itu menampilkan versi yang <b>tersimpan</b> dan versi yang <b>diterapkan</b>. ' +
@@ -157,6 +163,17 @@ function bannerServerLama() {
     (fitur.length ? 'Belum dapat dipakai sampai server diperbarui: ' + esc(fitur.join('; ')) + '. ' : '') +
     (S.user.peran === 'ADMIN' ? '' : 'Minta admin (pengelola Apps Script) memperbarui server. ') +
     '<button type="button" class="linkbtn" data-cara-server>Cara memperbarui server</button>', 'warn');
+}
+/** Kartu versi di Pengaturan admin: keadaan server tanpa mengganggu halaman lain. */
+function kartuVersiHtml() {
+  var fitur = fiturMenungguServer();
+  return '<div class="card" id="kartu-versi"><div class="card-head"><h2>Versi</h2></div><div class="card-body stack small">' +
+    '<p>Server LMS: <b>' + esc(S.info.versi || 'tidak diketahui') + '</b> · tampilan: <b>' + VERSI_TAMPILAN + '</b></p>' +
+    (fitur.length
+      ? '<p>' + (serverSebelum(SERVER_MINIMAL) ? 'Belum dapat dipakai' : 'LMS berjalan normal. Yang belum tersedia') + ' sampai server diperbarui: ' + esc(fitur.join('; ')) + '.</p>' +
+        '<div class="actions"><button type="button" class="btn sec sm" id="versi-perbarui">Cara memperbarui server</button></div>'
+      : '<p><span class="badge b-ok">Lengkap</span> Semua fitur didukung server ini.</p>') +
+    '</div></div>';
 }
 /** Versi aplikasi Android yang membuka halaman ini ('' di browser). Aplikasi lama tanpa NuraHP.versi: dari user agent. */
 function versiAplikasiAndroid() {

@@ -557,7 +557,7 @@ function rpc(action, payload) {
  * Apps Script baru ikut berubah setelah admin menempel kode baru DAN menerapkan versi baru.
  * Nilai ini harus sama dengan package.json & APP.VERSI (diperiksa tes bundel).
  */
-var VERSI_TAMPILAN = '1.11.1';
+var VERSI_TAMPILAN = '1.11.2';
 
 /** Bandingkan dua versi "1.8.0": hasil -1, 0, atau 1. */
 function bandingVersi(a, b) {
@@ -580,12 +580,18 @@ var FITUR_VERSI = [
   ['1.9.0', 'membaca soal dari PDF/foto'],
   ['1.9.1', 'unggahan file besar dan soal/jawaban sangat panjang'],
   ['1.10.0', 'pengingat les otomatis 3 jam sebelum kelas'],
+];
+/**
+ * Fitur tambahan yang hanya dipakai sebagian perangkat dan sudah menjelaskan sendiri kebutuhan servernya di tempatnya
+ * (kartu push di menu Notifikasi). LMS berjalan normal tanpanya, jadi tidak memunculkan peringatan di setiap halaman.
+ */
+var FITUR_TAMBAHAN = [
   ['1.11.0', 'notifikasi push saat LMS ditutup (iPhone dari Layar Utama, Chrome, Edge, Firefox)'],
 ];
-/** Versi server terendah yang sudah cukup untuk semua fitur tampilan ini (perubahan tampilan saja tidak menuntut server baru). */
+/** Versi server terendah agar LMS berjalan normal dengan tampilan ini (perubahan tampilan saja tidak menuntut server baru). */
 var SERVER_MINIMAL = FITUR_VERSI[FITUR_VERSI.length - 1][0];
 function fiturMenungguServer() {
-  return FITUR_VERSI.filter(function (f) { return serverSebelum(f[0]); }).map(function (f) { return f[1]; });
+  return FITUR_VERSI.concat(FITUR_TAMBAHAN).filter(function (f) { return serverSebelum(f[0]); }).map(function (f) { return f[1]; });
 }
 /** Id penerapan dari alamat aplikasi web …/macros/s/<id>/exec (untuk dicocokkan di Kelola penerapan). */
 function idPenerapan(url) {
@@ -616,7 +622,7 @@ function langkahPerbaruiServer() {
     '<li>Buka file <b>Kode.gs</b> dan <b>Index.html</b> versi ' + VERSI_TAMPILAN + ' di repositori GitHub, folder <code>google-apps-script/dist</code>.</li>' +
     '<li>Di editor Apps Script, ganti seluruh isi <b>Kode.gs</b> dan <b>Index.html</b> dengan isi file tersebut, lalu klik <b>Simpan</b>.</li>' +
     penerapan +
-    '<li>Muat ulang halaman ini. Peringatan kuning hilang bila server sudah diperbarui.</li>' +
+    '<li>Muat ulang halaman ini. Versi server yang baru tampil di <b>Pengaturan &amp; Otomasi → Versi</b> (admin).</li>' +
     '</ol>' +
     '<p class="small muted">Menyimpan kode saja belum cukup: alamat aplikasi web (…/exec) tetap menjalankan versi yang terakhir <b>diterapkan</b>. ' +
     'Untuk memastikan, buka menu Spreadsheet <b>Nura LMS → Cek versi server</b>: sejak versi 1.10.2 menu itu menampilkan versi yang <b>tersimpan</b> dan versi yang <b>diterapkan</b>. ' +
@@ -632,6 +638,17 @@ function bannerServerLama() {
     (fitur.length ? 'Belum dapat dipakai sampai server diperbarui: ' + esc(fitur.join('; ')) + '. ' : '') +
     (S.user.peran === 'ADMIN' ? '' : 'Minta admin (pengelola Apps Script) memperbarui server. ') +
     '<button type="button" class="linkbtn" data-cara-server>Cara memperbarui server</button>', 'warn');
+}
+/** Kartu versi di Pengaturan admin: keadaan server tanpa mengganggu halaman lain. */
+function kartuVersiHtml() {
+  var fitur = fiturMenungguServer();
+  return '<div class="card" id="kartu-versi"><div class="card-head"><h2>Versi</h2></div><div class="card-body stack small">' +
+    '<p>Server LMS: <b>' + esc(S.info.versi || 'tidak diketahui') + '</b> · tampilan: <b>' + VERSI_TAMPILAN + '</b></p>' +
+    (fitur.length
+      ? '<p>' + (serverSebelum(SERVER_MINIMAL) ? 'Belum dapat dipakai' : 'LMS berjalan normal. Yang belum tersedia') + ' sampai server diperbarui: ' + esc(fitur.join('; ')) + '.</p>' +
+        '<div class="actions"><button type="button" class="btn sec sm" id="versi-perbarui">Cara memperbarui server</button></div>'
+      : '<p><span class="badge b-ok">Lengkap</span> Semua fitur didukung server ini.</p>') +
+    '</div></div>';
 }
 /** Versi aplikasi Android yang membuka halaman ini ('' di browser). Aplikasi lama tanpa NuraHP.versi: dari user agent. */
 function versiAplikasiAndroid() {
@@ -7617,7 +7634,7 @@ VIEWS.pengaturan = {
         ([30, 60, 90, 180, 365].indexOf(p.notif.simpanHari) < 0 ? '<option value="' + p.notif.simpanHari + '" selected>' + p.notif.simpanHari + ' hari</option>' : '') + '</select><small>Notifikasi yang lebih lama dihapus oleh pemeliharaan harian.</small></label>' +
         (p.notif.pengingat ? '<p class="small">⏰ Pengingat les otomatis: <b>' + (p.notif.pengingat.aktif ? labelMenit(p.notif.pengingat.menit) + ' sebelum kelas dimulai' : 'nonaktif') + '</b> · <button type="button" class="linkbtn" id="ke-pengingat">Atur di Notifikasi → Pengingat les</button></p>' : '') +
         '<div><button class="btn" type="submit">Simpan pengaturan</button></div></form></div></div>' +
-        '<div class="stack"><div class="card"><div class="card-head"><h2>Otomasi terjadwal</h2></div><div class="card-body"><form class="form" id="form-oto">' +
+        '<div class="stack">' + kartuVersiHtml() + '<div class="card"><div class="card-head"><h2>Otomasi terjadwal</h2></div><div class="card-body"><form class="form" id="form-oto">' +
         '<label class="check"><input type="checkbox" name="mingguan"' + (o.mingguan ? ' checked' : '') + '><span><b>Buat jadwal & rotasi ruang mingguan</b><br><span class="muted small">Menambah pertemuan untuk minggu-minggu ke depan sesuai pola.</span></span></label>' +
         '<div class="row"><label class="field"><span>Hari</span><select class="input" name="hariMingguan">' + [1, 2, 3, 4, 5, 6, 7].map(function (h) { return '<option value="' + h + '"' + (h === o.hariMingguan ? ' selected' : '') + '>' + HARI_PANJANG[h] + '</option>'; }).join('') + '</select></label>' +
         '<label class="field"><span>Jam (perkiraan)</span><select class="input" name="jamMingguan">' + jamOpsi(o.jamMingguan) + '</select></label></div>' +
@@ -7651,6 +7668,7 @@ VIEWS.pengaturan = {
           });
         });
       };
+      if ($('#versi-perbarui', el)) $('#versi-perbarui', el).onclick = function () { infoServerLama(''); };
       $('#data-awal', el).onclick = isiDataAwalNura;
       if ($('#ke-pengingat', el)) $('#ke-pengingat', el).onclick = function () { go('notifikasi', { tab: 'pengingat' }); };
       var fo = $('#form-oto', el);

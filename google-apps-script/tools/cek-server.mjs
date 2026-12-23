@@ -15,7 +15,8 @@ const dariBerkas = fs.existsSync(berkas)
   : "";
 const alamat = (dariBerkas || String(process.env.NURA_API_URL || "")).trim();
 const app = fs.readFileSync(path.join(root, "src/App.html"), "utf8");
-const minimal = [...app.matchAll(/\['(\d+\.\d+\.\d+)', '/g)].map((m) => m[1]).at(-1); // FITUR_VERSI terakhir = SERVER_MINIMAL
+const daftarFitur = /var FITUR_VERSI = \[([\s\S]*?)\n\];/.exec(app)[1];
+const minimal = [...daftarFitur.matchAll(/\['(\d+\.\d+\.\d+)', '/g)].map((m) => m[1]).at(-1); // FITUR_VERSI terakhir = SERVER_MINIMAL
 const terbaru = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version;
 
 const anotasi = (jenis, judul, isi) => console.log(`::${jenis} title=${judul}::${String(isi).replace(/%/g, "%25").replace(/\r?\n/g, "%0A")}`);

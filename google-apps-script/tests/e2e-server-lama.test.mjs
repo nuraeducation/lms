@@ -117,12 +117,29 @@ describe("Server Apps Script belum diperbarui (E2E)", () => {
     await page.close();
   });
 
+  it("server 1.10.2: LMS normal tanpa peringatan di beranda; status & cara memperbarui ada di Pengaturan", async () => {
+    srv.g.ctx.APP.VERSI = "1.10.2";
+    const page = await halaman();
+    await masuk(page, "admin", "admin123");
+    assert.equal(await page.locator("#banner-server").count(), 0);
+    await page.evaluate(() => go("pengaturan"));
+    const kartu = page.locator("#kartu-versi");
+    await kartu.waitFor();
+    assert.match(await kartu.innerText(), /Server LMS: 1\.10\.2[\s\S]*LMS berjalan normal\. Yang belum tersedia sampai server diperbarui: notifikasi push/);
+    await kartu.locator("button", { hasText: "Cara memperbarui server" }).click();
+    await page.locator(".modal", { hasText: "Server LMS perlu diperbarui" }).waitFor();
+    assert.deepEqual(page.errors, []);
+    await page.close();
+    srv.g.ctx.APP.VERSI = "1.7.0";
+  });
+
   it("setelah server diperbarui, peringatan hilang dan soal isian tersimpan", async () => {
     srv.g.ctx.APP.VERSI = asli.versi;
     srv.g.ctx.tipeSoal_ = asli.tipeSoal;
     const page = await halaman();
     await masuk(page, "rina", "trainer123");
     assert.equal(await page.locator("#banner-server").count(), 0);
+    assert.equal(await page.evaluate(() => fiturMenungguServer().length), 0);
     await page.evaluate(() => go("evaluasi"));
     await page.click("#baru");
     await page.selectOption("#form-ev [name=kelasId]", { label: "X IPA 1" });
