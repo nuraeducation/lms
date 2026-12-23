@@ -1,0 +1,45 @@
+# Memperbarui server Nura LMS di Google Apps Script secara otomatis (tanpa salin-tempel kode).
+# Butuh secret NURA_APPS_SCRIPT, yang dibuat oleh pengaturan awal: google-apps-script/pasang.sh.
+# Panduan: google-apps-script/README.md → "Pembaruan otomatis". Tanpa secret itu, server tidak diubah.
+name: Perbarui server Apps Script
+
+on:
+  push:
+    paths:
+      - "google-apps-script/src/**"
+      - "google-apps-script/dist/**"
+      - "google-apps-script/package.json"
+      - "google-apps-script/pages/alamat-server.txt"
+      - "google-apps-script/tools/build.mjs"
+      - "google-apps-script/tools/pasang-server.mjs"
+      - ".github/workflows/server.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-apps-script
+  cancel-in-progress: false
+
+jobs:
+  server:
+    name: Tes & perbarui server
+    # Hanya cabang utama repositori yang dipasang ke server.
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: google-apps-script
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Susun kode & tes server
+        run: node tools/build.mjs && node --test tests/logic.test.mjs tests/api.test.mjs tests/bundle.test.mjs tests/fitur.test.mjs tests/nura.test.mjs tests/push.test.mjs tests/pasang-server.test.mjs
+      - name: Pasang ke Apps Script (alamat /exec tetap)
+        env:
+          NURA_APPS_SCRIPT: ${{ secrets.NURA_APPS_SCRIPT }}
+        run: node tools/pasang-server.mjs

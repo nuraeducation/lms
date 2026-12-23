@@ -461,7 +461,40 @@ Spreadsheet kini berisi tab: Pengguna, Kelas, Ruang, Pengampu, PolaJadwal, Perte
 7. (Opsional) **WhatsApp** → sambungkan gateway dan isi ID grup tiap kelas (lihat bagian *Pengingat jadwal ke grup WhatsApp*).
 8. Bagikan username & kata sandi awal (ditampilkan sekali) ke siswa/trainer. Mereka wajib menggantinya saat login pertama.
 
-### Memperbarui ke versi baru
+### Pembaruan otomatis (sekali atur, bisa dari HP)
+
+Setelah diatur satu kali, setiap versi baru di GitHub **langsung dipasang ke server Apps Script** oleh alur kerja [**Perbarui server Apps Script**](https://github.com/nuraeducation/lms/actions/workflows/server.yml). Tidak ada lagi salin-tempel kode, dan alamat `/exec` tetap sama.
+
+**Yang disiapkan:** akun Google yang dipakai memasang LMS (Google mewajibkan *verifikasi 2 langkah* aktif untuk memakai Cloud Shell) dan akun GitHub pemilik repositori. Kata sandi tidak pernah diminta oleh alat ini; Anda hanya memasukkannya di halaman masuk Google/GitHub yang resmi.
+
+1. Di browser HP atau laptop, buka **[Google Cloud Shell](https://shell.cloud.google.com/?show=terminal)** dengan akun Google tersebut. Gratis dan tanpa kartu kredit. Setujui ketentuannya bila diminta, lalu tunggu sampai terminalnya siap.
+2. Tempel perintah ini, lalu tekan Enter:
+
+   ```bash
+   rm -rf nura-lms-pasang; git clone -q --depth 1 https://github.com/nuraeducation/lms nura-lms-pasang && bash nura-lms-pasang/google-apps-script/pasang.sh
+   ```
+3. Ketuk tautan yang muncul (`https://8080-…cloudshell.dev/…`). Halaman bertombol akan memandu empat langkah:
+   1. **Izin Google**: pilih akun, centang semua kotak, **Lanjutkan**. Browser lalu menampilkan halaman `localhost` yang gagal dibuka. Itu memang seharusnya; salin alamat halaman itu dan tempel di halaman panduan.
+   2. **Pilih proyek LMS**: buka daftar proyek, ketuk proyek LMS, lalu tempel alamat halamannya. Bila *Google Apps Script API* belum aktif, halaman panduan menampilkan tombol untuk menyalakannya.
+   3. **Perbarui server**: berjalan sendiri. Server langsung memakai versi terbaru.
+   4. **Sambungkan GitHub**: salin kode yang tampil, buka GitHub, tempel, lalu **Authorize**.
+
+Bila halaman bertombol tidak terbuka, langkah yang sama dapat dijawab langsung di terminal. Bila gagal di tengah jalan, jalankan lagi perintah di langkah 2; mengulang tidak merusak apa pun.
+
+**Yang terjadi pada setiap pembaruan:**
+- Kode dites dulu. Bila tes gagal, server tidak disentuh.
+- Proyek yang tidak memuat penerapan di [`pages/alamat-server.txt`](pages/alamat-server.txt) ditolak sebelum ada yang diubah.
+- Isi proyek dibuat sama dengan GitHub: `Kode` dan `Index`. File lain (mis. `Code.gs` lama) dan perubahan yang diketik langsung di editor akan **diganti**. Isi editor yang belum tersimpan sebagai versi dicadangkan dulu; lihat ikon jam **Riwayat proyek** di editor Apps Script.
+- Layanan **Drive API**, zona waktu, database, pengaturan, dan *Properti skrip* tidak diubah.
+- Bila server tidak menjawab dengan benar setelah diperbarui, penerapannya dikembalikan ke versi sebelumnya dan alur kerja ditandai gagal.
+
+**Keamanan.** Izin Google disimpan sebagai secret GitHub `NURA_APPS_SCRIPT`, yang tidak dapat dibaca kembali oleh siapa pun lewat situs GitHub. Izinnya hanya untuk mengelola proyek & penerapan Apps Script dan membaca alamat email akun, bukan Gmail, Drive, atau kata sandi. Izin itu berlaku untuk semua proyek Apps Script di akun tersebut, dan siapa pun yang boleh mengubah kode di repositori ini berarti dapat mengubah server LMS. Jadi beri akses tulis GitHub hanya kepada orang yang dipercaya, dan jangan menempel isi secret di chat atau file.
+
+**Mencabut izin:** Akun Google → **Keamanan** → *Koneksi ke aplikasi & layanan pihak ketiga* → **clasp** → hapus akses. Hapus juga secret-nya di GitHub: **Settings → Secrets and variables → Actions**. Pembaruan kembali memakai cara manual. **Izin berakhir** bila dicabut atau tidak dipakai selama 6 bulan; ulangi langkah di atas untuk membuatnya lagi.
+
+### Memperbarui ke versi baru (manual)
+
+Tidak perlu dilakukan bila [pembaruan otomatis](#pembaruan-otomatis-sekali-atur-bisa-dari-hp) sudah aktif.
 
 Tempel ulang [`google-apps-script/dist/Kode.gs`](dist/Kode.gs) dan [`google-apps-script/dist/Index.html`](dist/Index.html) (klik **Copy raw file** untuk menyalin semuanya), simpan, lalu **Terapkan → Kelola penerapan → ✏️ → Versi: Versi baru → Terapkan**. URL tetap sama. Data lama aman: tab dan kolom baru ditambahkan otomatis.
 
@@ -522,6 +555,8 @@ cp .clasp.json.example .clasp.json   # isi scriptId (Setelan proyek → ID skrip
 clasp push                           # mengunggah src/ (tiap file terpisah)
 ```
 
+Bila [pembaruan otomatis](#pembaruan-otomatis-sekali-atur-bisa-dari-hp) aktif, isi proyek diganti lagi dengan `dist/` pada pembaruan berikutnya.
+
 ---
 
 ## Menjalankan tampilan dari GitHub Pages (opsional)
@@ -550,7 +585,7 @@ Keuntungannya: alamat lebih rapi, tanpa bilah peringatan Google di atas halaman 
 - **Repositori ini publik.** Siapa pun dapat melihat isinya. Jangan pernah meng-commit data siswa, kata sandi, token WhatsApp, atau file `.clasp.json`. Data tetap di Spreadsheet, dan token WhatsApp tetap di *Script Properties*. GitHub Pages gratis hanya untuk repositori publik (repositori privat membutuhkan GitHub Pro/Team).
 - **URL server berubah bila membuat "Penerapan baru".** Untuk pembaruan, selalu pakai **Kelola penerapan → ✏️ → Versi baru** agar URL tetap. Bila URL terlanjur berubah, cara termudah: buka file [`google-apps-script/pages/alamat-server.txt`](pages/alamat-server.txt) di GitHub, klik ✏️, tempel URL `/exec` yang baru di baris tersendiri, lalu **Commit changes**. Alamat di file ini mengalahkan variabel `NURA_API_URL`, dan GitHub Pages terbit ulang otomatis. Cara lain: perbarui variabel `NURA_API_URL` lalu jalankan ulang alur kerja.
 - **Akses harus "Siapa saja".** Opsi *Siapa saja yang memiliki akun Google* atau *Siapa saja di domain* (sering dibatasi pada Google Workspace for Education) tidak dapat dipakai untuk GitHub Pages, karena halaman memanggil server tanpa login Google.
-- **Tampilan GitHub Pages selalu versi terbaru, server belum tentu.** Halaman di GitHub Pages diperbarui otomatis setiap ada kode baru, sedangkan server Apps Script baru berubah setelah admin menempel `Kode.gs` & `Index.html` terbaru **dan** memilih **Kelola penerapan → ✏️ → Versi baru → Terapkan**. Menyimpan kode di editor saja belum cukup. Selama server tertinggal, admin dan trainer melihat peringatan kuning *Server LMS masih versi …* beserta daftar fitur yang belum berfungsi. Contoh gejala: **"Soal 1: tipe tidak valid"** saat menyimpan soal isian singkat, PG kompleks, atau benar/salah, artinya server masih versi 1.7 atau lebih lama.
+- **Tampilan GitHub Pages selalu versi terbaru, server belum tentu.** Halaman di GitHub Pages diperbarui otomatis setiap ada kode baru. Server Apps Script ikut otomatis bila [pembaruan otomatis](#pembaruan-otomatis-sekali-atur-bisa-dari-hp) sudah diatur; bila belum, server baru berubah setelah admin menempel `Kode.gs` & `Index.html` terbaru **dan** memilih **Kelola penerapan → ✏️ → Versi baru → Terapkan**. Menyimpan kode di editor saja belum cukup. Selama server tertinggal, admin dan trainer melihat peringatan kuning *Server LMS masih versi …* beserta daftar fitur yang belum berfungsi. Contoh gejala: **"Soal 1: tipe tidak valid"** saat menyimpan soal isian singkat, PG kompleks, atau benar/salah, artinya server masih versi 1.7 atau lebih lama.
 - **Peringatan versi server tetap muncul setelah memperbarui?** Buka menu Spreadsheet **Nura LMS → Cek versi server** (atau di editor Apps Script pilih fungsi **`cekVersi`** lalu klik **Jalankan**). Sejak versi 1.10.2 menu ini menampilkan dua hal:
   1. **Kode tersimpan**: versi kode di editor. Bila masih ada **kode lama di file lain** (mis. `Code.gs`) yang menimpa kode baru, sisakan hanya `Kode.gs` dan `Index.html`.
   2. **Versi yang diterapkan** di alamat server yang dipakai GitHub Pages & aplikasi HP (`pages/alamat-server.txt`). Bila tanda ❌, kode sudah disimpan tetapi **belum diterapkan**: **Terapkan → Kelola penerapan** → pilih penerapan dengan ID berakhiran yang disebut → **✏️ → Versi baru → Terapkan**. Menyimpan kode saja tidak mengubah server.
@@ -704,6 +739,9 @@ src/
   ImporSoal.html    pembaca file soal di browser (Word, Excel, CSV, teks) & pengurai soal otomatis, templat Word
   Index.html, Styles.html, Logo.html, App.html, ViewsSiswa.html, ViewsTrainer.html, ViewsAdmin.html
 tools/build.mjs     menyusun dist/ (versi salin-tempel)
+pasang.sh           pengaturan awal pembaruan otomatis (dijalankan sekali di Google Cloud Shell)
+tools/siapkan-otomatis.mjs langkah-langkah pengaturan awal: izin Google (clasp), pilih proyek, perbarui server, secret GitHub
+tools/pasang-server.mjs memperbarui server lewat Apps Script API: cadangan, versi baru di alamat yang sama, pemeriksaan, pengembalian
 tools/build-sim.mjs menyusun sim/dist/index.html (simulasi di browser)
 tools/build-pages.mjs menyusun pages/dist/ (tampilan GitHub Pages; alamat server dari NURA_API_URL)
 assets/             logo asli Nura Education (sumber semua turunan logo)
@@ -713,6 +751,7 @@ pages/sw-push.js    penerima notifikasi push di service worker GitHub Pages (dis
 android/            aplikasi Android (Java, WebView) yang membuka tampilan GitHub Pages; tes unit di app/src/test
 ios/                aplikasi iPhone (Swift, WKWebView; proyek XcodeGen project.yml); tes unit & uji tampilan
 ../.github/workflows/pages.yml    alur kerja penerbitan GitHub Pages (di root repositori)
+../.github/workflows/server.yml   alur kerja pembaruan server Apps Script (butuh secret NURA_APPS_SCRIPT)
 ../.github/workflows/android.yml  alur kerja rilis aplikasi Android: APK & AAB di GitHub Releases
 ../.github/workflows/ios.yml      alur kerja aplikasi iPhone: uji di simulator, unggah ke TestFlight bila akun Apple terhubung
 sim/                tiruan Google untuk browser, worker server, data simulasi Nura, panel simulasi
@@ -735,6 +774,7 @@ Pratinjau lokal menjalankan kode server yang sama di atas tiruan Google Sheets/D
 ## Keamanan & batasan yang perlu diketahui
 
 - **Akses fungsi**: semua fungsi internal bersifat privat (diakhiri `_`), sehingga browser hanya dapat memanggil `api()`, atau `doPost` untuk tampilan GitHub Pages yang meneruskan ke `api()` yang sama. Setiap aksi di `api()` memeriksa sesi dan peran. Fungsi `setup` dan menu hanya dapat dijalankan pemilik/editor Spreadsheet.
+- **Pembaruan otomatis** (opsional) memakai izin Google yang disimpan sebagai secret GitHub, terbatas pada proyek Apps Script. Siapa pun yang boleh mengubah kode di repositori dapat mengubah server; lihat [cara mencabutnya](#pembaruan-otomatis-sekali-atur-bisa-dari-hp).
 - **Kata sandi** disimpan sebagai hash SHA-256 berulang dengan garam per pengguna. Percobaan login dibatasi 6 kali per 10 menit per username. Sesi berlaku 14 hari dan diakhiri saat kata sandi diganti atau akun dinonaktifkan.
 - **Database Spreadsheet**: jangan bagikan Spreadsheet ke siswa. Bagikan hanya ke staf yang boleh mengubah data secara manual.
 - **Jenis & ukuran file**: semua jenis file boleh diunggah, tanpa batas ukuran dan jumlah. Admin dapat memblokir ekstensi tertentu (mis. `exe, bat, apk`) di **Pengaturan & Otomasi**. File di atas 10 MB dikirim bertahap dan membutuhkan layanan **Drive API** (sekali tambah). Batas yang tersisa berasal dari Google: sisa **kuota penyimpanan Google Drive** akun pemasang (15 GB untuk akun gratis, dipakai bersama Gmail & Foto) dan batas 6 menit per eksekusi (tiap potongan 8 MB jauh di bawahnya). Mengunggah file ratusan MB lewat sinyal HP lambat memang lama; untuk video yang sangat besar, YouTube tetap pilihan paling hemat kuota.
