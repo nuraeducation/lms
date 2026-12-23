@@ -3,7 +3,9 @@
 # (logcat) ditampilkan sebagai anotasi di halaman alur kerja GitHub.
 #   1. pasang APK, buka, tunggu 30 detik: aplikasi harus masih berjalan di depan;
 #   2. tutup paksa lalu buka lagi (seperti pengguna membuka ulang);
-#   3. matikan Android System WebView: aplikasi harus menampilkan petunjuk, bukan tertutup.
+#   3. halaman login LMS harus terlihat (situs yang sedang berjalan, di WebView bawaan emulator yang bisa sangat lama).
+#      Hanya dilaporkan: jaringan emulator yang lambat tidak menggagalkan uji;
+#   4. matikan Android System WebView: aplikasi harus menampilkan petunjuk, bukan tertutup.
 # Pemakaian: uji-buka-android.sh <file.apk> <api-level>
 set -u
 APK="$1"
@@ -52,6 +54,41 @@ teks_layar() {
   adb shell cat /sdcard/ui.xml 2>/dev/null | tr -d '\r'
 }
 
+webview() { # nama paket (nama) atau versi (versi) WebView yang dipakai
+  adb shell dumpsys webviewupdate | tr -d '\r' | sed -nE "s/.*Current WebView package \\(name, version\\): \\(([^,]+), ([^)]+)\\).*/$1/p" | head -n 1
+}
+
+halaman_login() {
+  local i ui wv galat js
+  wv="$(webview '\1 \2')"
+  for i in $(seq 1 15); do
+    ui=$(teks_layar)
+    # Tulisan di dalam WebView muncul sebagai text atau content-desc, tergantung versi Android.
+    if grep -qE '(text|content-desc)="(Username|Kata sandi|Masuk)' <<< "$ui"; then
+      adb exec-out screencap -p > "uji-android/layar-api$API-login.png" || true
+      galat=""
+      break
+    fi
+    galat=ya
+    sleep 4
+  done
+  adb logcat -d -v brief > uji-android/logcat-login.txt
+  # Galat JavaScript halaman (WebView lama yang tidak mengenal kode LMS akan terlihat di sini).
+  js=$(grep -E 'INFO:CONSOLE|:CONSOLE\(' uji-android/logcat-login.txt | grep -E 'Uncaught|SyntaxError|TypeError|ReferenceError' | sed -E 's/^.*CONSOLE[^"]*//' | sort -u | head -n 8 | cut -c1-300)
+  if [ -n "$galat" ]; then
+    anotasi warning "Halaman login LMS belum terlihat (API $API)" "WebView $wv
+--- teks di layar ---
+$(grep -oE '(text|content-desc)="[^"]+"' <<< "$ui" | head -n 20 | cut -c1-200)
+--- galat JavaScript ---
+${js:-tidak ada}"
+  elif [ -n "$js" ]; then
+    anotasi warning "Halaman login LMS terlihat, tetapi ada galat JavaScript (API $API)" "WebView $wv
+$js"
+  else
+    anotasi notice "Halaman login LMS terlihat (API $API)" "WebView $wv, tanpa galat JavaScript."
+  fi
+}
+
 if ! hasil=$(adb install -r "$APK" 2>&1); then
   anotasi error "Gagal memasang APK (API $API)" "$hasil"
   exit 1
@@ -63,9 +100,10 @@ periksa pertama || gagal=1
 
 buka ulang 20
 periksa ulang || gagal=1
+halaman_login
 
 # Android System WebView dimatikan (keadaan yang membuat aplikasi WebView tertutup di sebagian HP).
-WV=$(adb shell dumpsys webviewupdate | tr -d '\r' | sed -nE 's/.*Current WebView package \(name, version\): \(([^,]+),.*/\1/p' | head -n 1)
+WV=$(webview '\1')
 if [ -n "$WV" ] && adb shell pm disable-user --user 0 "$WV" > /dev/null 2>&1; then
   buka tanpa-webview 10
   if periksa tanpa-webview; then
