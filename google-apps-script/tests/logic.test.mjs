@@ -111,6 +111,52 @@ test("penilaian kuis PG + esai", () => {
   assert.equal(L.logicGradeQuiz_([], {}, {}).nilai, 0);
 });
 
+test("pilihan yang menunjuk huruf pilihan lain dikenali (tidak ikut diacak)", () => {
+  const ya = ["A dan B benar", "a dan b benar", "A, B, dan C benar", "A,B,C benar", "Jawaban A dan C benar", "jawaban B benar", "Semua benar kecuali C", "Hanya A yang benar", "(A) dan (C)", "A & C",
+    "A atau B", "A dan/atau B", "B", "C.", "(d)", "Pilihan A", "Both A and B", "A benar", "B saja", "<b>A</b> dan <b>B</b> benar", "“A” dan “C” benar", "a) dan c)", "A s.d. C benar", "Jawaban: C",
+    "A\u00a0dan\u00a0B\u00a0benar", "A dan\nB benar", "semua benar, kecuali a", "hanya b yang benar"];
+  const tidak = ["mitokondria", "1, 2, dan 3", "(1) dan (3)", "Ekonomi dan budaya", "vitamin C", "x = a + b", "DNA dan RNA", "C dan O", "CO₂ dan O₂", "Semua benar", "$a, b$ dan $c$", "", "Bank BCA", "benar dan salah",
+    "pada suhu 25 °C", "hanya air", "kecuali besi", "20 A", "Edi, Beni, dan Cici", "C<sub>6</sub>H<sub>12</sub>O<sub>6</sub> dan O<sub>2</sub>", "[GAMBAR 1]", "e-commerce dan e-learning",
+    "only a few people", "except a dog"];
+  assert.deepEqual(ya.filter((x) => !L.logicSebutHuruf_(x, 5)), []);
+  assert.deepEqual(tidak.filter((x) => L.logicSebutHuruf_(x, 5)), []);
+  assert.equal(L.logicSebutHuruf_("D dan E", 3), false, "bukan huruf pilihan bila pilihannya hanya A–C");
+
+  const tetap = ["Semua benar", "Semua jawaban benar", "semua jawaban di atas benar", "Semuanya salah", "Tidak ada jawaban yang benar", "Tidak ada", "Benar semua", "All of the above", "Kedua jawaban di atas benar",
+    "Keduanya salah", "Jawaban di atas benar semua", "Jawaban tidak ada yang benar"];
+  const bergerak = ["Semua siswa yang rajin lulus ujian", "Semua peserta memakai kartu", "benar", "Tidak ada tumbuhan yang berfotosintesis", "Kedua benda bergerak searah", "suhu di atas 100 °C"];
+  assert.deepEqual([...tetap, ...bergerak].filter((x) => L.logicOpsiMenetap_(x)), tetap);
+
+  const menyebut = ["Jadi, jawaban yang benar adalah C", "Jawaban: B", "jawabannya C.", "Kunci: D", "opsi B salah karena terbalik", "A. Salah, karena …\nB. Benar", "Maka jawabannya adalah (D).", "Jadi yang tepat adalah C.", "Nilainya 25. (C)", "x = 5 → B"];
+  const netral = ["Disahkan PPKI pada 18 Agustus 1945.", "", "Vitamin C larut dalam air.", "Jawaban dihitung dari 25% × 1.200 = 300.", "Atom karbon (C₆) stabil."];
+  assert.deepEqual([...menyebut, ...netral].filter((x) => L.logicBahasSebutHuruf_(x, 5)), menyebut);
+});
+
+test("urutan pilihan acak: soal biasa seperti sebelumnya, pilihan penutup tetap di tempatnya", () => {
+  const u = (opsi, benih, tanya = "Pilih yang benar") => { const r = L.logicUrutOpsi_(opsi, tanya, benih); return r && [...r]; };
+  const susunan = new Set();
+  for (let i = 0; i < 200; i++) {
+    const b = "j" + i + ":q1";
+    assert.deepEqual(u(["satu", "dua", "tiga", "empat"], b), [...L.logicShuffle_([0, 1, 2, 3], b)], "ujian yang sedang berjalan tidak berubah urutannya");
+    const r = u(["satu", "Semua benar", "dua", "tiga"], b);
+    assert.equal(r[1], 1);
+    assert.deepEqual([...r].sort(), [0, 1, 2, 3]);
+    susunan.add(r.join(""));
+  }
+  assert.equal(susunan.size, 6, "tiga pilihan lainnya tetap teracak");
+  assert.equal(u(["satu", "dua", "A dan B benar"], "x"), null);
+  assert.equal(u(["x", "y", "z"], "x", "Pilihlah A jika (1), (2), dan (3) benar"), null);
+  assert.equal(u(["x", "y"], "x", "Petunjuk: A. Jika pernyataan benar dan alasan benar\nB. Jika pernyataan benar dan alasan salah"), null);
+  assert.equal(u(["x", "y"], "x", "Bila pernyataan benar, jawablah A"), null);
+  assert.notEqual(u(["x", "y"], "x", "Tentukan nilai x jika y = 2"), null);
+  assert.notEqual(u(["x", "y"], "x", "Tentukan bayangan titik A jika dicerminkan terhadap sumbu X"), null);
+  // Label pada gambar soal, dan pilihan yang menunjuk pilihan di atasnya.
+  assert.equal(u(["Gambar A", "Gambar B", "Gambar C"], "x"), null);
+  assert.notEqual(u(["vitamin A", "protein", "lemak"], "x"), null);
+  assert.equal(u(["satu", "dua", "tiga", "Kedua jawaban di atas benar"], "x")[3], 3);
+  assert.equal(u(["satu", "dua", "Kedua jawaban di atas benar", "tiga"], "x"), null, "pilihan di atasnya harus tetap di atas");
+});
+
 test("statistik & analisis butir", () => {
   const s = L.logicStats_([80, 60, 90, NaN], 70);
   assert.deepEqual({ ...s }, { jumlah: 3, rataRata: 76.67, tertinggi: 90, terendah: 60, tuntas: 2, persenTuntas: 67 });

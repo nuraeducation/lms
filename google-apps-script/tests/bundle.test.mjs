@@ -77,6 +77,12 @@ test("gaya tampilan & skrip tetap dikenal browser lama (HP dan laptop yang tidak
   assert.equal(/\(\?<[=!]/.test(app), false);
 });
 
+test("simulasi satu file tersusun utuh: halaman & kode server masing-masing tepat satu kali", () => {
+  // Kode server boleh memuat tanda seperti $' yang diartikan khusus oleh String.replace().
+  const sim = fs.readFileSync(new URL("../sim/dist/index.html", import.meta.url), "utf8");
+  for (const tanda of ["<!DOCTYPE html>", "</html>", 'id="kode-server"', "function logicShuffle_(", "function mulaiAplikasi("]) assert.equal(sim.split(tanda).length - 1, 1, tanda);
+});
+
 test("cekVersi: mendeteksi kode LMS lama di file lain yang menimpa kode baru", () => {
   const g = createGas({ bundle: true, withUi: true });
   seedDemo(g);

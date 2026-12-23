@@ -35,7 +35,7 @@ const kode =
   jsFiles
     .map((f) => {
       let isi = fs.readFileSync(path.join(src, f), "utf8").trim();
-      if (isi.includes(PENANDA_ALAMAT)) isi = isi.replace(PENANDA_ALAMAT, `var ALAMAT_SERVER_APLIKASI_ = '${alamatSah}';`);
+      if (isi.includes(PENANDA_ALAMAT)) isi = isi.replace(PENANDA_ALAMAT, () => `var ALAMAT_SERVER_APLIKASI_ = '${alamatSah}';`);
       return `// ===== ${f} =====\n` + isi + "\n";
     })
     .join("\n");

@@ -400,7 +400,7 @@ var SIM = (function () {
 
 ;
 /**
- * Nura LMS v1.13.1 — Google Apps Script
+ * Nura LMS v1.13.2 — Google Apps Script
  * File gabungan dari src/*.js (dibuat oleh tools/build.mjs). Jangan diedit langsung;
  * ubah file di src/ lalu jalankan ulang build.
  */
@@ -413,7 +413,7 @@ var SIM = (function () {
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.13.1',
+  VERSI: '1.13.2',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
@@ -1482,6 +1482,85 @@ function logicShuffle_(items, seed) {
     arr[k] = tmp;
   }
   return arr;
+}
+
+/** Teks soal/pilihan tanpa tanda format, rumus, dan penanda gambar, diapit spasi (untuk dicari hurufnya). perBaris: pergantian baris dipertahankan. */
+function logicTeksPolos_(t, perBaris) {
+  return ' ' + String(t === undefined || t === null ? '' : t).replace(/<[^<>]*>/g, '').replace(/\$[^$]*\$|\[GAMBAR[^\[\]]*\]/gi, ' ').replace(perBaris ? /[^\S\n]+/g : /\s+/g, ' ').trim() + ' ';
+}
+/** Pola satu huruf pilihan yang berdiri sendiri (A sampai pilihan ke-n), boleh berkurung atau bertanda kutip. */
+function logicPolaHuruf_(n, kapitalSaja) {
+  var z = Math.max(0, Math.min(n, 26) - 1);
+  return '[("\'“‘]?[A-' + String.fromCharCode(65 + z) + (kapitalSaja ? '' : 'a-' + String.fromCharCode(97 + z)) + '][)"\'”’]?';
+}
+function logicCocokPola_(teks, pola) {
+  return pola.some(function (p) { return new RegExp(p).test(teks); });
+}
+/** Apakah sebuah pilihan menunjuk pilihan lain lewat hurufnya ("A dan B benar", "jawaban C"), atau hanya berupa label gambar ("B")? */
+function logicSebutHuruf_(teks, n) {
+  var h = logicPolaHuruf_(n);
+  var akhir = '(?![A-Za-z0-9])';
+  return logicCocokPola_(logicTeksPolos_(teks), [
+    '^ ' + h + '[.)]? $',
+    '[^A-Za-z0-9]' + h + '\\.? ?(?:[,;&/–-]|dan/atau|dan|atau|serta|maupun|sampai|hingga|s\\.?/?d\\.?|and|or|to) ?(?:dan |atau |and |or )?' + h + akhir,
+    '[^A-Za-z0-9](?:[Jj]awaban|[Pp]ilihan|[Oo]psi|[Oo]ption|[Aa]nswer|[Hh]uruf|[Bb]utir|[Pp]oin)(?:nya)?[ :=]+' + h + akhir,
+    // "only a few": huruf kecil hanya dihitung bila kalimatnya berhenti di situ atau disusul "benar", "yang", dst.
+    '[^A-Za-z0-9](?:[Kk]ecuali|[Ss]elain|[Ee]xcept|[Hh]anya|[Oo]nly) ' + logicPolaHuruf_(n, true) + akhir,
+    '[^A-Za-z0-9](?:[Kk]ecuali|[Ss]elain|[Ee]xcept|[Hh]anya|[Oo]nly) ' + h + '(?= ?(?:$|[.,;]|(?:yang|saja|benar|salah|betul|tepat|is)[^A-Za-z]))',
+    '^ ' + h + ' (?:saja|benar|salah|betul|tepat|only)[^A-Za-z]',
+  ]);
+}
+/** Apakah pembahasan menyebut huruf pilihan ("jadi jawaban yang benar C", "A. Salah, karena …")? */
+function logicBahasSebutHuruf_(teks, n) {
+  var h = logicPolaHuruf_(n, true);
+  var akhir = '(?![A-Za-z0-9])';
+  return logicSebutHuruf_(teks, n) || logicCocokPola_(logicTeksPolos_(teks, true), [
+    '(?:[Jj]awab|[Kk]unci|[Pp]ilihan|[Oo]psi|[Oo]ption|[Aa]nswer)[^.\\n]{0,40}[^A-Za-z0-9]' + h + akhir,
+    '(?:^|\\n) *' + h + '[.)] ',
+    '[^A-Za-z0-9]' + h + ' (?:adalah|merupakan|benar|salah|betul|tepat|keliru|kurang)[^A-Za-z]',
+    '(?:adalah|yaitu|ialah|yakni|benar|tepat|betul)[ :]+' + h + '[.,;]?(?=\\s)',
+    '(?:→|⇒|∴|=>|->) ?' + h + akhir,
+    '\\(' + h + '\\)',
+  ]);
+}
+/** "Semua benar", "Tidak ada jawaban yang benar", "Kedua jawaban di atas salah", dan sejenisnya: tetap di tempatnya, tidak ikut diacak. */
+function logicOpsiMenetap_(teks) {
+  var t = logicTeksPolos_(teks).trim().toLowerCase();
+  if (t.length > 70) return false;
+  return /^(?:tidak|tak) ada$/.test(t) || /(?:benar|salah|betul|tepat) semua(?:nya)?\.?$/.test(t) ||
+    /^(?:jawaban|pilihan|opsi)(?![a-z]).*(?:di ?atas|semua|tidak ada|tak ada|benar|salah)/.test(t) ||
+    /^(?:(?:semua|seluruh|kedua|ketiga|keempat)(?:nya)?|(?:tidak|tak) (?:ada|satu ?pun)|bukan salah satu|all|none|both|neither)(?![a-z])/.test(t) &&
+    /(?:benar|salah|betul|tepat|sesuai|keliru|jawaban|pilihan|opsi|di ?atas|tersebut|above|correct|right|wrong|true|false)/.test(t);
+}
+/**
+ * Urutan tampil pilihan jawaban yang diacak (indeks asli per posisi), atau null bila soalnya harus tampil sesuai naskah.
+ * Naskah ujian sering memuat pilihan yang menunjuk huruf lain, label pada gambar, atau petunjuk "pilihlah A jika …":
+ * bila ikut diacak, hurufnya menunjuk pilihan yang keliru.
+ */
+function logicUrutOpsi_(opsi, pertanyaan, benih) {
+  var n = opsi.length;
+  var h = logicPolaHuruf_(n, true);
+  var tanya = logicTeksPolos_(pertanyaan);
+  // Petunjuk "A. Jika …, B. Jika …" (dua huruf atau lebih; satu saja bisa berarti "titik A jika …") atau "pilihlah A …".
+  var jika = tanya.match(new RegExp('[^A-Za-z0-9]' + h + '[.:,=]? ?(?:[Jj]ika|[Bb]ila|[Aa]pabila|[Kk]alau|[Ii]f)(?![A-Za-z])', 'g')) || [];
+  if (jika.length > 1 || new RegExp('(?:[Pp]ilih|[Jj]awab|[Tt]ulis|[Hh]itamkan)(?:lah)?(?: huruf| opsi| pilihan)? ' + h + '(?![A-Za-z0-9])').test(tanya)) return null;
+  var bebas = [];
+  var label = 0;
+  var rujukAtas = n;
+  var rujukBawah = false;
+  for (var i = 0; i < n; i++) {
+    var t = logicTeksPolos_(opsi[i]);
+    if (logicSebutHuruf_(opsi[i], n)) return null;
+    // "Gambar A", "Gambar B", … pada huruf yang sama: label di gambar soal.
+    if (new RegExp('[^A-Za-z0-9]\\(?' + String.fromCharCode(65 + i) + '\\)?\\.? $').test(t)) label++;
+    if (!logicOpsiMenetap_(opsi[i])) bebas.push(i);
+    else if (/di ?bawah|below/i.test(t)) rujukBawah = true;
+    else if (/di ?atas|above|kedua|ketiga|keempat|both|neither/i.test(t)) rujukAtas = Math.min(rujukAtas, i);
+  }
+  // "Kedua jawaban di atas benar" yang masih diikuti pilihan lain: pilihan di atasnya harus tetap di atas.
+  if (label > 1 || rujukBawah || (bebas.length && bebas[bebas.length - 1] > rujukAtas)) return null;
+  var acak = logicShuffle_(bebas, benih);
+  return opsi.map(function (o, k) { return bebas.indexOf(k) < 0 ? k : acak.shift(); });
 }
 
 // ---------------------------------------------------------------------------
@@ -2879,7 +2958,8 @@ function jawabanSiswa_(evaluasiId, siswaId) {
 /**
  * Soal untuk siswa (tanpa kunci kecuali tampilkanKunci). Urutan soal diacak per bagian bila acakSoal;
  * urutan pilihan PG/PGK diacak bila acakOpsi (urutOpsi = indeks asli dalam urutan tampil; jawaban tetap
- * memakai indeks asli). opts.bagian = hanya soal bagian itu; opts.nomorPerBagian = nomor mulai 1 tiap bagian.
+ * memakai indeks asli), kecuali pilihan yang menunjuk huruf lain (logicUrutOpsi_). Bila pembahasannya menyebut huruf,
+ * hasil ujian ditampilkan dalam urutan asli agar hurufnya cocok. opts.bagian = hanya soal bagian itu; opts.nomorPerBagian = nomor mulai 1 tiap bagian.
  */
 function soalUntukSiswa_(soal, ev, jawaban, tampilkanKunci, opts) {
   opts = opts || {};
@@ -2910,8 +2990,9 @@ function soalUntukSiswa_(soal, ev, jawaban, tampilkanKunci, opts) {
       o.daftarGambar = gambar;
       if (gambar[0] === null && logicFileGambar_(q.lampiran)) o.lampiran = null;
     }
-    if (ev.acakOpsi && jawaban && (o.tipe === 'PG' || o.tipe === 'PGK') && o.opsi.length > 1) {
-      o.urutOpsi = logicShuffle_(o.opsi.map(function (x, k) { return k; }), jawaban.id + ':' + q.id);
+    if (ev.acakOpsi && jawaban && (o.tipe === 'PG' || o.tipe === 'PGK') && o.opsi.length > 1 && !(tampilkanKunci && logicBahasSebutHuruf_(q.pembahasan, o.opsi.length))) {
+      var urut = logicUrutOpsi_(o.opsi, q.pertanyaan, jawaban.id + ':' + q.id);
+      if (urut) o.urutOpsi = urut;
     }
     if (tampilkanKunci) {
       o.kunci = q.kunci;
@@ -5612,7 +5693,7 @@ function menuWhatsApp() {
  * Versi kode di file ini. Sengaja ditulis terpisah dari APP.VERSI: bila proyek Apps Script masih berisi
  * kode LMS lama di file lain (mis. Code.gs), APP.VERSI ikut tertimpa versi lama, tetapi nilai ini tidak.
  */
-var VERSI_KODE_INI_ = '1.13.1';
+var VERSI_KODE_INI_ = '1.13.2';
 
 /** Alamat server (…/exec) yang dipakai GitHub Pages & aplikasi HP. Diisi tools/build.mjs dari pages/alamat-server.txt. */
 var ALAMAT_SERVER_APLIKASI_ = 'https://script.google.com/macros/s/AKfycbwornzHI-1EanLkQzGuSaDnJfz1t64wJ98fh1HHd7uVCzyWTPNdjCQJ167vpGYmdHpl_w/exec';
@@ -8448,7 +8529,7 @@ var PUSH = {
   JEDA_KONFIRMASI: [2, 4, 6],
   BARU_MENIT: 10,
   // Hanya layanan push resmi browser, agar server tidak dapat dipakai mengirim permintaan ke alamat sembarang.
-  POLA_ALAMAT: /^https:\/\/(?:web\.push\.apple\.com|fcm\.googleapis\.com|android\.googleapis\.com|(?:[a-z0-9-]+\.)*push\.services\.mozilla\.com|[a-z0-9-]+\.notify\.windows\.com)\/[A-Za-z0-9._~:\/?#@!<head>'()*+,;=%-]{8,1000}$/,
+  POLA_ALAMAT: /^https:\/\/(?:web\.push\.apple\.com|fcm\.googleapis\.com|android\.googleapis\.com|(?:[a-z0-9-]+\.)*push\.services\.mozilla\.com|[a-z0-9-]+\.notify\.windows\.com)\/[A-Za-z0-9._~:\/?#@!$&'()*+,;=%-]{8,1000}$/,
   antre: [], // notifikasi yang dibuat pada eksekusi ini; push dikirim setelah kunci tulis dilepas
   konfirmasi: [], // langganan yang baru didaftarkan pada eksekusi ini dan menunggu push konfirmasi
   kurva: null,
@@ -10717,7 +10798,7 @@ function rpc(action, payload) {
  * Apps Script baru ikut berubah setelah admin menempel kode baru DAN menerapkan versi baru.
  * Nilai ini harus sama dengan package.json & APP.VERSI (diperiksa tes bundel).
  */
-var VERSI_TAMPILAN = '1.13.1';
+var VERSI_TAMPILAN = '1.13.2';
 
 /** Bandingkan dua versi "1.8.0": hasil -1, 0, atau 1. */
 function bandingVersi(a, b) {
@@ -20640,7 +20721,7 @@ VIEWS['evaluasi-edit'] = {
         '<label class="field" data-kuis><span>Durasi pengerjaan (menit)</span><input class="input" type="number" name="durasiMenit" min="1" max="600" value="' + esc(ev.durasiMenit || '') + '"><small id="info-durasi">Kosongkan bila tanpa batas waktu.</small></label>' +
         '<label class="field"><span>KKM (nilai ketuntasan)</span><input class="input" type="number" name="kkm" min="0" max="100" value="' + esc(ev.kkm === null || ev.kkm === undefined ? 70 : ev.kkm) + '"></label>' +
         cek('acakSoal', 'Acak urutan soal', ev.acakSoal, ' data-kuis') +
-        cek('acakOpsi', 'Acak urutan pilihan jawaban', ev.acakOpsi, ' data-kuis') +
+        cek('acakOpsi', 'Acak urutan pilihan jawaban' + (serverSebelum('1.13.2') ? '' : '<small class="muted" style="display:block">Soal dengan pilihan seperti “A dan B benar” tetap berurutan.</small>'), ev.acakOpsi, ' data-kuis') +
         cek('tampilkanKunci', 'Tampilkan kunci & pembahasan setelah dikumpulkan', ev.tampilkanKunci, ' data-kuis') +
         cek('sembunyikanNilai', 'Sembunyikan nilai sampai diumumkan', ev.sembunyikanNilai, ' data-kuis') +
         '<fieldset class="atur-cbt" data-cbt><legend>Ujian CBT</legend>' +
@@ -20938,7 +21019,7 @@ VIEWS['evaluasi-edit'] = {
                   q.gambar = [];
                   tambahGambar(q, f);
                   segarkanKartu(q);
-                  if ($('[name=acakOpsi]', formAtur).checked && (q.tipe === 'PG' || q.tipe === 'PGK')) toast('Huruf pilihan mengikuti gambar, jadi "Acak urutan pilihan jawaban" sebaiknya dimatikan.', 'info');
+                  if (serverSebelum('1.13.2') && $('[name=acakOpsi]', formAtur).checked && (q.tipe === 'PG' || q.tipe === 'PGK')) toast('Huruf pilihan mengikuti gambar, jadi "Acak urutan pilihan jawaban" sebaiknya dimatikan.', 'info');
                 },
               },
             ],

@@ -39,17 +39,18 @@ const gaya = `<style>
   @media (max-width: 600px) { .sim-panel { right: 10px; bottom: 10px; } }
 </style>`;
 
-const html = baca("dist/Index.html").replace(
-  "<head>",
+// Fungsi sebagai pengganti: tanda seperti $' di dalam kode server disalin apa adanya, tidak diartikan khusus oleh replace().
+const kepala =
   "<head>\n    <title>Simulasi Nura LMS</title>\n    " +
-    gaya +
-    '\n    <script type="text/plain" id="kode-server">' +
-    worker +
-    // Satu file tanpa internet: pustaka pembaca PDF & rumus tidak ikut (rumus tampil sebagai teks yang tetap terbaca).
-    "</script>\n    <script>window.NURA_PUSTAKA = '';\n" +
-    baca("sim/sim-client.js") +
-    "</script>",
-);
+  gaya +
+  '\n    <script type="text/plain" id="kode-server">' +
+  worker +
+  // Satu file tanpa internet: pustaka pembaca PDF & rumus tidak ikut (rumus tampil sebagai teks yang tetap terbaca).
+  "</script>\n    <script>window.NURA_PUSTAKA = '';\n" +
+  baca("sim/sim-client.js") +
+  "</script>";
+const html = baca("dist/Index.html").replace("<head>", () => kepala);
+if (!html.includes(worker)) throw new Error("Kode server tidak tersalin utuh ke simulasi");
 fs.mkdirSync(path.join(root, "sim/dist"), { recursive: true });
 fs.writeFileSync(path.join(root, "sim/dist/index.html"), html);
 console.log("sim/dist/index.html (" + (Buffer.byteLength(html) / 1024).toFixed(0) + " KB)");

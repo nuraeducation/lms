@@ -232,6 +232,7 @@ Trainer pendamping di kelas yang sama dapat mengubah materi rekannya. Siswa meli
    - **Kunci ke satu perangkat**: ujian hanya dapat dilanjutkan di HP/laptop tempat siswa memulai, kecuali pengawas mengizinkan pindah perangkat.
    - **Tiap bagian punya waktu sendiri** (seperti UTBK): bagian dikerjakan berurutan dengan waktunya masing-masing. Bagian yang ditutup atau habis waktunya tidak dapat dibuka lagi, dan durasi total dihitung otomatis.
    - **Acak urutan soal / pilihan jawaban**, **Tampilkan kunci & pembahasan**, dan **Sembunyikan nilai sampai diumumkan**.
+     Pilihan jawaban tidak diacak bila isinya menunjuk huruf: *"A dan B benar"*, label gambar `A`, `B`, `C`, atau petunjuk *"pilihlah A jika …"*. *"Semua benar"* dan *"Tidak ada yang benar"* tetap di tempatnya. Bila pembahasan menyebut huruf (*"jawabannya C"*), hasil ujian tampil dalam urutan asli agar hurufnya cocok.
    - **Dibuka mulai** & **Tenggat**: setelah tenggat ujian tidak dapat dimulai, dan yang masih mengerjakan dikumpulkan otomatis.
 
 ### CBT otomatis dari file soal (PDF, Word, Excel, foto)
@@ -545,6 +546,8 @@ Tempel ulang [`google-apps-script/dist/Kode.gs`](dist/Kode.gs) dan [`google-apps
 1. Klik **Isi data awal Nura**. Bila ruang/trainer Nura sudah dibuat manual, data itu dipakai, tidak digandakan, dan Ruang 2 ditandai cadangan.
 2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
 3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
+
+**Versi 1.13.2**: pengacakan pilihan jawaban tidak lagi merusak naskah soal. Pilihan seperti *"A dan B benar"* tampil sesuai urutan aslinya, *"Semua benar"* tetap di tempatnya, dan huruf di pembahasan cocok dengan huruf di layar. Ujian yang sedang berjalan tidak terganggu: jawaban tetap tersimpan, dan urutan soal biasa tidak berubah. Server perlu diperbarui (berjalan sendiri bila [pembaruan otomatis](#pembaruan-otomatis-sekali-atur-bisa-dari-hp) sudah diatur). Tidak ada izin baru.
 
 **Versi 1.13.1**: file soal juga terbaca di browser lama (laptop Windows 7/8, HP dan iPhone yang tidak lagi menerima pembaruan). Sebelumnya PDF dan `.docx` gagal dibuka di Chrome di bawah versi 119. Tampilan LMS di browser lama ikut dirapikan: pilihan yang aktif terlihat jelas dan jarak antartombol kembali normal.
 

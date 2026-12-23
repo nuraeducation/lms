@@ -103,7 +103,7 @@ const kepala = [
 ].join("\n    ");
 const viewport = '<meta name="viewport" content="width=device-width, initial-scale=1">';
 if (!html.includes(viewport)) throw new Error("Penanda viewport tidak ditemukan di dist/Index.html");
-html = html.replace(viewport, viewport + "\n    " + kepala);
+html = html.replace(viewport, () => viewport + "\n    " + kepala);
 
 // ------------------------------------------------------------------ Tulis berkas
 fs.rmSync(keluaran, { recursive: true, force: true });

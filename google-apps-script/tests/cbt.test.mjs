@@ -388,4 +388,29 @@ describe("Ujian CBT", () => {
     assert.deepEqual(h.soal.find((q) => q.tipe === "PGK").kunciJamak, [0, 2]);
     assert.equal(h.skor, undefined, "tanpa bagian & bukan CBT: tidak ada rincian skor per bagian");
   });
+
+  it("pilihan diacak tanpa merusak naskah: 'A dan B benar' berurutan, 'Semua benar' di tempatnya, pembahasan cocok hurufnya", () => {
+    const biasa = ["satu", "dua", "tiga", "empat", "lima"];
+    const r = ok(g.call("trainer.evaluasi.simpan", t.rina, {
+      kelasId: t.demo.kelas.kA, judul: "Naskah Lama", tipe: "KUIS", cbt: true, terbit: true, acakOpsi: true, tampilkanKunci: true,
+      soal: [
+        { tipe: "PG", pertanyaan: "Biasa, pembahasannya menyebut huruf", opsi: biasa, kunci: 1, pembahasan: "Jadi, jawaban yang benar adalah B." },
+        { tipe: "PG", pertanyaan: "Menunjuk huruf lain", opsi: ["satu", "dua", "A dan B benar", "tiga"], kunci: 2 },
+        { tipe: "PG", pertanyaan: "Dengan penutup", opsi: ["satu", "dua", "tiga", "empat", "Semua jawaban benar"], kunci: 4 },
+        { tipe: "PGK", pertanyaan: "Biasa", opsi: biasa, kunciJamak: [0, 1], pembahasan: "Satu dan dua." },
+        { tipe: "PG", pertanyaan: "Pilihlah A jika (1), (2), dan (3) benar.", opsi: ["(1), (2), dan (3)", "(1) dan (3)", "(2) dan (4)"], kunci: 0 },
+      ],
+    }));
+    const urut = (d) => d.soal.map((q) => (q.urutOpsi ? [...q.urutOpsi] : null));
+    const siswa = t.siti || (t.siti = masuk("siti", "siswa123"));
+    const saatUjian = ok(g.call("siswa.evaluasi.mulai", siswa, { id: r.id, perangkat: "HP" }));
+    const [u1, u2, u3, u4, u5] = urut(saatUjian);
+    assert.deepEqual([[...u1].sort(), [...u4].sort()], [[0, 1, 2, 3, 4], [0, 1, 2, 3, 4]]);
+    assert.deepEqual([u2, u5], [null, null], "tampil sesuai naskah asli");
+    assert.equal(u3[4], 4, "'Semua jawaban benar' tetap paling akhir");
+    ok(g.call("siswa.evaluasi.kirim", siswa, { id: r.id, perangkat: "HP", jawaban: Object.fromEntries(saatUjian.soal.map((q) => [q.id, q.tipe === "PGK" ? [0, 1] : 2])) }));
+    const hasil = detail(siswa, r.id, "HP");
+    assert.equal(hasil.soal[0].pembahasan, "Jadi, jawaban yang benar adalah B.");
+    assert.deepEqual(urut(hasil), [null, null, u3, u4, null], "pembahasan yang menyebut huruf memakai urutan asli; selebihnya sama seperti saat ujian");
+  });
 });

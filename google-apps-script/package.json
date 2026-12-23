@@ -1,6 +1,6 @@
 {
   "name": "nura-lms-apps-script",
-  "version": "1.13.1",
+  "version": "1.13.2",
   "private": true,
   "description": "LMS Nura Education berbasis Google Apps Script & Google Sheets",
   "type": "module",

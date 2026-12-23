@@ -683,7 +683,7 @@ function rpc(action, payload) {
  * Apps Script baru ikut berubah setelah admin menempel kode baru DAN menerapkan versi baru.
  * Nilai ini harus sama dengan package.json & APP.VERSI (diperiksa tes bundel).
  */
-var VERSI_TAMPILAN = '1.13.1';
+var VERSI_TAMPILAN = '1.13.2';
 
 /** Bandingkan dua versi "1.8.0": hasil -1, 0, atau 1. */
 function bandingVersi(a, b) {
@@ -10606,7 +10606,7 @@ VIEWS['evaluasi-edit'] = {
         '<label class="field" data-kuis><span>Durasi pengerjaan (menit)</span><input class="input" type="number" name="durasiMenit" min="1" max="600" value="' + esc(ev.durasiMenit || '') + '"><small id="info-durasi">Kosongkan bila tanpa batas waktu.</small></label>' +
         '<label class="field"><span>KKM (nilai ketuntasan)</span><input class="input" type="number" name="kkm" min="0" max="100" value="' + esc(ev.kkm === null || ev.kkm === undefined ? 70 : ev.kkm) + '"></label>' +
         cek('acakSoal', 'Acak urutan soal', ev.acakSoal, ' data-kuis') +
-        cek('acakOpsi', 'Acak urutan pilihan jawaban', ev.acakOpsi, ' data-kuis') +
+        cek('acakOpsi', 'Acak urutan pilihan jawaban' + (serverSebelum('1.13.2') ? '' : '<small class="muted" style="display:block">Soal dengan pilihan seperti “A dan B benar” tetap berurutan.</small>'), ev.acakOpsi, ' data-kuis') +
         cek('tampilkanKunci', 'Tampilkan kunci & pembahasan setelah dikumpulkan', ev.tampilkanKunci, ' data-kuis') +
         cek('sembunyikanNilai', 'Sembunyikan nilai sampai diumumkan', ev.sembunyikanNilai, ' data-kuis') +
         '<fieldset class="atur-cbt" data-cbt><legend>Ujian CBT</legend>' +
@@ -10904,7 +10904,7 @@ VIEWS['evaluasi-edit'] = {
                   q.gambar = [];
                   tambahGambar(q, f);
                   segarkanKartu(q);
-                  if ($('[name=acakOpsi]', formAtur).checked && (q.tipe === 'PG' || q.tipe === 'PGK')) toast('Huruf pilihan mengikuti gambar, jadi "Acak urutan pilihan jawaban" sebaiknya dimatikan.', 'info');
+                  if (serverSebelum('1.13.2') && $('[name=acakOpsi]', formAtur).checked && (q.tipe === 'PG' || q.tipe === 'PGK')) toast('Huruf pilihan mengikuti gambar, jadi "Acak urutan pilihan jawaban" sebaiknya dimatikan.', 'info');
                 },
               },
             ],

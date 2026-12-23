@@ -137,7 +137,8 @@ function jawabanSiswa_(evaluasiId, siswaId) {
 /**
  * Soal untuk siswa (tanpa kunci kecuali tampilkanKunci). Urutan soal diacak per bagian bila acakSoal;
  * urutan pilihan PG/PGK diacak bila acakOpsi (urutOpsi = indeks asli dalam urutan tampil; jawaban tetap
- * memakai indeks asli). opts.bagian = hanya soal bagian itu; opts.nomorPerBagian = nomor mulai 1 tiap bagian.
+ * memakai indeks asli), kecuali pilihan yang menunjuk huruf lain (logicUrutOpsi_). Bila pembahasannya menyebut huruf,
+ * hasil ujian ditampilkan dalam urutan asli agar hurufnya cocok. opts.bagian = hanya soal bagian itu; opts.nomorPerBagian = nomor mulai 1 tiap bagian.
  */
 function soalUntukSiswa_(soal, ev, jawaban, tampilkanKunci, opts) {
   opts = opts || {};
@@ -168,8 +169,9 @@ function soalUntukSiswa_(soal, ev, jawaban, tampilkanKunci, opts) {
       o.daftarGambar = gambar;
       if (gambar[0] === null && logicFileGambar_(q.lampiran)) o.lampiran = null;
     }
-    if (ev.acakOpsi && jawaban && (o.tipe === 'PG' || o.tipe === 'PGK') && o.opsi.length > 1) {
-      o.urutOpsi = logicShuffle_(o.opsi.map(function (x, k) { return k; }), jawaban.id + ':' + q.id);
+    if (ev.acakOpsi && jawaban && (o.tipe === 'PG' || o.tipe === 'PGK') && o.opsi.length > 1 && !(tampilkanKunci && logicBahasSebutHuruf_(q.pembahasan, o.opsi.length))) {
+      var urut = logicUrutOpsi_(o.opsi, q.pertanyaan, jawaban.id + ':' + q.id);
+      if (urut) o.urutOpsi = urut;
     }
     if (tampilkanKunci) {
       o.kunci = q.kunci;

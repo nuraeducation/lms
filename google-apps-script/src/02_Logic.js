@@ -681,6 +681,85 @@ function logicShuffle_(items, seed) {
   return arr;
 }
 
+/** Teks soal/pilihan tanpa tanda format, rumus, dan penanda gambar, diapit spasi (untuk dicari hurufnya). perBaris: pergantian baris dipertahankan. */
+function logicTeksPolos_(t, perBaris) {
+  return ' ' + String(t === undefined || t === null ? '' : t).replace(/<[^<>]*>/g, '').replace(/\$[^$]*\$|\[GAMBAR[^\[\]]*\]/gi, ' ').replace(perBaris ? /[^\S\n]+/g : /\s+/g, ' ').trim() + ' ';
+}
+/** Pola satu huruf pilihan yang berdiri sendiri (A sampai pilihan ke-n), boleh berkurung atau bertanda kutip. */
+function logicPolaHuruf_(n, kapitalSaja) {
+  var z = Math.max(0, Math.min(n, 26) - 1);
+  return '[("\'“‘]?[A-' + String.fromCharCode(65 + z) + (kapitalSaja ? '' : 'a-' + String.fromCharCode(97 + z)) + '][)"\'”’]?';
+}
+function logicCocokPola_(teks, pola) {
+  return pola.some(function (p) { return new RegExp(p).test(teks); });
+}
+/** Apakah sebuah pilihan menunjuk pilihan lain lewat hurufnya ("A dan B benar", "jawaban C"), atau hanya berupa label gambar ("B")? */
+function logicSebutHuruf_(teks, n) {
+  var h = logicPolaHuruf_(n);
+  var akhir = '(?![A-Za-z0-9])';
+  return logicCocokPola_(logicTeksPolos_(teks), [
+    '^ ' + h + '[.)]? $',
+    '[^A-Za-z0-9]' + h + '\\.? ?(?:[,;&/–-]|dan/atau|dan|atau|serta|maupun|sampai|hingga|s\\.?/?d\\.?|and|or|to) ?(?:dan |atau |and |or )?' + h + akhir,
+    '[^A-Za-z0-9](?:[Jj]awaban|[Pp]ilihan|[Oo]psi|[Oo]ption|[Aa]nswer|[Hh]uruf|[Bb]utir|[Pp]oin)(?:nya)?[ :=]+' + h + akhir,
+    // "only a few": huruf kecil hanya dihitung bila kalimatnya berhenti di situ atau disusul "benar", "yang", dst.
+    '[^A-Za-z0-9](?:[Kk]ecuali|[Ss]elain|[Ee]xcept|[Hh]anya|[Oo]nly) ' + logicPolaHuruf_(n, true) + akhir,
+    '[^A-Za-z0-9](?:[Kk]ecuali|[Ss]elain|[Ee]xcept|[Hh]anya|[Oo]nly) ' + h + '(?= ?(?:$|[.,;]|(?:yang|saja|benar|salah|betul|tepat|is)[^A-Za-z]))',
+    '^ ' + h + ' (?:saja|benar|salah|betul|tepat|only)[^A-Za-z]',
+  ]);
+}
+/** Apakah pembahasan menyebut huruf pilihan ("jadi jawaban yang benar C", "A. Salah, karena …")? */
+function logicBahasSebutHuruf_(teks, n) {
+  var h = logicPolaHuruf_(n, true);
+  var akhir = '(?![A-Za-z0-9])';
+  return logicSebutHuruf_(teks, n) || logicCocokPola_(logicTeksPolos_(teks, true), [
+    '(?:[Jj]awab|[Kk]unci|[Pp]ilihan|[Oo]psi|[Oo]ption|[Aa]nswer)[^.\\n]{0,40}[^A-Za-z0-9]' + h + akhir,
+    '(?:^|\\n) *' + h + '[.)] ',
+    '[^A-Za-z0-9]' + h + ' (?:adalah|merupakan|benar|salah|betul|tepat|keliru|kurang)[^A-Za-z]',
+    '(?:adalah|yaitu|ialah|yakni|benar|tepat|betul)[ :]+' + h + '[.,;]?(?=\\s)',
+    '(?:→|⇒|∴|=>|->) ?' + h + akhir,
+    '\\(' + h + '\\)',
+  ]);
+}
+/** "Semua benar", "Tidak ada jawaban yang benar", "Kedua jawaban di atas salah", dan sejenisnya: tetap di tempatnya, tidak ikut diacak. */
+function logicOpsiMenetap_(teks) {
+  var t = logicTeksPolos_(teks).trim().toLowerCase();
+  if (t.length > 70) return false;
+  return /^(?:tidak|tak) ada$/.test(t) || /(?:benar|salah|betul|tepat) semua(?:nya)?\.?$/.test(t) ||
+    /^(?:jawaban|pilihan|opsi)(?![a-z]).*(?:di ?atas|semua|tidak ada|tak ada|benar|salah)/.test(t) ||
+    /^(?:(?:semua|seluruh|kedua|ketiga|keempat)(?:nya)?|(?:tidak|tak) (?:ada|satu ?pun)|bukan salah satu|all|none|both|neither)(?![a-z])/.test(t) &&
+    /(?:benar|salah|betul|tepat|sesuai|keliru|jawaban|pilihan|opsi|di ?atas|tersebut|above|correct|right|wrong|true|false)/.test(t);
+}
+/**
+ * Urutan tampil pilihan jawaban yang diacak (indeks asli per posisi), atau null bila soalnya harus tampil sesuai naskah.
+ * Naskah ujian sering memuat pilihan yang menunjuk huruf lain, label pada gambar, atau petunjuk "pilihlah A jika …":
+ * bila ikut diacak, hurufnya menunjuk pilihan yang keliru.
+ */
+function logicUrutOpsi_(opsi, pertanyaan, benih) {
+  var n = opsi.length;
+  var h = logicPolaHuruf_(n, true);
+  var tanya = logicTeksPolos_(pertanyaan);
+  // Petunjuk "A. Jika …, B. Jika …" (dua huruf atau lebih; satu saja bisa berarti "titik A jika …") atau "pilihlah A …".
+  var jika = tanya.match(new RegExp('[^A-Za-z0-9]' + h + '[.:,=]? ?(?:[Jj]ika|[Bb]ila|[Aa]pabila|[Kk]alau|[Ii]f)(?![A-Za-z])', 'g')) || [];
+  if (jika.length > 1 || new RegExp('(?:[Pp]ilih|[Jj]awab|[Tt]ulis|[Hh]itamkan)(?:lah)?(?: huruf| opsi| pilihan)? ' + h + '(?![A-Za-z0-9])').test(tanya)) return null;
+  var bebas = [];
+  var label = 0;
+  var rujukAtas = n;
+  var rujukBawah = false;
+  for (var i = 0; i < n; i++) {
+    var t = logicTeksPolos_(opsi[i]);
+    if (logicSebutHuruf_(opsi[i], n)) return null;
+    // "Gambar A", "Gambar B", … pada huruf yang sama: label di gambar soal.
+    if (new RegExp('[^A-Za-z0-9]\\(?' + String.fromCharCode(65 + i) + '\\)?\\.? $').test(t)) label++;
+    if (!logicOpsiMenetap_(opsi[i])) bebas.push(i);
+    else if (/di ?bawah|below/i.test(t)) rujukBawah = true;
+    else if (/di ?atas|above|kedua|ketiga|keempat|both|neither/i.test(t)) rujukAtas = Math.min(rujukAtas, i);
+  }
+  // "Kedua jawaban di atas benar" yang masih diikuti pilihan lain: pilihan di atasnya harus tetap di atas.
+  if (label > 1 || rujukBawah || (bebas.length && bebas[bebas.length - 1] > rujukAtas)) return null;
+  var acak = logicShuffle_(bebas, benih);
+  return opsi.map(function (o, k) { return bebas.indexOf(k) < 0 ? k : acak.shift(); });
+}
+
 // ---------------------------------------------------------------------------
 // Pengingat WhatsApp
 // ---------------------------------------------------------------------------
