@@ -15,10 +15,10 @@ import java.util.Locale;
 import java.util.TimeZone;
 
 /**
- * Riwayat singkat notifikasi di HP ini (kejadian terakhir): kapan aplikasi dibuka/ditutup, alarm & uji berbunyi, hasil
- * pemeriksaan ke server, notifikasi yang ditampilkan, Pemantau pesan, dan proses aplikasi yang dihentikan HP beserta
- * alasannya (Android 11+). Ikut di "Laporan notifikasi" (menu Notifikasi → 📋 Laporan) agar penyebab notifikasi yang
- * tidak datang dapat ditelusuri dari jauh. Tidak memuat token, alamat server, atau isi pesan.
+ * Riwayat singkat notifikasi di HP ini (kejadian terakhir): kapan aplikasi dibuka/ditutup, push tiba, alarm & uji
+ * berbunyi, hasil pemeriksaan ke server, notifikasi yang ditampilkan, Pemantau pesan, dan proses aplikasi yang
+ * dihentikan HP beserta alasannya (Android 11+). Ikut di "Laporan notifikasi" (menu Notifikasi → 📋 Laporan) agar
+ * penyebab notifikasi yang tidak datang dapat ditelusuri dari jauh. Tidak memuat token, alamat server, atau isi pesan.
  */
 final class Riwayat {
 

@@ -21,7 +21,7 @@
     <string name="perbarui_webview">Perbarui WebView</string>
     <string name="buka_di_browser">Buka di browser</string>
     <string name="latar_judul">Notifikasi saat aplikasi ditutup</string>
-    <string name="latar_keterangan">Agar pesan baru dan pengingat les tetap muncul dan berbunyi walau Nura LMS ditutup, izinkan aplikasi ini berjalan di latar belakang. Pada jendela berikutnya, pilih \"Izinkan\".\n\nNura LMS hanya memeriksa pesan baru kira-kira setiap 10 menit, jadi baterai tetap hemat.</string>
+    <string name="latar_keterangan">Agar pesan baru dan pengingat les tetap muncul dan berbunyi walau Nura LMS ditutup, izinkan aplikasi ini berjalan di latar belakang. Pada jendela berikutnya, pilih \"Izinkan\".\n\nPesan baru dikirim langsung ke HP ini. Sebagai cadangan, Nura LMS memeriksa pesan kira-kira setiap 10 menit, jadi baterai tetap hemat.</string>
     <string name="otomatis_judul">Satu langkah lagi</string>
     <string name="otomatis_keterangan">HP %1$s menghentikan aplikasi yang ditutup. Aktifkan Nura LMS di daftar \"Mulai otomatis\" (Autostart) agar notifikasi tetap datang saat aplikasi ditutup.</string>
     <string name="izinkan">Izinkan</string>
@@ -36,7 +36,7 @@
     <string name="uji_latar_langkah">1. Ketuk \"Tutup aplikasi\" di bawah (atau tekan tombol Beranda). Jangan geser/hapus Nura LMS dari daftar aplikasi terbaru, dan jangan membukanya lagi selama uji.\n2. Tunggu 1–2 menit dengan internet menyala.\n3. Notifikasi \"⏱ Uji berjalan\" muncul dan berbunyi, lalu berganti menjadi hasil uji.\n\nBila dalam 3 menit tidak muncul, HP menghentikan Nura LMS saat ditutup. Buka lagi menu Notifikasi: selesaikan langkah bertanda ⚠️, atau ketuk \"📋 Laporan\" lalu kirim ke pengelola LMS.</string>
     <string name="uji_latar_tutup">Tutup aplikasi</string>
     <string name="uji_latar_berhasil">✅ Uji berhasil: notifikasi saat aplikasi ditutup berfungsi</string>
-    <string name="uji_latar_berhasil_ket">Nura LMS berhasil memeriksa pesan baru ke server walau aplikasi ditutup. Pesan dari akun lain akan muncul seperti ini dalam ±10 menit setelah dikirim.</string>
+    <string name="uji_latar_berhasil_ket">Nura LMS berhasil memeriksa pesan baru ke server walau aplikasi ditutup. Pemeriksaan ini berjalan setiap ±10 menit sebagai cadangan notifikasi langsung.</string>
     <string name="uji_latar_gagal">⚠️ Uji: pemeriksaan pesan gagal</string>
     <string name="uji_latar_gagal_ket">Notifikasi dapat tampil, tetapi pemeriksaan ke server gagal: %1$s</string>
     <string name="cek_tanpa_sesi">Belum login di aplikasi ini. Buka Nura LMS dan login dulu.</string>
@@ -54,5 +54,12 @@
     <string name="laporan_salin">Salin</string>
     <string name="laporan_bagikan">Bagikan</string>
     <string name="laporan_disalin">Laporan disalin. Tempel (paste) di chat kepada pengelola LMS.</string>
+    <string name="push_belum_konfirmasi">Push konfirmasi dari server belum tiba di HP ini.</string>
+    <string name="push_mendaftar">Mendaftarkan notifikasi langsung…</string>
+    <string name="uji_push_judul">Uji notifikasi langsung</string>
+    <string name="uji_push_langkah">1. Ketuk \"Tutup aplikasi\" di bawah.\n2. Server LMS mengirim pesan uji sekitar 5 detik kemudian.\n3. Notifikasinya muncul dan berbunyi di HP ini.\n\nLamanya di perjalanan terlihat di menu Notifikasi saat aplikasi dibuka lagi.</string>
+    <string name="uji_push_belum">Notifikasi langsung belum aktif di HP ini. Mendaftarkan lagi…</string>
+    <string name="ada_pesan_judul">Ada pesan baru di Nura LMS</string>
+    <string name="ada_pesan_ket">Sesi login berakhir. Buka Nura LMS dan login lagi untuk membacanya.</string>
     <string name="pemantau_mati">Pemantau pesan dimatikan. Di sebagian HP, notifikasi saat aplikasi ditutup bisa terlambat atau tidak datang.</string>
 </resources>

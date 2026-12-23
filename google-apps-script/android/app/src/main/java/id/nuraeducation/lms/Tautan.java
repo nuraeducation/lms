@@ -52,6 +52,7 @@ final class Tautan {
             case "https":
                 return halamanSendiri(u) ? Tujuan.DALAM : Tujuan.LUAR;
             case "http":
+                return Notifikasi.alamatUji(u.toString()) ? Tujuan.DALAM : Tujuan.LUAR;
             case "mailto":
             case "tel":
             case "sms":

@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- HANYA build debug: pintu uji otomatis di emulator (.github/scripts/uji-latar-android.sh). Tidak ada di APK rilis. -->
+<!-- HANYA build debug: pintu uji otomatis di emulator (.github/scripts/uji-latar-android.sh dan uji-push-android.mjs).
+     Tidak ada di APK rilis. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+    <application android:networkSecurityConfig="@xml/uji_lokal">
         <activity
             android:name=".UjiDebug"
             android:exported="true"

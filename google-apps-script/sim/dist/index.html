@@ -364,6 +364,7 @@ var SIM = (function () {
             onWeekDay: function () { return { atHour: function () { return { create: buat }; } }; },
             everyDays: function () { return { atHour: function () { return { create: buat }; } }; },
             everyMinutes: function () { return { create: buat }; },
+            at: function () { return { create: buat }; },
           };
         },
       };
@@ -392,7 +393,7 @@ var SIM = (function () {
 
 ;
 /**
- * Nura LMS v1.11.2 — Google Apps Script
+ * Nura LMS v1.12.0 — Google Apps Script
  * File gabungan dari src/*.js (dibuat oleh tools/build.mjs). Jangan diedit langsung;
  * ubah file di src/ lalu jalankan ulang build.
  */
@@ -405,7 +406,7 @@ var SIM = (function () {
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.11.2',
+  VERSI: '1.12.0',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 120,
@@ -553,11 +554,13 @@ var SKEMA = {
     kolom: ['userId', 'terakhir'],
     tipe: { terakhir: 'ts' },
   },
-  /** Perangkat penerima notifikasi push (Web Push: iPhone/iPad dari Layar Utama, Chrome, Edge, Firefox). */
+  /** Perangkat penerima notifikasi push (aplikasi Android; iPhone/iPad dari Layar Utama; Chrome, Edge, Firefox). */
   LanggananPush: {
     kunci: 'id',
-    kolom: ['id', 'userId', 'endpoint', 'perangkat', 'dibuat', 'diperbarui', 'gagal', 'kodeTerakhir', 'ujiTerakhir'],
-    tipe: { dibuat: 'ts', diperbarui: 'ts', gagal: 'num', kodeTerakhir: 'num', ujiTerakhir: 'ts' },
+    // p256dh & auth: kunci enkripsi perangkat; siap: perangkat sudah terbukti dapat membuka push yang berisi;
+    // sesi: sidik jari sesi login yang mendaftarkannya (lihat pushLepasSesi_).
+    kolom: ['id', 'userId', 'endpoint', 'perangkat', 'dibuat', 'diperbarui', 'gagal', 'kodeTerakhir', 'ujiTerakhir', 'p256dh', 'auth', 'siap', 'sesi'],
+    tipe: { dibuat: 'ts', diperbarui: 'ts', gagal: 'num', kodeTerakhir: 'num', ujiTerakhir: 'ts', siap: 'bool' },
   },
   Log: {
     kunci: 'waktu',
@@ -2169,10 +2172,14 @@ function authLogout_(token) {
   if (!token) return;
   CacheService.getScriptCache().remove('sesi:' + token);
   dbHapus_('Sesi', token);
+  var sidik = pushSidikSesi_(token);
+  pushLepasSesi_(function (l) { return l.sesi === sidik; });
 }
 
-/** Akhiri semua sesi milik pengguna (kecuali token yang dikecualikan). */
+/** Akhiri semua sesi milik pengguna (kecuali token yang dikecualikan), beserta notifikasi push di perangkatnya. */
 function authAkhiriSesi_(userId, kecualiToken) {
+  var tetap = pushSidikSesi_(kecualiToken);
+  pushLepasSesi_(function (l) { return l.userId === userId && l.sesi !== tetap; });
   var sesi = dbFilter_('Sesi', function (s) { return s.userId === userId && s.token !== kecualiToken; });
   if (!sesi.length) return;
   CacheService.getScriptCache().removeAll(sesi.map(function (s) { return 'sesi:' + s.token; }));
@@ -2241,9 +2248,10 @@ function daftarRute_() {
     'notif.pengingat': { peran: HANYA_ADMIN, fn: notifPengingat_ },
     'notif.pengingat.simpan': { peran: HANYA_ADMIN, tulis: true, fn: notifPengingatSimpan_ },
     'notif.pengingat.jalankan': { peran: HANYA_ADMIN, fn: notifPengingatJalankan_ },
-    // Notifikasi push (Web Push) untuk iPhone/iPad dari Layar Utama serta Chrome, Edge, Firefox. Lihat 18_Push.js.
+    // Notifikasi push untuk aplikasi Android, iPhone/iPad dari Layar Utama, Chrome, Edge, Firefox. Lihat 18_Push.js.
     'push.kunci': { peran: SEMUA, fn: pushKunciApi_ },
     'push.daftar': { peran: SEMUA, tulis: true, fn: pushDaftar_ },
+    'push.siap': { peran: SEMUA, tulis: true, fn: pushSiap_ },
     'push.hapus': { peran: SEMUA, tulis: true, fn: pushHapus_ },
     'push.uji': { peran: SEMUA, fn: pushUji_ },
     // Unggah lampiran (tanpa kunci: tidak menulis ke database, hanya ke Google Drive)
@@ -2348,6 +2356,7 @@ function daftarRute_() {
 function api(req) {
   dbReset_();
   PUSH.antre = [];
+  PUSH.konfirmasi = [];
   try {
     req = req || {};
     var rute = daftarRute_()[String(req.action || '')];
@@ -2363,7 +2372,7 @@ function api(req) {
     }
     var data = rute.tulis ? denganKunci_(function () { dbPastikanModeTulis_(); return rute.fn(ctx); }) : rute.fn(ctx);
     // Notifikasi yang dibuat aksi ini: kirim push ke perangkat penerima setelah kunci tulis dilepas.
-    if (PUSH.antre.length) pushKirimAntrean_();
+    if (PUSH.antre.length || PUSH.konfirmasi.length) pushKirimAntrean_();
     return { ok: true, data: jsonAman_(data === undefined ? null : data) };
   } catch (e) {
     if (e instanceof AppError_ || (e && e.name === 'AppError')) {
@@ -2376,6 +2385,7 @@ function api(req) {
     return { ok: false, error: 'Terjadi kesalahan pada server (kode ' + ref + '). Coba lagi atau hubungi admin.' };
   } finally {
     PUSH.antre = [];
+    PUSH.konfirmasi = [];
     dbReset_();
   }
 }
@@ -4772,6 +4782,14 @@ var PEMICU = { mingguan: 'otomasiMingguan', harian: 'otomasiHarian' };
  */
 var PEMICU_BERKALA = { fungsi: 'otomasiPengingat', lama: 'otomasiWhatsApp', menit: 10, cache: 'pemicuBerkalaOk' };
 
+/**
+ * Pemicu tepat waktu (sekali jalan): agar pesan terjadwal & pengingat les datang pada waktunya tanpa menunggu putaran
+ * 10 menit berikutnya, setiap putaran memasang satu pemicu untuk jatuh tempo berikutnya dalam `jendela` ke depan.
+ * Google dapat menjalankan pemicu sedikit setelah waktunya, jadi pemicu dipasang `awal` lebih dini, lalu menunggu.
+ * Lebih hemat daripada pemicu setiap menit (kuota waktu pemicu akun gratis 90 menit per hari).
+ */
+var PEMICU_TEPAT = { fungsi: 'otomasiTepatWaktu', prop: 'PEMICU_TEPAT', jendela: 25 * 60000, awal: 60000 };
+
 function jumlahSiswaPerKelas_() {
   var out = {};
   dbSemua_('Pengguna').forEach(function (u) {
@@ -4958,7 +4976,7 @@ function otomasiHarian() {
 }
 
 /**
- * Satu putaran otomasi berkala (pemicu 10 menit): buat pengingat les di aplikasi yang jatuh tempo, kirim notifikasi
+ * Satu putaran otomasi berkala (pemicu 10 menit & pemicu tepat waktu): buat pengingat les di aplikasi yang jatuh tempo, kirim notifikasi
  * push (pengingat les baru & notifikasi terjadwal yang waktunya tiba), buat pengingat WhatsApp (bila aktif), lalu kirim
  * antrean WhatsApp. now dapat diisi untuk pengujian.
  */
@@ -5001,7 +5019,23 @@ function jalankanBerkala_(user, now) {
 function otomasiPengingat() {
   dbReset_();
   try {
-    return jalankanBerkala_(null);
+    var hasil = jalankanBerkala_(null);
+    aturPemicuTepat_(Date.now());
+    return hasil;
+  } finally {
+    dbReset_();
+  }
+}
+
+/** Dipanggil pemicu sekali jalan (PEMICU_TEPAT): tunggu sampai jatuh temponya tiba, lalu jalankan satu putaran. */
+function otomasiTepatWaktu() {
+  dbReset_();
+  try {
+    var sisa = (Number(PropertiesService.getScriptProperties().getProperty(PEMICU_TEPAT.prop)) || 0) - Date.now();
+    if (sisa > 0 && sisa <= PEMICU_TEPAT.awal + 30000) Utilities.sleep(sisa + 200);
+    var hasil = jalankanBerkala_(null);
+    aturPemicuTepat_(Date.now(), true);
+    return hasil;
   } finally {
     dbReset_();
   }
@@ -5073,6 +5107,42 @@ function pastikanPemicuBerkala_(paksa) {
   }
 }
 
+/** Jatuh tempo berikutnya (ms) sesudah now, paling jauh PEMICU_TEPAT.jendela: pesan terjadwal atau pengingat les. 0 = tidak ada. */
+function tepatBerikut_(now) {
+  var sampai = now + PEMICU_TEPAT.jendela;
+  var set = pengaturanSemua_();
+  var waktu = dbSemua_('Notifikasi').map(function (n) { return notifMs_(n.tampil); });
+  if (set.notif.pengingat.aktif) waktu = waktu.concat(notifWaktuPengingat_(set, now, sampai));
+  return waktu.reduce(function (a, t) { return t > now && t <= sampai && (!a || t < a) ? t : a; }, 0);
+}
+
+/**
+ * Pasang pemicu sekali jalan untuk jatuh tempo berikutnya. terpakai = dipanggil oleh pemicu itu sendiri, yang lalu
+ * dilepas. Hasil: jatuh tempo yang ditunggu (ms) atau 0. Tidak pernah melempar galat: bila gagal, pemicu 10 menit
+ * tetap mengirimnya, hanya lebih lambat.
+ */
+function aturPemicuTepat_(now, terpakai) {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var terpasang = Number(props.getProperty(PEMICU_TEPAT.prop)) || 0;
+    var berikut = tepatBerikut_(now);
+    if (!terpakai) {
+      if (!terpasang && !berikut) return 0;
+      if (terpasang > now && (!berikut || terpasang <= berikut)) return terpasang; // pemicu itu akan menghitung ulang
+    }
+    ScriptApp.getProjectTriggers().forEach(function (t) {
+      if (t.getHandlerFunction() === PEMICU_TEPAT.fungsi) ScriptApp.deleteTrigger(t);
+    });
+    props.deleteProperty(PEMICU_TEPAT.prop);
+    if (!berikut) return 0;
+    ScriptApp.newTrigger(PEMICU_TEPAT.fungsi).timeBased().at(new Date(Math.max(now + 5000, berikut - PEMICU_TEPAT.awal))).create();
+    props.setProperty(PEMICU_TEPAT.prop, String(berikut));
+    return berikut;
+  } catch (e) {
+    console.warn('Pemicu tepat waktu belum dapat dipasang: ' + (e && e.message ? e.message : e));
+    return 0;
+  }
+}
 
 function statusOtomasi_() {
   var props = PropertiesService.getScriptProperties();
@@ -5259,7 +5329,7 @@ function setup() {
   } else {
     pesan.push('Akun admin sudah ada. Lupa kata sandinya? Gunakan menu Nura LMS → Atur ulang sandi admin.');
   }
-  if (pastikanPemicuBerkala_(true)) pesan.push('Pengingat les otomatis aktif (diperiksa setiap 10 menit).');
+  if (pastikanPemicuBerkala_(true)) pesan.push('Pengingat les otomatis aktif.');
   catatLog_(null, 'SETUP', 'Database disiapkan');
   dbReset_();
   var teks = pesan.join('\n');
@@ -5419,7 +5489,7 @@ function menuWhatsApp() {
  * Versi kode di file ini. Sengaja ditulis terpisah dari APP.VERSI: bila proyek Apps Script masih berisi
  * kode LMS lama di file lain (mis. Code.gs), APP.VERSI ikut tertimpa versi lama, tetapi nilai ini tidak.
  */
-var VERSI_KODE_INI_ = '1.11.2';
+var VERSI_KODE_INI_ = '1.12.0';
 
 /** Alamat server (…/exec) yang dipakai GitHub Pages & aplikasi HP. Diisi tools/build.mjs dari pages/alamat-server.txt. */
 var ALAMAT_SERVER_APLIKASI_ = 'https://script.google.com/macros/s/AKfycbwornzHI-1EanLkQzGuSaDnJfz1t64wJ98fh1HHd7uVCzyWTPNdjCQJ167vpGYmdHpl_w/exec';
@@ -6476,7 +6546,8 @@ function pesertaPertemuan_(m) {
  *     bisa diteruskan ke grup WhatsApp kelas;
  *   - pemberitahuan otomatis: perubahan/pembatalan pertemuan dan status permintaan PTS;
  *   - pengingat les otomatis: beberapa jam (bawaan 3 jam) sebelum setiap pertemuan dimulai, untuk siswa kelas
- *     dan trainer pengajarnya. Dibuat oleh pemicu waktu berkala (otomasiPengingat, setiap 10 menit).
+ *     dan trainer pengajarnya. Dibuat oleh pemicu waktu (otomasiTepatWaktu, dengan cadangan otomasiPengingat
+ *     setiap 10 menit; lihat 09_Otomasi.js).
  *
  * Penyimpanan:
  *   - tab Notifikasi: satu baris per pesan beserta sasarannya (SEMUA / PERAN / KELAS / PENGGUNA);
@@ -6484,8 +6555,9 @@ function pesertaPertemuan_(m) {
  *     Notifikasi yang tampil setelah waktu itu dihitung "baru". Cukup satu baris per pengguna, jadi
  *     tabel tidak membengkak walau siswa dan pesannya banyak.
  *
- * Aplikasi web menanyakan jumlah notifikasi baru secara berkala (notif.ringkas). Aplikasi Android
- * memakai aksi yang sama di latar belakang untuk menampilkan notifikasi di HP.
+ * Setiap notifikasi langsung dikirim ke perangkat penerimanya lewat push (18_Push.js). Halaman yang terbuka juga
+ * menanyakan jumlah notifikasi baru secara berkala (notif.ringkas); aplikasi Android memakai aksi yang sama sebagai
+ * cadangan bila push tidak sampai.
  */
 
 var NOTIF = {
@@ -6768,6 +6840,8 @@ function notifKirim_(ctx) {
     return { n: n, penerima: penerima.length, tanpaGrup: tanpaGrup };
   });
 
+  pushKirimAntrean_(); // notifikasi HP lebih dulu; gateway WhatsApp bisa lambat
+  if (terjadwal) aturPemicuTepat_(Date.now());
   var wa = null;
   if (hasil.n.waIds.length && !terjadwal) {
     var k = waProsesAntrean_({ ids: hasil.n.waIds });
@@ -7053,6 +7127,23 @@ function notifPengingatJatuhTempo_(set, now) {
     sent: sent,
   });
   return { due: due, kandidat: kandidat };
+}
+
+/** Waktu kirim (ms) pengingat les yang jatuh tempo sesudah `dari` sampai `sampai` dan belum pernah dikirim. */
+function notifWaktuPengingat_(set, dari, sampai) {
+  var lama = set.notif.pengingat.menit * 60000;
+  var tz = zonaWaktu_();
+  var awal = Utilities.formatDate(new Date(dari + lama), tz, 'yyyy-MM-dd');
+  var akhir = Utilities.formatDate(new Date(sampai + lama), tz, 'yyyy-MM-dd');
+  var calon = dbFilter_('Pertemuan', function (m) {
+    return m.tanggal >= awal && m.tanggal <= akhir && (m.status === 'TERJADWAL' || m.status === 'KONFLIK') && logicIsTime_(m.mulai);
+  });
+  if (!calon.length) return [];
+  var sudah = notifPetaPengingat_();
+  return calon
+    .filter(function (m) { return !sudah[notifKunciPertemuan_(m)]; })
+    .map(function (m) { return waMs_(m.tanggal, m.mulai) - lama; })
+    .filter(function (t) { return t > dari && t <= sampai; });
 }
 
 /**
@@ -8033,22 +8124,24 @@ function fileBertahapKirim_(ctx) {
 
 // ===== 18_Push.js =====
 /**
- * Notifikasi push (Web Push, RFC 8030 & RFC 8292) untuk LMS yang dipasang di Layar Utama iPhone/iPad
- * (iOS/iPadOS 16.4 atau lebih baru), serta Chrome, Edge, dan Firefox di komputer & Android. Pemberitahuan muncul
- * walaupun LMS sedang ditutup. Aplikasi Android (WebView) tetap memakai pemeriksaan latar belakangnya sendiri.
+ * Notifikasi push (Web Push, RFC 8030, 8291 & 8292): aplikasi Android (lewat layanan Google Play), LMS di Layar Utama
+ * iPhone/iPad (iOS/iPadOS 16.4 atau lebih baru), serta Chrome, Edge, dan Firefox. Pemberitahuan muncul seketika,
+ * walaupun LMS sedang ditutup.
  *
- * Cara kerja ("ketukan" tanpa isi):
- *   1. Halaman versi GitHub Pages meminta izin notifikasi, berlangganan ke layanan push browser (Apple, Google,
- *      Mozilla, Microsoft) dengan kunci publik VAPID server ini, lalu mendaftarkan alamat langganannya (push.daftar).
- *   2. Setiap kali notifikasi baru dibuat (pesan trainer/admin, kabar jadwal, materi, PTS, pengingat les), server
- *      mengirim push KOSONG ke perangkat penerimanya. Isi pesan tidak pernah melewati layanan push.
- *   3. Service worker di perangkat bangun, mengambil isi notifikasi terbaru lewat notif.ringkas (sama seperti
- *      aplikasi Android), lalu menampilkannya.
+ * Cara kerja:
+ *   1. Perangkat berlangganan ke layanan push (Apple, Google, Mozilla, Microsoft) dengan kunci publik VAPID server ini,
+ *      lalu mendaftarkan alamat langganan dan kunci enkripsinya (push.daftar).
+ *   2. Server mengirim satu push konfirmasi yang berisi. Perangkat yang berhasil membukanya melapor (push.siap).
+ *   3. Setiap kali notifikasi baru dibuat (pesan trainer/admin, kabar jadwal, materi, PTS, pengingat les), server
+ *      mengirim push ke perangkat penerimanya. Isi pesan ikut di dalam push, dienkripsi khusus untuk perangkat itu
+ *      (19_PushEnkripsi.js), sehingga langsung ditampilkan tanpa bertanya ke server dan tetap berfungsi setelah
+ *      sesi login di perangkat itu habis.
+ *   4. Perangkat yang belum melapor (mis. tampilan versi lama) mendapat push KOSONG, lalu mengambil isinya sendiri
+ *      lewat notif.ringkas. Cara ini juga dipakai bila layanan push menolak push yang berisi.
  *
- * Push kosong tidak perlu dienkripsi (RFC 8291); cukup tanda tangan VAPID berupa JWT ES256 (ECDSA P-256 + SHA-256).
- * Apps Script tidak menyediakan ECDSA, jadi kurva P-256 dihitung di sini dengan BigInt (runtime V8), dengan nonce
- * deterministik RFC 6979 (HMAC-SHA256 dari Utilities). Pasangan kunci dibuat sekali dan disimpan di Script
- * Properties (PUSH_VAPID), tidak pernah di Spreadsheet maupun di repositori.
+ * Setiap push ditandatangani dengan VAPID: JWT ES256 (ECDSA P-256 + SHA-256). Apps Script tidak menyediakan ECDSA, jadi
+ * kurva P-256 dihitung di sini dengan BigInt (runtime V8), dengan nonce deterministik RFC 6979. Pasangan kunci dibuat
+ * sekali dan disimpan di Script Properties (PUSH_VAPID), tidak pernah di Spreadsheet maupun di repositori.
  */
 
 var PUSH = {
@@ -8064,9 +8157,15 @@ var PUSH = {
   JEDA_UJI_DETIK: 10,
   MAKS_TUNDA_UJI: 10,
   JENDELA_JADWAL_MENIT: 30,
+  PER_KIRIM: 100, // perangkat per satu panggilan fetchAll
+  MAKS_ITEM: 5, // notifikasi dalam satu push
+  PANJANG_PESAN: [400, 200, 100, 40], // dipendekkan bertahap sampai muat dalam satu push
+  // Jawaban yang menyangkut alamat langganannya sendiri atau batas kiriman: mengulang push tidak ada gunanya.
+  KODE_TETAP: [401, 403, 404, 410, 429],
   // Hanya layanan push resmi browser, agar server tidak dapat dipakai mengirim permintaan ke alamat sembarang.
   POLA_ALAMAT: /^https:\/\/(?:web\.push\.apple\.com|fcm\.googleapis\.com|android\.googleapis\.com|(?:[a-z0-9-]+\.)*push\.services\.mozilla\.com|[a-z0-9-]+\.notify\.windows\.com)\/[A-Za-z0-9._~:\/?#@!<head>'()*+,;=%-]{8,1000}$/,
   antre: [], // notifikasi yang dibuat pada eksekusi ini; push dikirim setelah kunci tulis dilepas
+  konfirmasi: [], // langganan yang baru didaftarkan pada eksekusi ini dan menunggu push konfirmasi
   kurva: null,
 };
 
@@ -8175,7 +8274,7 @@ function pushKali_(k, P) {
 }
 
 // ---------------------------------------------------------------------------
-// Bita, base64url, SHA-256, HMAC
+// Bita & base64url
 // ---------------------------------------------------------------------------
 
 /** BigInt → bita tanpa tanda (big-endian) sepanjang `panjang`. */
@@ -8219,14 +8318,6 @@ function pushDariB64_(s) {
   return pushTakBertanda_(Utilities.base64Decode(s));
 }
 
-function pushSha256_(teks) {
-  return pushTakBertanda_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, teks, Utilities.Charset.UTF_8));
-}
-
-function pushHmac_(kunci, data) {
-  return pushTakBertanda_(Utilities.computeHmacSha256Signature(pushBertanda_(data), pushBertanda_(kunci)));
-}
-
 // ---------------------------------------------------------------------------
 // ECDSA P-256 + SHA-256 (nonce RFC 6979) dan pasangan kunci VAPID
 // ---------------------------------------------------------------------------
@@ -8241,19 +8332,19 @@ function pushNonce_(d, h1, n) {
     V.push(1);
     K.push(0);
   }
-  K = pushHmac_(K, V.concat([0], x, h));
-  V = pushHmac_(K, V);
-  K = pushHmac_(K, V.concat([1], x, h));
-  V = pushHmac_(K, V);
+  K = pushHmacBita_(K, V.concat([0], x, h));
+  V = pushHmacBita_(K, V);
+  K = pushHmacBita_(K, V.concat([1], x, h));
+  V = pushHmacBita_(K, V);
   var pertama = true;
   return function () {
     for (;;) {
       if (!pertama) {
-        K = pushHmac_(K, V.concat([0]));
-        V = pushHmac_(K, V);
+        K = pushHmacBita_(K, V.concat([0]));
+        V = pushHmacBita_(K, V);
       }
       pertama = false;
-      V = pushHmac_(K, V);
+      V = pushHmacBita_(K, V);
       var k = pushDariBytes_(V);
       if (k >= PUSH.kurva.satu && k < n) return k;
     }
@@ -8264,7 +8355,7 @@ function pushNonce_(d, h1, n) {
 function pushTandaTangan_(pesan, dHex) {
   var c = pushKurva_();
   var d = BigInt('0x' + dHex);
-  var h1 = pushSha256_(pesan);
+  var h1 = pushSha256Bita_(pushUtf8_(pesan));
   var e = pushDariBytes_(h1);
   var berikut = pushNonce_(d, h1, c.n);
   for (var i = 0; i < 16; i++) {
@@ -8291,7 +8382,7 @@ function pushKunciBaru_() {
   var c = pushKurva_();
   for (var i = 0; i < 16; i++) {
     var bahan = [Utilities.getUuid(), Utilities.getUuid(), Utilities.getUuid(), Utilities.getUuid(), Date.now(), Math.random(), i].join('|');
-    var d = pushDariBytes_(pushSha256_(bahan));
+    var d = pushDariBytes_(pushSha256Bita_(pushUtf8_(bahan)));
     if (d > c.nol && d < c.n) return pushKunciDari_(d);
   }
   throw new Error('Kunci push gagal dibuat.');
@@ -8375,49 +8466,37 @@ function pushAlasan_(kode, res) {
   return 'HTTP ' + kode + (isi ? ': ' + isi : '');
 }
 
-/**
- * Kirim push kosong ke daftar langganan [{endpoint}]. Tidak melempar galat.
- * Hasil sejajar dengan masukan: [{kode, ok, alasan}] (kode 0 = tidak terkirim).
- */
-function pushKirimKe_(daftar) {
-  if (!daftar.length) return [];
-  var kunci;
+/** Satu permintaan push. badan = isi terenkripsi (bita), atau null untuk push kosong. */
+function pushPermintaan_(alamat, kunci, badan) {
+  var kepala = {
+    Authorization: 'vapid t=' + pushJwt_(pushAsal_(alamat), kunci) + ', k=' + kunci.pub,
+    TTL: String(PUSH.TTL_DETIK),
+    Urgency: 'high',
+  };
+  if (badan) kepala['Content-Encoding'] = 'aes128gcm';
+  // Push kosong yang belum terkirim (HP mati/tanpa sinyal) cukup satu yang terbaru. Push berisi tidak diberi Topic,
+  // agar pesan yang satu tidak menggantikan pesan yang lain.
+  else kepala.Topic = 'nura-lms';
+  return {
+    url: alamat,
+    method: 'post',
+    headers: kepala,
+    // Badan kosong ditulis eksplisit agar "Content-Length: 0" ikut terkirim: layanan push Google menolak POST tanpa
+    // Content-Length (HTTP 411).
+    payload: badan ? pushBertanda_(badan) : '',
+    contentType: 'application/octet-stream',
+    muteHttpExceptions: true,
+    followRedirects: false,
+  };
+}
+
+/** Kirim semua permintaan sekaligus. Hasil sejajar: jawaban, atau null bila layanan tidak dapat dihubungi. */
+function pushFetch_(permintaan) {
   try {
-    kunci = pushKunci_(false);
-  } catch (e) {
-    kunci = null;
-  }
-  if (!kunci) return daftar.map(function () { return { kode: 0, ok: false, alasan: 'Kunci push server belum dibuat.' }; });
-  var permintaan;
-  try {
-    permintaan = daftar.map(function (l) {
-      return {
-        url: l.endpoint,
-        method: 'post',
-        headers: {
-          Authorization: 'vapid t=' + pushJwt_(pushAsal_(l.endpoint), kunci) + ', k=' + kunci.pub,
-          TTL: String(PUSH.TTL_DETIK),
-          Urgency: 'high',
-          Topic: 'nura-lms', // pesan yang belum terkirim (HP mati/tanpa sinyal) diganti yang terbaru, tidak menumpuk
-        },
-        // Badan kosong yang eksplisit agar "Content-Length: 0" ikut terkirim: layanan push Google menolak POST
-        // tanpa Content-Length (HTTP 411). Isi pesan tidak pernah dikirim lewat layanan push.
-        payload: '',
-        contentType: 'application/octet-stream',
-        muteHttpExceptions: true,
-        followRedirects: false,
-      };
-    });
-  } catch (e) {
-    var alasan = 'Tanda tangan push gagal: ' + (e && e.message ? e.message : e);
-    return daftar.map(function () { return { kode: 0, ok: false, alasan: alasan }; });
-  }
-  var jawaban;
-  try {
-    jawaban = UrlFetchApp.fetchAll(permintaan);
+    return UrlFetchApp.fetchAll(permintaan);
   } catch (e) {
     // Satu alamat bermasalah menggagalkan seluruh fetchAll: kirim satu per satu.
-    jawaban = permintaan.map(function (q) {
+    return permintaan.map(function (q) {
       try {
         return UrlFetchApp.fetch(q.url, q);
       } catch (e2) {
@@ -8425,11 +8504,113 @@ function pushKirimKe_(daftar) {
       }
     });
   }
-  return jawaban.map(function (r) {
+}
+
+/**
+ * Kirim push ke daftar langganan. isiUntuk(langganan) memberi teks isinya ('' = push kosong). Push yang gagal bukan
+ * karena alamatnya (isi ditolak, gangguan sementara) diulang sekali sebagai push kosong, kecuali `sekali`.
+ * Tidak melempar galat. Hasil sejajar dengan masukan: [{kode, ok, alasan, isi}] (kode 0 = tidak terkirim; isi = push
+ * diterima beserta isinya).
+ */
+function pushKirimKe_(daftar, isiUntuk, sekali) {
+  if (!daftar.length) return [];
+  var kunci;
+  try {
+    kunci = pushKunci_(false);
+  } catch (e) {
+    kunci = null;
+  }
+  if (!kunci) return daftar.map(function () { return { kode: 0, ok: false, alasan: 'Kunci push server belum dibuat.', isi: false }; });
+  var hasil = [];
+  for (var i = 0; i < daftar.length; i += PUSH.PER_KIRIM) hasil = hasil.concat(pushKirimKelompok_(daftar.slice(i, i + PUSH.PER_KIRIM), kunci, isiUntuk, sekali));
+  return hasil;
+}
+
+function pushKirimKelompok_(daftar, kunci, isiUntuk, sekali) {
+  var berisi = [];
+  var permintaan;
+  try {
+    var sementara = null; // satu pasangan kunci sekali pakai untuk satu kelompok kiriman
+    permintaan = daftar.map(function (l, i) {
+      var badan = null;
+      var teks = isiUntuk ? isiUntuk(l) : '';
+      if (teks) {
+        try {
+          sementara = sementara || pushKunciBaru_();
+          badan = pushEnkripsi_(teks, l.p256dh, l.auth, sementara);
+        } catch (e) {
+          console.warn('Isi push tidak dapat dienkripsi: ' + (e && e.message ? e.message : e));
+        }
+      }
+      berisi[i] = !!badan;
+      return pushPermintaan_(l.endpoint, kunci, badan);
+    });
+  } catch (e) {
+    var alasan = 'Tanda tangan push gagal: ' + (e && e.message ? e.message : e);
+    return daftar.map(function () { return { kode: 0, ok: false, alasan: alasan, isi: false }; });
+  }
+  var baca = function (r, i, adaIsi) {
     var kode = r ? r.getResponseCode() : 0;
     var ok = kode >= 200 && kode < 300;
-    return { kode: kode, ok: ok, alasan: ok ? '' : r ? pushAlasan_(kode, r) : 'Layanan push tidak dapat dihubungi.' };
+    return { kode: kode, ok: ok, alasan: ok ? '' : r ? pushAlasan_(kode, r) : 'Layanan push tidak dapat dihubungi.', isi: ok && adaIsi };
+  };
+  var hasil = pushFetch_(permintaan).map(function (r, i) { return baca(r, i, berisi[i]); });
+  if (sekali) return hasil;
+  var ulang = [];
+  hasil.forEach(function (h, i) {
+    if (!h.ok && PUSH.KODE_TETAP.indexOf(h.kode) < 0 && (berisi[i] || !h.kode || h.kode >= 500)) ulang.push(i);
   });
+  if (ulang.length) {
+    pushFetch_(ulang.map(function (i) { return pushPermintaan_(daftar[i].endpoint, kunci, null); })).forEach(function (r, j) {
+      var h = baca(r, ulang[j], false);
+      if (h.ok && berisi[ulang[j]]) h.alasanIsi = hasil[ulang[j]].alasan;
+      hasil[ulang[j]] = h;
+    });
+  }
+  return hasil;
+}
+
+/** Potong teks paling panjang n karakter tanpa membelah emoji. */
+function pushPotong_(teks, n) {
+  var s = String(teks || '');
+  if (s.length <= n) return s;
+  var c = s.charCodeAt(n - 2);
+  return s.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 2 : n - 1) + '…';
+}
+
+/**
+ * Isi push (JSON) untuk satu pengguna: {v, u: id pengguna, w: waktu server (ms), item: [notifikasi, terbaru lebih dulu]}.
+ * siap (opsional) = id langganan pada push konfirmasi. Pesan dipendekkan seperlunya agar muat dalam satu push.
+ */
+function pushIsi_(userId, daftar, siap) {
+  var o = { v: 1, u: userId, w: Date.now() };
+  if (siap) o.siap = siap;
+  var pilih = daftar.slice().sort(notifUrutBaru_).slice(0, PUSH.MAKS_ITEM);
+  var susun = function (n) {
+    o.item = pilih.map(function (x) {
+      return {
+        id: x.id,
+        jenis: x.jenis || 'PESAN',
+        judul: x.judul,
+        pesan: pushPotong_(x.pesan, n),
+        pengirim: x.pengirimNama || 'Sistem',
+        tampil: x.tampil,
+        tautan: x.tautan || '',
+        tautanId: x.tautanId || '',
+      };
+    });
+    return JSON.stringify(o);
+  };
+  var teks = '';
+  for (var i = 0; i < PUSH.PANJANG_PESAN.length; i++) {
+    teks = susun(PUSH.PANJANG_PESAN[i]);
+    if (pushUtf8_(teks).length <= PUSH_ISI.MAKS_BITA) return teks;
+  }
+  while (pilih.length > 1 && pushUtf8_(teks).length > PUSH_ISI.MAKS_BITA) {
+    pilih.pop();
+    teks = susun(PUSH.PANJANG_PESAN[PUSH.PANJANG_PESAN.length - 1]);
+  }
+  return teks;
 }
 
 // ---------------------------------------------------------------------------
@@ -8452,6 +8633,22 @@ function pushAlamatSah_(v) {
   var s = typeof v === 'string' ? v.trim() : '';
   if (!PUSH.POLA_ALAMAT.test(s)) gagal_('Alamat langganan push tidak dikenal. Gunakan Safari (iPhone/iPad, dari Layar Utama), Chrome, Edge, atau Firefox.');
   return s;
+}
+
+/** Sidik jari token sesi, dicatat bersama langganan agar langganan ikut dilepas saat sesi itu diakhiri. */
+function pushSidikSesi_(token) {
+  return token ? bytesKeHex_(pushSha256Bita_(pushUtf8_(token))).slice(0, 32) : '';
+}
+
+/**
+ * Sesi diakhiri (keluar dari akun, sandi diganti/direset, akun dinonaktifkan): perangkatnya tidak boleh menerima isi
+ * pesan lagi. cocok(langganan) memilih yang dilepas. Sesi yang habis dengan sendirinya setelah 14 hari tidak lewat
+ * sini, jadi notifikasi di perangkat itu tetap datang sampai pemiliknya keluar dari akun.
+ */
+function pushLepasSesi_(cocok) {
+  if (!pushAdaLangganan_()) return 0;
+  var ids = dbFilter_('LanggananPush', function (l) { return !!l.sesi && cocok(l); }).map(function (l) { return l.id; });
+  return ids.length ? dbHapusBanyak_('LanggananPush', ids) : 0;
 }
 
 function pushNamaPerangkat_(v) {
@@ -8510,21 +8707,38 @@ function pushCatat_(n) {
 function pushKirimNotif_(daftar) {
   var pengguna = dbSemua_('Pengguna');
   var petaStaf = notifPetaKelasStaf_();
-  var tujuan = {};
+  var kiriman = {}; // id pengguna -> notifikasi untuknya
   daftar.forEach(function (n) {
-    notifPenerima_(n, pengguna, petaStaf).forEach(function (u) { tujuan[u.id] = true; });
+    notifPenerima_(n, pengguna, petaStaf).forEach(function (u) { (kiriman[u.id] = kiriman[u.id] || []).push(n); });
   });
   var sudah = {};
   var langganan = pushSemuaLangganan_().filter(function (l) {
-    if (!tujuan[l.userId] || !l.endpoint || sudah[l.endpoint]) return false;
+    if (!kiriman[l.userId] || !l.endpoint || sudah[l.endpoint]) return false;
     sudah[l.endpoint] = true;
     return true;
   });
   if (!langganan.length) return { perangkat: 0, terkirim: 0, gagal: 0 };
-  var hasil = pushKirimKe_(langganan);
+  var hasil = pushKirimKe_(langganan, function (l) { return l.siap ? pushIsi_(l.userId, kiriman[l.userId]) : ''; });
   pushCatatHasil_(langganan, hasil, false);
   var ok = hasil.filter(function (h) { return h.ok; }).length;
   return { perangkat: langganan.length, terkirim: ok, gagal: hasil.length - ok };
+}
+
+/**
+ * Push konfirmasi untuk langganan yang baru didaftarkan: berisi id langganannya, terenkripsi. Perangkat yang berhasil
+ * membukanya melapor lewat push.siap. Tidak diulang sebagai push kosong, karena tidak ada pesan yang perlu diambil.
+ */
+function pushKirimKonfirmasi_() {
+  var daftar = PUSH.konfirmasi;
+  PUSH.konfirmasi = [];
+  if (!daftar.length) return;
+  try {
+    var hasil = pushKirimKe_(daftar, function (l) { return pushIsi_(l.userId, [], l.id); }, true);
+    // Isi yang ditolak (400/413/415) bukan kesalahan alamatnya: perangkat tetap dilayani dengan push kosong.
+    pushCatatHasil_(daftar, hasil.map(function (h) { return h.kode === 400 || h.kode === 413 || h.kode === 415 ? { kode: 0, ok: false } : h; }), false);
+  } catch (e) {
+    console.warn('Push konfirmasi gagal dikirim: ' + (e && e.message ? e.message : e));
+  }
 }
 
 /**
@@ -8532,6 +8746,7 @@ function pushKirimNotif_(daftar) {
  * (notifikasi terjadwal menunggu pushTerjadwal_). Tidak pernah melempar galat.
  */
 function pushKirimAntrean_() {
+  if (PUSH.konfirmasi.length) pushKirimKonfirmasi_();
   var antre = PUSH.antre;
   PUSH.antre = [];
   if (!antre.length || !pushAdaLangganan_()) return null;
@@ -8546,7 +8761,7 @@ function pushKirimAntrean_() {
 }
 
 /**
- * Pemicu berkala (10 menit): kirim push untuk notifikasi terjadwal yang waktunya sudah tiba sejak putaran sebelumnya.
+ * Pemicu waktu: kirim push untuk notifikasi terjadwal yang waktunya sudah tiba sejak putaran sebelumnya.
  * Notifikasi biasa sudah dikirimi push oleh aksi yang membuatnya. Tidak pernah melempar galat.
  */
 function pushTerjadwal_(now) {
@@ -8593,14 +8808,16 @@ function pushKunciApi_(ctx) {
     kunci: k.pub,
     terdaftar: !!ini,
     perangkat: milik.length,
+    siap: !!(ini && ini.siap), // isi pesan ikut di dalam push
     uji: ini && ini.ujiTerakhir ? { waktu: ini.ujiTerakhir, kode: ini.kodeTerakhir } : null,
   };
 }
 
 /**
  * Daftarkan (atau perbarui) langganan push perangkat ini untuk pengguna yang sedang masuk.
- * payload: {endpoint, kunci (kunci publik yang dipakai berlangganan), perangkat, asal (origin situs)}.
- * Hasil `terakhir` = waktu notifikasi terbaru di kotak masuk, agar perangkat tidak memunculkan pesan lama.
+ * payload: {endpoint, kunci (kunci publik yang dipakai berlangganan), p256dh & auth (kunci enkripsi perangkat, boleh
+ * kosong), perangkat, asal (origin situs)}. Hasil `terakhir` = waktu notifikasi terbaru di kotak masuk, agar perangkat
+ * tidak memunculkan pesan lama; `siap` = isi pesan sudah ikut di dalam push (bila tidak, push konfirmasi menyusul).
  */
 function pushDaftar_(ctx) {
   var u = ctx.user;
@@ -8615,23 +8832,38 @@ function pushDaftar_(ctx) {
   var semua = dbSemua_('LanggananPush');
   var sekarang = sekarangIso_();
   var perangkat = pushNamaPerangkat_(p.perangkat);
+  var berkunci = !!pushTitik_(p.p256dh) && !!pushRahasia_(p.auth);
+  var data = { userId: u.id, endpoint: alamat, perangkat: perangkat, diperbarui: sekarang, gagal: 0, p256dh: berkunci ? p.p256dh : '', auth: berkunci ? p.auth : '', siap: false, sesi: pushSidikSesi_(ctx.token) };
   var ada = semua.filter(function (l) { return l.endpoint === alamat; });
   if (ada.length) {
-    dbUbah_('LanggananPush', ada[0].id, { userId: u.id, perangkat: perangkat, diperbarui: sekarang, gagal: 0 });
+    data.id = ada[0].id;
+    data.siap = berkunci && !!ada[0].siap && ada[0].p256dh === data.p256dh && ada[0].auth === data.auth;
+    dbUbah_('LanggananPush', data.id, data);
     if (ada.length > 1) dbHapusBanyak_('LanggananPush', ada.slice(1).map(function (l) { return l.id; }));
   } else {
     var milik = semua.filter(function (l) { return l.userId === u.id; }).sort(function (a, b) { return notifMs_(a.diperbarui) - notifMs_(b.diperbarui); });
     if (milik.length >= PUSH.MAKS_PER_PENGGUNA) {
       dbHapusBanyak_('LanggananPush', milik.slice(0, milik.length - PUSH.MAKS_PER_PENGGUNA + 1).map(function (l) { return l.id; }));
     }
-    dbTambah_('LanggananPush', { id: idBaru_('LP'), userId: u.id, endpoint: alamat, perangkat: perangkat, dibuat: sekarang, diperbarui: sekarang, gagal: 0, kodeTerakhir: null, ujiTerakhir: '' });
+    data.id = idBaru_('LP');
+    dbTambah_('LanggananPush', Object.assign({ dibuat: sekarang, kodeTerakhir: null, ujiTerakhir: '' }, data));
   }
+  if (berkunci && !data.siap) PUSH.konfirmasi.push(data);
   if (pertama) {
     props.setProperty(PUSH.PROP_ADA, '1');
-    pastikanPemicuBerkala_(true); // notifikasi terjadwal dikirimi push oleh pemicu berkala
+    pastikanPemicuBerkala_(true); // notifikasi terjadwal dikirimi push oleh pemicu waktu
   }
   var kotak = notifKotakMasuk_(u, Date.now());
-  return { terdaftar: true, terakhir: kotak.length ? kotak[0].tampil : '', perangkat: dbFilter_('LanggananPush', function (l) { return l.userId === u.id; }).length };
+  return { terdaftar: true, siap: data.siap, terakhir: kotak.length ? kotak[0].tampil : '', perangkat: dbFilter_('LanggananPush', function (l) { return l.userId === u.id; }).length };
+}
+
+/** Perangkat berhasil membuka push konfirmasi (payload.id berasal dari isinya): isi pesan mulai ikut di dalam push. */
+function pushSiap_(ctx) {
+  var id = String(ctx.payload.id || '');
+  var l = id && pushAdaLangganan_() ? dbCari_('LanggananPush', id) : null;
+  if (!l || l.userId !== ctx.user.id || !l.p256dh) return { siap: false };
+  if (!l.siap) dbUbah_('LanggananPush', id, { siap: true });
+  return { siap: true };
 }
 
 /** Lepas langganan (mis. saat keluar dari akun atau notifikasi push dimatikan). */
@@ -8663,12 +8895,294 @@ function pushUji_(ctx) {
       sasaranIds: [u.id],
     }, null);
   });
+  var n = PUSH.antre;
   PUSH.antre = []; // dikirim di bawah ini, hanya ke perangkat ini
   var tunda = Math.max(0, Math.min(PUSH.MAKS_TUNDA_UJI, Math.round(Number(ctx.payload.tunda) || 0)));
   if (tunda) Utilities.sleep(tunda * 1000);
-  var h = pushKirimKe_([l])[0];
-  pushCatatHasil_([l], [h], true, function () { catatLog_(u, 'PUSH_UJI', { perangkat: l.perangkat, kode: h.kode }); });
-  return { kode: h.kode, ok: h.ok, alasan: h.alasan, layanan: pushAsal_(l.endpoint).replace(/^https:\/\//, '') };
+  var h = pushKirimKe_([l], function () { return l.siap ? pushIsi_(u.id, n) : ''; })[0];
+  pushCatatHasil_([l], [h], true, function () { catatLog_(u, 'PUSH_UJI', { perangkat: l.perangkat, kode: h.kode, isi: h.isi ? 'ya' : h.alasanIsi || 'tidak' }); });
+  return { kode: h.kode, ok: h.ok, isi: h.isi, alasan: h.alasan, layanan: pushAsal_(l.endpoint).replace(/^https:\/\//, '') };
+}
+
+// ===== 19_PushEnkripsi.js =====
+/**
+ * Enkripsi isi notifikasi push (RFC 8291, pengodean aes128gcm RFC 8188).
+ *
+ * Isi pesan ikut di dalam push agar perangkat menampilkannya seketika, tanpa bertanya lagi ke server. Isinya
+ * dienkripsi dengan kunci milik perangkat penerima (p256dh & auth dari langganannya); layanan push (Apple, Google,
+ * Mozilla, Microsoft) hanya meneruskan data acak yang tidak dapat mereka baca.
+ *
+ * Apps Script tidak menyediakan ECDH, HKDF, maupun AES-GCM. Semuanya dihitung dengan JavaScript biasa, tanpa memanggil
+ * layanan Utilities berulang kali, sehingga mengirim ke ratusan perangkat tetap cepat. Semua bita di sini 0..255.
+ */
+
+var PUSH_ISI = {
+  REKAMAN: 4096, // ukuran rekaman (rs) RFC 8188; layanan push menolak badan lebih dari 4096 bita
+  MAKS_BITA: 3000, // isi sebelum dienkripsi
+  B: '5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b', // tetapan b kurva P-256
+  sha: [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ],
+  aes: null,
+};
+
+// ---------------------------------------------------------------------------
+// Teks & SHA-256
+// ---------------------------------------------------------------------------
+
+/** Teks → bita UTF-8 (emoji yang terpotong separuh menjadi U+FFFD). */
+function pushUtf8_(teks) {
+  var s = String(teks);
+  var out = [];
+  for (var i = 0; i < s.length; i++) {
+    var c = s.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdfff) {
+      var d = c < 0xdc00 ? s.charCodeAt(i + 1) : 0;
+      if (d >= 0xdc00 && d <= 0xdfff) {
+        c = 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00);
+        i++;
+      } else {
+        c = 0xfffd;
+      }
+    }
+    if (c < 0x80) out.push(c);
+    else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+    else if (c < 0x10000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    else out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+  }
+  return out;
+}
+
+/** SHA-256 dari bita. */
+function pushSha256Bita_(b) {
+  var K = PUSH_ISI.sha;
+  var H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  var n = b.length;
+  var blok = Math.ceil((n + 9) / 64);
+  var w = [];
+  for (var i = 0; i < blok; i++) {
+    for (var j = 0; j < 16; j++) {
+      var v = 0;
+      for (var p = i * 64 + j * 4, k = 0; k < 4; k++, p++) v = (v << 8) | (p < n ? b[p] & 255 : p === n ? 128 : 0);
+      w[j] = v;
+    }
+    if (i === blok - 1) {
+      w[14] = Math.floor(n / 0x20000000);
+      w[15] = (n * 8) | 0;
+    }
+    for (j = 16; j < 64; j++) {
+      var x = w[j - 15];
+      var y = w[j - 2];
+      var s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3);
+      var s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10);
+      w[j] = (w[j - 16] + s0 + w[j - 7] + s1) | 0;
+    }
+    var h = H.slice();
+    for (j = 0; j < 64; j++) {
+      var e = h[4];
+      var a = h[0];
+      var S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      var t1 = (h[7] + S1 + ((e & h[5]) ^ (~e & h[6])) + K[j] + w[j]) | 0;
+      var S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      var t2 = (S0 + ((a & h[1]) ^ (a & h[2]) ^ (h[1] & h[2]))) | 0;
+      h = [(t1 + t2) | 0, a, h[1], h[2], (h[3] + t1) | 0, e, h[5], h[6]];
+    }
+    for (j = 0; j < 8; j++) H[j] = (H[j] + h[j]) | 0;
+  }
+  return pushDariKata_(H);
+}
+
+/** Kata 32-bit → bita (big-endian). */
+function pushDariKata_(kata) {
+  var out = [];
+  for (var i = 0; i < kata.length; i++) out.push((kata[i] >>> 24) & 255, (kata[i] >>> 16) & 255, (kata[i] >>> 8) & 255, kata[i] & 255);
+  return out;
+}
+
+function pushKeKata_(b, awal) {
+  return [0, 4, 8, 12].map(function (o) { return (b[awal + o] << 24) | (b[awal + o + 1] << 16) | (b[awal + o + 2] << 8) | b[awal + o + 3]; });
+}
+
+/** HMAC-SHA-256 (RFC 2104). */
+function pushHmacBita_(kunci, data) {
+  var k = kunci.length > 64 ? pushSha256Bita_(kunci) : kunci;
+  var dalam = [];
+  var luar = [];
+  for (var i = 0; i < 64; i++) {
+    dalam.push((k[i] || 0) ^ 0x36);
+    luar.push((k[i] || 0) ^ 0x5c);
+  }
+  return pushSha256Bita_(luar.concat(pushSha256Bita_(dalam.concat(data))));
+}
+
+/** HKDF-SHA-256 (RFC 5869) dengan keluaran paling panjang 32 bita. */
+function pushHkdf_(garam, ikm, info, panjang) {
+  return pushHmacBita_(pushHmacBita_(garam, ikm), info.concat([1])).slice(0, panjang);
+}
+
+/** Bita acak: beberapa UUID acak (SecureRandom) diperas dengan SHA-256. */
+function pushAcak_(panjang) {
+  var benih = pushSha256Bita_(pushUtf8_([Utilities.getUuid(), Utilities.getUuid(), Utilities.getUuid(), Date.now(), Math.random()].join('|')));
+  var out = [];
+  for (var i = 0; out.length < panjang; i++) out = out.concat(pushHmacBita_(benih, [i & 255, (i >> 8) & 255]));
+  return out.slice(0, panjang);
+}
+
+// ---------------------------------------------------------------------------
+// AES-128-GCM (NIST SP 800-38D)
+// ---------------------------------------------------------------------------
+
+/** Tabel S-box dan tabel putaran AES, dihitung sekali per eksekusi. */
+function pushAesTabel_() {
+  if (PUSH_ISI.aes) return PUSH_ISI.aes;
+  var kali2 = function (x) { return ((x << 1) ^ (x & 128 ? 0x11b : 0)) & 255; };
+  var S = [];
+  var T = [];
+  // p menelusuri semua bilangan bukan nol (dikali 3), q kebalikannya (dibagi 3): q = invers p di GF(2^8).
+  var p = 1;
+  var q = 1;
+  do {
+    p = p ^ kali2(p);
+    q ^= q << 1;
+    q ^= q << 2;
+    q ^= q << 4;
+    q &= 255;
+    if (q & 128) q ^= 9;
+    var r = q ^ (q << 1) ^ (q << 2) ^ (q << 3) ^ (q << 4);
+    S[p] = ((r ^ (r >> 8)) & 255) ^ 0x63;
+  } while (p !== 1);
+  S[0] = 0x63;
+  for (var i = 0; i < 256; i++) {
+    var s = S[i];
+    var s2 = kali2(s);
+    T[i] = (s2 << 24) | (s << 16) | (s << 8) | (s2 ^ s);
+  }
+  PUSH_ISI.aes = { S: S, T: T };
+  return PUSH_ISI.aes;
+}
+
+/** Kunci putaran AES-128 (44 kata). */
+function pushAesKunci_(kunci) {
+  var S = pushAesTabel_().S;
+  var w = pushKeKata_(kunci, 0);
+  var rcon = 1;
+  for (var i = 4; i < 44; i++) {
+    var t = w[i - 1];
+    if (i % 4 === 0) {
+      t = (S[(t >>> 16) & 255] << 24) | (S[(t >>> 8) & 255] << 16) | (S[t & 255] << 8) | S[(t >>> 24) & 255];
+      t ^= rcon << 24;
+      rcon = ((rcon << 1) ^ (rcon & 128 ? 0x11b : 0)) & 255;
+    }
+    w[i] = w[i - 4] ^ t;
+  }
+  return w;
+}
+
+/** Enkripsi satu blok AES-128: [4 kata] → [4 kata]. */
+function pushAesBlok_(w, masuk) {
+  var tab = pushAesTabel_();
+  var S = tab.S;
+  var T = tab.T;
+  var putar = function (x, n) { return (x >>> n) | (x << (32 - n)); };
+  var a = [masuk[0] ^ w[0], masuk[1] ^ w[1], masuk[2] ^ w[2], masuk[3] ^ w[3]];
+  for (var r = 1; r < 10; r++) {
+    var b = [];
+    for (var i = 0; i < 4; i++) {
+      b[i] = T[(a[i] >>> 24) & 255] ^ putar(T[(a[(i + 1) & 3] >>> 16) & 255], 8) ^ putar(T[(a[(i + 2) & 3] >>> 8) & 255], 16) ^ putar(T[a[(i + 3) & 3] & 255], 24) ^ w[r * 4 + i];
+    }
+    a = b;
+  }
+  return [0, 1, 2, 3].map(function (i) {
+    return ((S[(a[i] >>> 24) & 255] << 24) | (S[(a[(i + 1) & 3] >>> 16) & 255] << 16) | (S[(a[(i + 2) & 3] >>> 8) & 255] << 8) | S[a[(i + 3) & 3] & 255]) ^ w[40 + i];
+  });
+}
+
+/** AES-128-GCM tanpa data tambahan: kunci 16 bita, nonce 12 bita. Hasil: isi terenkripsi diikuti tanda pengaman 16 bita. */
+function pushAesGcm_(kunci, nonce, isi) {
+  var w = pushAesKunci_(kunci);
+  // Kelipatan H·x^i untuk perkalian GHASH di GF(2^128).
+  var V = [pushAesBlok_(w, [0, 0, 0, 0])];
+  for (var i = 1; i < 128; i++) {
+    var v = V[i - 1];
+    V[i] = [(v[0] >>> 1) ^ (v[3] & 1 ? 0xe1000000 : 0), (v[1] >>> 1) | (v[0] << 31), (v[2] >>> 1) | (v[1] << 31), (v[3] >>> 1) | (v[2] << 31)];
+  }
+  var X = [0, 0, 0, 0];
+  var serap = function (blok) {
+    var Z = [0, 0, 0, 0];
+    for (var i = 0; i < 128; i++) {
+      if (((X[i >> 5] ^ blok[i >> 5]) >>> (31 - (i & 31))) & 1) {
+        Z[0] ^= V[i][0];
+        Z[1] ^= V[i][1];
+        Z[2] ^= V[i][2];
+        Z[3] ^= V[i][3];
+      }
+    }
+    X = Z;
+  };
+  var n = pushKeKata_(nonce.concat([0, 0, 0, 1]), 0);
+  var out = [];
+  for (var p = 0; p < isi.length; p += 16) {
+    var arus = pushDariKata_(pushAesBlok_(w, [n[0], n[1], n[2], p / 16 + 2]));
+    var c = [];
+    for (var j = 0; j < 16; j++) c.push(p + j < isi.length ? isi[p + j] ^ arus[j] : 0);
+    serap(pushKeKata_(c, 0));
+    out = out.concat(c.slice(0, Math.min(16, isi.length - p)));
+  }
+  serap([0, 0, Math.floor(isi.length / 0x20000000), (isi.length * 8) | 0]);
+  var tutup = pushAesBlok_(w, n);
+  return out.concat(pushDariKata_([X[0] ^ tutup[0], X[1] ^ tutup[1], X[2] ^ tutup[2], X[3] ^ tutup[3]]));
+}
+
+// ---------------------------------------------------------------------------
+// Kunci perangkat & enkripsi RFC 8291
+// ---------------------------------------------------------------------------
+
+/** Kunci publik perangkat (p256dh) yang sah: {x, y, bita}; null bila bukan titik pada kurva P-256. */
+function pushTitik_(p256dh) {
+  if (typeof p256dh !== 'string' || !/^[A-Za-z0-9_-]{87}$/.test(p256dh)) return null;
+  var b = pushDariB64_(p256dh);
+  if (b.length !== 65 || b[0] !== 4) return null;
+  var c = pushKurva_();
+  var x = pushDariBytes_(b.slice(1, 33));
+  var y = pushDariBytes_(b.slice(33));
+  if (x >= c.p || y >= c.p) return null;
+  var kanan = (((x * x) % c.p) * x + (c.p - c.tiga) * x + BigInt('0x' + PUSH_ISI.B)) % c.p;
+  return (y * y) % c.p === kanan ? { x: x, y: y, bita: b } : null;
+}
+
+/** Rahasia autentikasi perangkat (auth): 16 bita; null bila tidak sah. */
+function pushRahasia_(auth) {
+  if (typeof auth !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(auth)) return null;
+  var b = pushDariB64_(auth);
+  return b.length === 16 ? b : null;
+}
+
+/**
+ * Enkripsi teks untuk satu perangkat. sementara = pasangan kunci sekali pakai {d (hex), pub (base64url)};
+ * garam (opsional, untuk pengujian) = 16 bita. Hasil: badan push siap kirim (bita).
+ */
+function pushEnkripsi_(teks, p256dh, auth, sementara, garam) {
+  var titik = pushTitik_(p256dh);
+  var rahasia = pushRahasia_(auth);
+  if (!titik || !rahasia) throw new Error('Kunci perangkat tidak sah.');
+  var isi = pushUtf8_(teks);
+  if (isi.length > PUSH_ISI.MAKS_BITA) throw new Error('Isi push terlalu panjang.');
+  garam = garam || pushAcak_(16);
+  var publik = pushDariB64_(sementara.pub);
+  var bersama = pushKeBytes_(pushKali_(BigInt('0x' + sementara.d), titik).x, 32);
+  var ikm = pushHkdf_(rahasia, bersama, pushUtf8_('WebPush: info\u0000').concat(titik.bita, publik), 32);
+  var kunci = pushHkdf_(garam, ikm, pushUtf8_('Content-Encoding: aes128gcm\u0000'), 16);
+  var nonce = pushHkdf_(garam, ikm, pushUtf8_('Content-Encoding: nonce\u0000'), 12);
+  var rs = PUSH_ISI.REKAMAN;
+  // Rekaman terakhir ditutup dengan bita pembatas 2.
+  return garam.concat([(rs >>> 24) & 255, (rs >>> 16) & 255, (rs >>> 8) & 255, rs & 255, publik.length], publik, pushAesGcm_(kunci, nonce, isi.concat([2])));
 }
 
 ;
@@ -9691,6 +10205,7 @@ var S = {
 };
 var VIEWS = {};
 var KUNCI_TOKEN = 'nura_lms_token';
+var KUNCI_HABIS = 'nura_lms_habis'; // sesi login berakhir sendiri, bukan keluar dari akun (dibaca aplikasi Android)
 
 try { S.token = localStorage.getItem(KUNCI_TOKEN) || ''; } catch (e) { S.token = ''; }
 
@@ -9735,7 +10250,7 @@ function rpc(action, payload) {
     if (!res) throw new Error('Tidak ada respons dari server.');
     if (res.ok) return res.data;
     if (res.kode === 'AUTH') {
-      simpanToken('');
+      simpanToken('', true);
       S.user = null;
       renderLogin(res.error);
     } else if (res.kode === 'GANTI_SANDI') {
@@ -9761,7 +10276,7 @@ function rpc(action, payload) {
  * Apps Script baru ikut berubah setelah admin menempel kode baru DAN menerapkan versi baru.
  * Nilai ini harus sama dengan package.json & APP.VERSI (diperiksa tes bundel).
  */
-var VERSI_TAMPILAN = '1.11.2';
+var VERSI_TAMPILAN = '1.12.0';
 
 /** Bandingkan dua versi "1.8.0": hasil -1, 0, atau 1. */
 function bandingVersi(a, b) {
@@ -9791,6 +10306,7 @@ var FITUR_VERSI = [
  */
 var FITUR_TAMBAHAN = [
   ['1.11.0', 'notifikasi push saat LMS ditutup (iPhone dari Layar Utama, Chrome, Edge, Firefox)'],
+  ['1.12.0', 'notifikasi yang langsung tiba di aplikasi Android dan iPhone beserta isi pesannya; pesan terjadwal dan pengingat les tepat waktu'],
 ];
 /** Versi server terendah agar LMS berjalan normal dengan tampilan ini (perubahan tampilan saja tidak menuntut server baru). */
 var SERVER_MINIMAL = FITUR_VERSI[FITUR_VERSI.length - 1][0];
@@ -9886,11 +10402,14 @@ function infoServerLama(pesan) {
   $('[data-salin-pasang]', m.el).onclick = function () { salinTeks(PERINTAH_PASANG); };
 }
 
-function simpanToken(t) {
+/** habis = sesi berakhir sendiri: aplikasi Android tetap menerima notifikasi langsung, tidak seperti setelah "Keluar". */
+function simpanToken(t, habis) {
   S.token = t || '';
   try {
     if (t) localStorage.setItem(KUNCI_TOKEN, t);
     else localStorage.removeItem(KUNCI_TOKEN);
+    if (habis) localStorage.setItem(KUNCI_HABIS, '1');
+    else localStorage.removeItem(KUNCI_HABIS);
   } catch (e) { /* mode privat */ }
 }
 
@@ -10693,12 +11212,13 @@ VIEWS.profil = {
 
 /* ---------------------------------------------------------------- Notifikasi */
 /*
- * Lencana jumlah notifikasi baru diperbarui dengan bertanya ke server secara berkala (hanya saat halaman
- * terlihat) dan setiap berpindah halaman. Notifikasi yang baru masuk saat aplikasi terbuka tampil sebagai
- * kotak kecil yang dapat diketuk. Di aplikasi Android, notifikasi juga muncul di HP walau aplikasi ditutup.
+ * Notifikasi baru tiba lewat push (service worker di bawah, atau aplikasi Android) dan langsung tampil di halaman ini
+ * lewat notifTiba(). Sebagai cadangan, halaman yang terlihat juga bertanya ke server secara berkala dan setiap
+ * berpindah halaman. Notifikasi yang baru masuk saat aplikasi terbuka tampil sebagai kotak kecil yang dapat diketuk.
  */
-var NOTIF = { baru: 0, terakhir: '', contoh: null, sudah: false, sibuk: false, waktuCek: 0, timer: 0, uid: '', tidakAda: false };
-var NOTIF_JEDA_MS = 90000;
+var NOTIF = { baru: 0, terakhir: '', contoh: null, sudah: false, sibuk: false, ulang: false, waktuCek: 0, timer: 0, uid: '', tidakAda: false };
+var NOTIF_JEDA_MS = 30000; // tanpa push: pesan baru terlihat paling lambat 30 detik kemudian
+var NOTIF_JEDA_JARANG_MS = 90000; // push aktif di perangkat ini, atau sedang ujian CBT (server ramai)
 var NOTIF_JEDA_MIN_MS = 20000;
 var NOTIF_JEDA_LATAR_MS = 180000; // saat halaman di latar belakang (hanya bila notifikasi perangkat diizinkan)
 var NOTIF_IKON = { PESAN: '📢', JADWAL: '🗓️', PENGINGAT: '⏰', PTS: '🎓', MATERI: '📚', NILAI: '🏆', SISTEM: '🔔' };
@@ -10721,6 +11241,8 @@ function aturLencanaNotif(n) {
 }
 /** Angka di ikon aplikasi (LMS di Layar Utama iPhone/iPad, aplikasi web terpasang di komputer/Android). */
 function lencanaIkonAplikasi(n) {
+  // Service worker melanjutkan hitungannya dari angka ini saat push berikutnya tiba.
+  if (S.user && pushLs(PUSH_WEB.aktif) === S.user.id) pushSimpanIdb({ lencana: n }).catch(function () {});
   if (MODE_GAS || !navigator.setAppBadge) return;
   try {
     var p = n > 0 ? navigator.setAppBadge(n) : navigator.clearAppBadge();
@@ -10738,8 +11260,15 @@ function mulaiNotif() {
   NOTIF.uid = S.user ? S.user.id : '';
   pushSegarkan();
   if (NOTIF.timer) return;
-  NOTIF.timer = setInterval(function () { cekNotif(false); }, NOTIF_JEDA_MS);
+  NOTIF.timer = setInterval(function () { if (Date.now() - NOTIF.waktuCek >= jedaNotif() - 1000) cekNotif(false); }, 10000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) cekNotif(false); });
+}
+
+/** Jarak pemeriksaan berkala. Dengan push, pesan baru tiba sendiri: cukup sesekali untuk berjaga-jaga. */
+function jedaNotif() {
+  var hp = window.NuraHP;
+  var push = hp && hp.notifikasi ? hp.push === 'aktif' : izinNotifPerangkat() === 'granted' && !!S.user && pushLs(PUSH_WEB.aktif) === S.user.id;
+  return push || document.body.classList.contains('mode-ujian') ? NOTIF_JEDA_JARANG_MS : NOTIF_JEDA_MS;
 }
 
 /** Tampilan GitHub Pages bisa lebih baru dari kode Apps Script: server < 1.6 belum mengenal notifikasi. */
@@ -10748,7 +11277,11 @@ function serverTanpaNotif(e) {
 }
 
 function cekNotif(paksa) {
-  if (!S.user || S.user.wajibGantiSandi || NOTIF.sibuk || NOTIF.tidakAda || !$('#view')) return;
+  if (!S.user || S.user.wajibGantiSandi || NOTIF.tidakAda || !$('#view')) return;
+  if (NOTIF.sibuk) {
+    if (paksa) NOTIF.ulang = true; // jawaban yang sedang ditunggu mungkin belum memuat pesan terbaru
+    return;
+  }
   var latar = document.hidden;
   if (!paksa) {
     if (latar && izinNotifPerangkat() !== 'granted') return;
@@ -10768,22 +11301,44 @@ function cekNotif(paksa) {
     if (r.item.length) NOTIF.contoh = r.item[0];
     aturLencanaNotif(r.baru);
     if (pertama || !r.item.length) return;
-    // Yang sudah dimunculkan notifikasi push (service worker) tidak dibunyikan atau ditampilkan dua kali.
-    var segar = r.item.filter(function (n) { return !PUSH_WEB.dariPush[n.id]; });
-    // Di latar belakang dengan izin notifikasi perangkat, bunyi berasal dari notifikasi sistem itu sendiri.
-    if (segar.length) {
-      if (document.hidden && izinNotifPerangkat() === 'granted') segar.slice(0, 3).forEach(tampilkanNotifPerangkat);
-      else bunyikanNotif(jenisBunyi(segar));
-    }
-    if (S.route.name === 'notifikasi') {
-      if (!S.route.params.tab || S.route.params.tab === 'masuk') renderView();
-      return;
-    }
-    segar.slice(0, 2).forEach(toastNotif);
+    // Yang sudah tiba lewat push tidak dibunyikan atau ditampilkan dua kali.
+    munculkanNotif(r.item.filter(function (n) { return !PUSH_WEB.dariPush[n.id]; }));
+    if (S.route.name === 'notifikasi' && (!S.route.params.tab || S.route.params.tab === 'masuk')) renderView();
   }).catch(function (e) {
     if (serverTanpaNotif(e)) NOTIF.tidakAda = true; // jangan bertanya terus sampai halaman dimuat ulang
     /* galat lain: coba lagi pada pemeriksaan berikutnya */
-  }).then(function () { NOTIF.sibuk = false; });
+  }).then(function () {
+    NOTIF.sibuk = false;
+    if (!NOTIF.ulang) return;
+    NOTIF.ulang = false;
+    cekNotif(true);
+  });
+}
+
+/** Bunyikan & tampilkan notifikasi baru di halaman ini (atau sebagai notifikasi sistem bila halaman tidak terlihat). */
+function munculkanNotif(item) {
+  if (!item.length) return;
+  // Di latar belakang dengan izin notifikasi perangkat, bunyi berasal dari notifikasi sistem itu sendiri.
+  if (document.hidden && izinNotifPerangkat() === 'granted') item.slice(0, 3).forEach(tampilkanNotifPerangkat);
+  else bunyikanNotif(jenisBunyi(item));
+  if (S.route.name !== 'notifikasi') item.slice(0, 2).forEach(toastNotif);
+}
+
+/**
+ * Notifikasi baru tiba lewat push untuk pengguna uid: lencana & pita Beranda berubah saat itu juga, lalu daftar
+ * dicocokkan dengan server. tampil = belum dimunculkan sebagai notifikasi perangkat, jadi halaman ini yang memunculkannya.
+ * Dipanggil service worker (pesan "push") dan aplikasi Android yang sedang terbuka.
+ */
+function notifTiba(item, uid, tampil) {
+  if (!S.user || !$('#view') || (uid && uid !== S.user.id)) return;
+  var segar = (item || []).filter(function (n) { return n && n.id && !PUSH_WEB.dariPush[n.id]; });
+  segar.forEach(function (n) { PUSH_WEB.dariPush[n.id] = 1; });
+  if (segar.length) {
+    NOTIF.contoh = segar[0];
+    aturLencanaNotif(NOTIF.baru + segar.length);
+    if (tampil) munculkanNotif(segar);
+  }
+  cekNotif(true);
 }
 
 function toastNotif(n) {
@@ -10835,11 +11390,10 @@ function tampilkanNotifPerangkat(n) {
 if (!MODE_GAS && navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
   navigator.serviceWorker.addEventListener('message', function (e) {
     if (e.data && e.data.nura === 'buka-notifikasi' && S.user) go('notifikasi', {});
-    if (e.data && e.data.nura === 'push') {
-      // Sudah dimunculkan service worker sebagai notifikasi push: jangan dibunyikan/ditampilkan lagi oleh halaman.
-      (e.data.ids || []).forEach(function (id) { PUSH_WEB.dariPush[id] = 1; });
-      if (S.user) cekNotif(true);
-    }
+    // Sudah dimunculkan service worker sebagai notifikasi perangkat. iPhone/iPad bisa tidak menampilkannya selama aplikasi
+    // sedang dilihat, jadi di sana halaman ikut memunculkan kotak & bunyi.
+    if (e.data && e.data.nura === 'push') notifTiba(e.data.item, e.data.u, pushIos() && !document.hidden);
+    if (e.data && e.data.nura === 'push-siap') isiKartuPush();
   });
 }
 function mintaIzinNotifPerangkat() {
@@ -10864,10 +11418,12 @@ function mintaIzinNotifPerangkat() {
 /*
  * Notifikasi push (Web Push): pesan baru & pengingat les muncul walaupun LMS ditutup. iPhone/iPad: LMS harus dibuka
  * dari ikon Layar Utama (iOS/iPadOS 16.4+); juga Chrome, Edge, Firefox di komputer & Android. Hanya versi GitHub Pages
- * (service worker ada di sana). Server mengirim "ketukan" push tanpa isi; service worker (sw.js) mengambil isinya
- * dengan token yang disimpan di IndexedDB perangkat ini. Aplikasi Android memakai pemeriksaan latar belakangnya sendiri.
+ * (service worker ada di sana). Isi pesan ikut di dalam push, terenkripsi dengan kunci perangkat ini, sehingga service
+ * worker (sw.js) langsung menampilkannya. Server baru menyertakan isi setelah perangkat membuktikan dapat membukanya
+ * (push konfirmasi → push.siap); sebelum itu push datang tanpa isi dan service worker mengambilnya dengan token yang
+ * disimpan di IndexedDB perangkat ini. Aplikasi Android menerima push lewat Layanan Google Play, bukan lewat halaman ini.
  */
-var PUSH_WEB = { aktif: 'nura_push', kunci: 'nura_push_kunci', segar: 'nura_push_segar', kunciServer: '', dariPush: {}, SEGAR_MS: 12 * 3600000 };
+var PUSH_WEB = { aktif: 'nura_push', kunci: 'nura_push_kunci', segar: 'nura_push_segar', tanda: 'nura_push_tanda', kunciServer: '', dariPush: {}, SEGAR_MS: 12 * 3600000, SW: 2 };
 
 function pushIos() {
   var ua = navigator.userAgent || '';
@@ -10983,11 +11539,44 @@ function pushLangganan(kunci) {
     });
   });
 }
+/**
+ * Service worker yang aktif sudah mengenal push berisi? Setelah pembaruan, service worker lama masih aktif beberapa
+ * saat; ditunggu sebentar, karena yang lama mengabaikan isi push.
+ */
+function pushSwBaru() {
+  var mulai = Date.now();
+  var periksa = function () {
+    return pushIdb('readonly', function (s) {
+      var h = {};
+      var q = s.get('sw');
+      q.onsuccess = function () { h.versi = q.result; };
+      return h;
+    }).then(function (h) {
+      if (h.versi >= PUSH_WEB.SW) return true;
+      if (Date.now() - mulai > 10000) return false;
+      return new Promise(function (ok) { setTimeout(ok, 400); }).then(periksa);
+    });
+  };
+  return periksa().catch(function () { return false; });
+}
+/** Kunci enkripsi perangkat ini {p256dh, auth} (dibuat browser saat berlangganan). */
+function pushKunciPerangkat(sub) {
+  try {
+    return sub.toJSON().keys || {};
+  } catch (e) {
+    return {};
+  }
+}
+/** Pendaftaran diulang bila tampilan/server berganti versi atau pengguna masuk lagi (sesi baru). */
+function pushTanda() { return [VERSI_TAMPILAN, S.info && S.info.versi || '', String(S.token || '').slice(-8)].join('|'); }
 /** Simpan token & alamat server untuk service worker, lalu daftarkan langganan perangkat ini di server. */
 function pushDaftarkan(sub, kunci, ulang) {
   var nama = pushNamaPerangkat();
-  return pushSimpanIdb({ token: S.token, api: ALAMAT_API, kunci: kunci, perangkat: nama }).then(function () {
-    return rpc('push.daftar', { endpoint: sub.endpoint, kunci: kunci, perangkat: nama, asal: location.origin });
+  var berisi = false;
+  return pushSimpanIdb({ token: S.token, api: ALAMAT_API, kunci: kunci, perangkat: nama, uid: S.user.id, lencana: NOTIF.baru }).then(pushSwBaru).then(function (siap) {
+    var k = siap ? pushKunciPerangkat(sub) : {};
+    berisi = !!(k.p256dh && k.auth);
+    return rpc('push.daftar', { endpoint: sub.endpoint, kunci: kunci, p256dh: k.p256dh || '', auth: k.auth || '', perangkat: nama, asal: location.origin });
   }).then(function (r) {
     if (r.kunciBerubah) {
       // Kunci server berganti: langganan lama tidak berlaku lagi, berlangganan ulang dengan kunci baru.
@@ -10998,6 +11587,7 @@ function pushDaftarkan(sub, kunci, ulang) {
     pushLs(PUSH_WEB.aktif, S.user.id);
     pushLs(PUSH_WEB.kunci, kunci);
     pushLs(PUSH_WEB.segar, Date.now());
+    pushLs(PUSH_WEB.tanda, berisi ? pushTanda() : null);
     return pushSejakIdb(r.terakhir > NOTIF.terakhir ? r.terakhir : NOTIF.terakhir);
   });
 }
@@ -11033,6 +11623,7 @@ function pushMatikan() {
   var aktif = pushLs(PUSH_WEB.aktif);
   pushLs(PUSH_WEB.aktif, null);
   pushLs(PUSH_WEB.segar, null);
+  pushLs(PUSH_WEB.tanda, null);
   lencanaIkonAplikasi(0);
   if (pushDukungan() !== 'ok') return Promise.resolve();
   var tugas = pushSubSaatIni().then(function (sub) {
@@ -11043,7 +11634,8 @@ function pushMatikan() {
       aktif && S.token ? rpc('push.hapus', { endpoint: alamat }).catch(function () {}) : null,
     ]);
   }).catch(function () {}).then(function () {
-    return pushSimpanIdb({ token: null, sejak: null }).catch(function () {});
+    // uid '-': push yang masih menyusul tidak boleh menampilkan isi pesan akun yang sudah keluar.
+    return pushSimpanIdb({ token: null, sejak: null, uid: '-', lencana: null, tampil: null }).catch(function () {});
   });
   return Promise.race([tugas, new Promise(function (ok) { setTimeout(ok, 4000); })]);
 }
@@ -11071,10 +11663,12 @@ function pushSegarkan() {
     return;
   }
   var kunci = pushLs(PUSH_WEB.kunci);
+  if (!kunci) return;
   pushSubSaatIni().then(function (sub) {
-    if (!sub || !kunci) return null;
-    var perluServer = Date.now() - (Number(pushLs(PUSH_WEB.segar)) || 0) > PUSH_WEB.SEGAR_MS;
-    return perluServer ? pushDaftarkan(sub, kunci, false) : pushSimpanIdb({ token: S.token, api: ALAMAT_API });
+    // Langganan dicabut browser (mis. data situs dibersihkan) padahal izinnya masih ada: berlangganan lagi.
+    if (!sub) return pushLangganan(kunci).then(function (baru) { return pushDaftarkan(baru, kunci, false); });
+    var perluServer = pushLs(PUSH_WEB.tanda) !== pushTanda() || Date.now() - (Number(pushLs(PUSH_WEB.segar)) || 0) > PUSH_WEB.SEGAR_MS;
+    return perluServer ? pushDaftarkan(sub, kunci, false) : pushSimpanIdb({ token: S.token, api: ALAMAT_API, uid: S.user.id });
   }).catch(function () { /* coba lagi saat aplikasi dibuka berikutnya */ });
 }
 function aksiPush(aksi, btn) {
@@ -11092,7 +11686,7 @@ function aksiPush(aksi, btn) {
 }
 function kartuPushHtml(st) {
   var kotak = function (tipe, isi, tombol) {
-    return '<div class="alert ' + tipe + ' notif-izin kartu-push" data-status="' + esc(st.status) + '"><span class="grow">' + isi + '</span>' + (tombol || '') + '</div>';
+    return '<div class="alert ' + tipe + ' notif-izin kartu-push" data-status="' + esc(st.status) + '"' + (st.siap ? ' data-siap="1"' : '') + '><span class="grow">' + isi + '</span>' + (tombol || '') + '</div>';
   };
   var btn = function (aksi, teks, kelas) { return '<button type="button" class="' + (kelas || 'btn sm') + '" data-push="' + aksi + '">' + teks + '</button>'; };
   if (st.status === 'ios-safari') {
@@ -11107,7 +11701,7 @@ function kartuPushHtml(st) {
   }
   if (st.status === 'aktif') {
     var uji = st.uji && st.uji.waktu ? ' Uji terakhir ' + esc(fmtWaktuSingkat(st.uji.waktu)) + ': ' + (st.uji.kode >= 200 && st.uji.kode < 300 ? 'diterima layanan push.' : 'ditolak (HTTP ' + esc(st.uji.kode) + ').') : '';
-    return kotak('ok', '🔔 <b>Notifikasi push aktif</b> di perangkat ini: pesan baru &amp; pengingat les muncul walaupun Nura LMS ditutup.' + uji,
+    return kotak('ok', '🔔 <b>Notifikasi push aktif</b> di perangkat ini: pesan baru &amp; pengingat les ' + (st.siap ? 'langsung ' : '') + 'muncul walaupun Nura LMS ditutup.' + uji,
       btn('uji', 'Kirim uji', 'btn sm out') + btn('matikan', 'Matikan', 'linkbtn'));
   }
   return kotak('info', '🔔 Terima pesan baru &amp; pengingat les sebagai notifikasi walaupun Nura LMS ditutup?' + (st.galat ? ' <span class="small">(' + esc(st.galat) + ')</span>' : ''),
@@ -11137,7 +11731,7 @@ function isiKartuPush() {
       PUSH_WEB.kunciServer = r.kunci;
       var aktif = !!sub && izin === 'granted' && r.terdaftar && pushKunciSama(sub, r.kunci);
       if (aktif && pushLs(PUSH_WEB.aktif) !== S.user.id) pushLs(PUSH_WEB.aktif, S.user.id);
-      pasang({ status: aktif ? 'aktif' : 'belum', uji: r.uji });
+      pasang({ status: aktif ? 'aktif' : 'belum', uji: r.uji, siap: aktif && r.siap });
     });
   }).catch(function (e) {
     pasang(e && e.kode === 'VERSI' ? { status: 'server-lama' } : { status: 'belum', galat: e && e.message });
@@ -11347,6 +11941,9 @@ function infoNotifHp() {
   // Uji berbunyi ±1 menit setelah ditekan (alarm tepat waktu); tanpa izin Alarm & pengingat bisa beberapa menit lebih lambat.
   var ujiTidakJalan = ujiTertunda && Date.now() > hp.ujiJadwal + (hp.alarmTepat === false ? 5 : 2.5) * 60000;
   var pemantauMacet = baru && hp.pemantau && !hp.pemantauJalan && hp.izin;
+  // Aplikasi 1.6+: notifikasi langsung (push) lewat layanan Google Play; pemeriksaan berkala tinggal menjadi cadangan.
+  var langsung = hp.push === 'aktif';
+  var barisPush = typeof hp.push === 'string' && hp.push !== 'mati' ? barisPushHp(hp) : null;
   // Aplikasi 1.5+: baterai "Dibatasi", kelompok standby, Penghemat Baterai, volume notifikasi, dan Laporan notifikasi.
   var emberDibatasi = hp.ember >= 45;
   var volumeNol = hp.volume === 0 && !hp.senyap && !hp.janganGanggu;
@@ -11359,6 +11956,7 @@ function infoNotifHp() {
       ? baris(false, 'Baterai Nura LMS “Dibatasi”', 'Android tidak menjalankan Nura LMS sama sekali saat ditutup. Buka <b>Info aplikasi → Baterai</b> (atau Penggunaan baterai), lalu pilih <b>Tidak dibatasi</b>.', 'latar', 'Buka pengaturan')
       : baris(hp.latar, 'Berjalan di latar belakang', hp.latar ? 'Nura LMS boleh memeriksa pesan baru walau aplikasi ditutup.' : 'Penghemat baterai HP menunda atau menghentikan pemeriksaan pesan saat aplikasi ditutup. Pilih <b>Izinkan</b> / <b>Tidak dibatasi</b>.', hp.latar ? '' : 'latar', 'Izinkan')
   ];
+  if (barisPush) isi.splice(2, 0, baris(barisPush.ok, barisPush.judul, barisPush.ket, barisPush.aksi, barisPush.tombol));
   if (emberDibatasi && !hp.dibatasi) isi.push(baris(false, 'Android membatasi Nura LMS', 'Nura LMS masuk kelompok aplikasi <b>dibatasi</b>, sehingga pesan hanya diperiksa sesekali saat aplikasi ditutup. Buka <b>Info aplikasi → Baterai</b>, pilih <b>Tidak dibatasi</b>, lalu buka Nura LMS seperti biasa.', 'rincian', 'Info aplikasi'));
   if (hp.hematBaterai) isi.push(baris(null, 'Penghemat Baterai menyala', 'Selama Penghemat Baterai HP menyala, sebagian HP menunda atau menghentikan pemeriksaan pesan saat aplikasi ditutup.', '', ''));
   if (hp.otomatis) isi.push(baris(null, 'Mulai otomatis (HP ' + esc(hp.otomatis) + ')', 'HP ' + esc(hp.otomatis) + ' menghentikan aplikasi yang ditutup. Pastikan Nura LMS aktif di daftar <b>Mulai otomatis / Autostart</b>.', 'otomatis', 'Buka pengaturan'));
@@ -11372,7 +11970,7 @@ function infoNotifHp() {
         : baris(hp.izin ? false : null, 'Pemantau pesan belum berjalan', hp.izin ? 'Ketuk <b>Nyalakan</b>. Bila tetap belum berjalan, izinkan Nura LMS berjalan di latar belakang.' : 'Aktifkan izin notifikasi lebih dulu.', hp.izin ? 'pantau-nyala' : '', 'Nyalakan'));
   }
   if (hp.uji) {
-    var judulCek = 'Pemeriksaan saat aplikasi ditutup';
+    var judulCek = langsung ? 'Pemeriksaan cadangan saat aplikasi ditutup' : 'Pemeriksaan saat aplikasi ditutup';
     var saranLaporan = hp.laporan ? ' Bila tetap gagal, ketuk <b>📋 Laporan</b> di bawah, lalu kirim ke pengelola LMS.' : '';
     isi.push(ujiTidakJalan
       ? baris(false, 'Uji saat aplikasi ditutup tidak berjalan', sebabUjiHp(hp) + ' Selesaikan langkah bertanda ⚠️ dan ℹ️ di atas, lalu uji lagi.' + saranLaporan, 'uji', '⏱ Uji lagi')
@@ -11394,16 +11992,45 @@ function infoNotifHp() {
   if (volumeNol) isi.push(baris(false, 'Volume notifikasi 0', 'Volume notifikasi HP paling kecil, jadi notifikasi tampil tanpa bunyi. Naikkan volume notifikasi.', 'volume', 'Atur volume'));
   var status = [hp.izin, hp.bunyi, hp.latar, hp.otomatis, hp.senyap, hp.janganGanggu, hp.cekWaktu, hp.cekTutup, hp.cekHasil,
     hp.alarmTepat, hp.dataDibatasi, hp.pemantau, hp.pemantauJalan, hp.ujiJadwal, hp.ujiJalan, hp.ujiHasil, ujiTidakJalan,
-    hp.dibatasi, hp.ember, hp.hematBaterai, hp.volume, hp.ujiBerbunyi, hp.ujiTerbuka, hp.berhentiWaktu].join(',');
+    hp.dibatasi, hp.ember, hp.hematBaterai, hp.volume, hp.ujiBerbunyi, hp.ujiTerbuka, hp.berhentiWaktu, barisPush && barisPush.ket].join(',');
   return '<details class="hp-notif' + (siap ? '' : ' perlu') + '" id="info-hp" data-status="' + esc(status) + '"' + (siap ? '' : ' open') + '>' +
-    '<summary>' + (siap ? '🔔 Notifikasi HP siap: pesan baru & pengingat les tetap muncul dan berbunyi walau aplikasi ditutup.' : '⚠️ Atur HP agar notifikasi tetap berbunyi saat aplikasi ditutup') + '</summary>' +
+    '<summary>' + (siap ? '🔔 Notifikasi HP siap: pesan baru & pengingat les ' + (langsung ? 'langsung' : 'tetap') + ' muncul dan berbunyi walau aplikasi ditutup.' : '⚠️ Atur HP agar notifikasi tetap berbunyi saat aplikasi ditutup') + '</summary>' +
     '<ul class="hp-cek">' + isi.join('') + '</ul>' +
     '<div class="hp-coba"><a class="btn sm" href="nurahp://coba">🔔 Coba notifikasi HP</a>' +
     (hp.laporan ? '<a class="btn sm out" href="nurahp://laporan">📋 Laporan</a>' : '') +
-    '<span class="muted small">Pesan baru diperiksa kira-kira setiap ' + (baru ? 10 : 15) + ' menit, jadi notifikasi dapat tiba beberapa menit setelah dikirim. ' +
+    '<span class="muted small">' + (langsung
+      ? 'Pesan baru dikirim langsung ke HP ini. Sebagai cadangan, pesan juga diperiksa kira-kira setiap 10 menit. '
+      : 'Pesan baru diperiksa kira-kira setiap ' + (baru ? 10 : 15) + ' menit, jadi notifikasi dapat tiba beberapa menit setelah dikirim. ') +
     'Pengirim tidak menerima pesannya sendiri: untuk mencoba pesan sungguhan, kirim dari akun lain ke akun yang login di HP ini.</span></div>' +
     (hp.versi ? '<div class="muted small hp-perangkat">Aplikasi Android ' + esc(hp.versi) + (hp.perangkat ? ' · ' + esc(hp.perangkat) : '') + '</div>' : '') +
     '</details>';
+}
+/** Baris "Notifikasi langsung" di daftar periksa HP (aplikasi Android 1.6+). */
+function barisPushHp(hp) {
+  var cadangan = ' Sementara itu, pesan diperiksa kira-kira setiap 10 menit.';
+  if (hp.push === 'daftar') return { ok: null, judul: 'Notifikasi langsung sedang didaftarkan', ket: 'HP ini sedang didaftarkan ke layanan push Google. Biasanya selesai dalam 1 menit selama internet menyala.' + cadangan };
+  if (hp.push === 'server-lama') return { ok: null, judul: 'Notifikasi langsung belum tersedia', ket: 'Server LMS perlu diperbarui lebih dulu.' + cadangan };
+  if (hp.push === 'tanpa-layanan') return { ok: null, judul: 'Notifikasi langsung tidak tersedia', ket: 'Layanan Google Play di HP ini tidak ada, dimatikan, atau terlalu lama, jadi pesan diperiksa kira-kira setiap 10 menit.', aksi: 'push', tombol: 'Coba lagi' };
+  if (hp.push !== 'aktif') return { ok: null, judul: 'Notifikasi langsung belum aktif', ket: esc(String(hp.pushKet || 'Pendaftarannya gagal').replace(/\.$/, '')) + '. Pendaftaran dicoba lagi otomatis.' + cadangan, aksi: 'push', tombol: 'Coba lagi' };
+  var perjalanan = hp.pushJeda >= 0 ? (hp.pushJeda < 1000 ? 'kurang dari 1 detik' : (hp.pushJeda / 1000).toFixed(1).replace('.', ',') + ' detik') + ' setelah dikirim server' : '';
+  var h = { ok: true, judul: 'Notifikasi langsung', aksi: 'uji-push', tombol: '⚡ Uji' };
+  if (hp.pushUji > 0 && hp.pushWaktu < hp.pushUji) {
+    if (hp.pushUjiKet) {
+      h.ok = false;
+      h.ket = 'Uji pukul ' + jamHp(hp.pushUji) + ' gagal: ' + esc(hp.pushUjiKet);
+    } else if (Date.now() - hp.pushUji < 60000) {
+      h.ok = null;
+      h.ket = 'Uji dimulai pukul ' + jamHp(hp.pushUji) + '. Tutup aplikasi: notifikasinya tiba beberapa detik lagi.';
+    } else {
+      h.ok = false;
+      h.ket = 'Pesan uji pukul ' + jamHp(hp.pushUji) + ' belum tiba di HP ini. Periksa internetnya, lalu uji lagi.' + (hp.laporan ? ' Bila tetap tidak tiba, ketuk <b>📋 Laporan</b> di bawah, lalu kirim ke pengelola LMS.' : '');
+    }
+    return h;
+  }
+  h.ket = 'Pesan dikirim langsung ke HP ini begitu dibuat, juga saat aplikasi ditutup.' +
+    (hp.pushUji > 0 && perjalanan ? ' Uji berhasil ' + waktuLaluHp(hp.pushUji) + '.' : '') +
+    (hp.pushWaktu > 0 ? ' Terakhir tiba ' + waktuLaluHp(hp.pushWaktu) + (perjalanan ? ', ' + perjalanan : '') + '.' : '');
+  return h;
 }
 /**
  * Penyebab uji "saat aplikasi ditutup" yang tidak selesai, dari catatan aplikasi Android: alarm tidak berbunyi,
@@ -11631,7 +12258,7 @@ function renderNotifTerkirim(el, kepala, pasangKepala) {
 /* Notifikasi → Pengingat les (admin) */
 var PENGINGAT_STATUS = {
   TERKIRIM: ['b-ok', 'Terkirim'],
-  SEGERA: ['b-info', 'Dikirim ≤ 10 menit'],
+  SEGERA: ['b-info', 'Segera dikirim'],
   MENUNGGU: ['b-brand', 'Terjadwal'],
   LEWAT: ['', 'Sudah dimulai'],
   TANPA_PENERIMA: ['b-warn', 'Tidak ada siswa aktif'],
@@ -11644,7 +12271,7 @@ function renderNotifPengingat(el, kepala, pasangKepala) {
     var menitOpsi = PENGINGAT_MENIT.indexOf(d.menit) < 0 ? PENGINGAT_MENIT.concat([d.menit]).sort(function (a, b) { return a - b; }) : PENGINGAT_MENIT;
     var kondisi = !d.aktif ? alertHtml('Pengingat les sedang <b>nonaktif</b>. Siswa tidak menerima pengingat sebelum kelas.', 'warn')
       : !d.pemicuAktif ? alertHtml('Pemicu otomatis belum terpasang, jadi pengingat belum terkirim sendiri. Klik <b>Simpan</b> sekali untuk memasangnya (bila diminta, berikan izin di Google).', 'warn')
-      : alertHtml('✅ Berjalan otomatis setiap 10 menit' + (d.terakhir ? ' · terakhir ' + fmtWaktu(d.terakhir) : '') + '.', 'ok');
+      : alertHtml('✅ Berjalan otomatis' + (d.terakhir ? ' · terakhir ' + fmtWaktu(d.terakhir) : '') + '.', 'ok');
     var baris = d.jadwal.map(function (x) {
       var st = PENGINGAT_STATUS[x.status] || ['', x.status];
       return '<tr><td><b>' + esc(x.kelas) + '</b><div class="small muted">' + esc(x.mapel) + (x.trainer ? ' · ' + esc(x.trainer) : '') + '</div></td>' +
@@ -11655,7 +12282,7 @@ function renderNotifPengingat(el, kepala, pasangKepala) {
     }).join('');
     el.innerHTML = kepala + '<div class="grid g2"><div class="card"><div class="card-head"><h2>⏰ Pengingat les otomatis</h2></div><div class="card-body"><form class="form" id="form-pengingat">' +
       kondisi +
-      '<label class="check"><input type="checkbox" name="aktif"' + (d.aktif ? ' checked' : '') + '><span><b>Kirim pengingat sebelum setiap kelas dimulai</b><br><span class="muted small">Muncul di lonceng notifikasi aplikasi, dan sebagai notifikasi HP di aplikasi Android walau aplikasi ditutup.</span></span></label>' +
+      '<label class="check"><input type="checkbox" name="aktif"' + (d.aktif ? ' checked' : '') + '><span><b>Kirim pengingat sebelum setiap kelas dimulai</b><br><span class="muted small">Muncul di lonceng notifikasi aplikasi, dan sebagai notifikasi HP (aplikasi Android, iPhone dari Layar Utama) walau aplikasi ditutup.</span></span></label>' +
       '<label class="field"><span>Waktu pengingat</span><select class="input" name="menit">' + menitOpsi.map(function (n) {
         return '<option value="' + n + '"' + (n === d.menit ? ' selected' : '') + '>' + labelMenit(n) + ' sebelum kelas dimulai</option>';
       }).join('') + '</select></label>' +
@@ -11663,7 +12290,7 @@ function renderNotifPengingat(el, kepala, pasangKepala) {
       '<div class="actions"><button class="btn" type="submit">Simpan</button><button class="btn out" type="button" id="periksa-pengingat"' + (d.aktif ? '' : ' disabled') + '>Periksa & kirim sekarang</button></div>' +
       '</form></div></div>' +
       '<div class="card"><div class="card-head"><h2>Cara kerja</h2></div><div class="card-body small stack">' +
-      '<p>Setiap 10 menit server memeriksa jadwal. Pertemuan yang akan dimulai dalam ' + labelMenit(d.menit) + ' dan belum diingatkan langsung dikirimi pengingat ke <b>siswa kelas itu</b>' + (d.trainer ? ' dan <b>trainer pengajarnya</b>' : '') + '. Sesi PTS diingatkan ke siswa & trainernya saja.</p>' +
+      '<p>Tepat ' + labelMenit(d.menit) + ' sebelum setiap pertemuan dimulai, server mengirim pengingat ke <b>siswa kelas itu</b>' + (d.trainer ? ' dan <b>trainer pengajarnya</b>' : '') + '. Sesi PTS diingatkan ke siswa & trainernya saja. Pertemuan yang baru dibuat atau dipindah kurang dari ' + labelMenit(d.menit) + ' sebelum dimulai diingatkan dalam ±10 menit.</p>' +
       '<p>Isi pengingat: jam, mata pelajaran, ruang & lokasi, trainer, serta catatan pertemuan. Pertemuan kelas yang sama yang berurutan (jeda ≤ 30 menit) digabung dalam satu pengingat.</p>' +
       '<p>Pertemuan yang <b>dibatalkan</b> tidak diingatkan. Bila jadwal <b>dipindah</b>, pengingat dikirim lagi sesuai waktu barunya.</p>' +
       '<p class="muted">Pengingat ke grup WhatsApp kelas diatur terpisah di menu WhatsApp.</p></div></div></div>' +
@@ -16846,7 +17473,7 @@ VIEWS.pengaturan = {
         '<label class="field"><span>Jam (perkiraan)</span><select class="input" name="jamHarian">' + jamOpsi(o.jamHarian) + '</select></label>' +
         '<div class="actions"><button class="btn" type="submit">Simpan otomasi</button><button class="btn out" type="button" data-jalankan="mingguan">Jalankan jadwal sekarang</button><button class="btn out" type="button" data-jalankan="harian">Jalankan pemeliharaan</button></div>' +
         '<p class="muted small">Terakhir berjalan — mingguan: ' + (o.terakhirMingguan ? fmtWaktu(o.terakhirMingguan) : '–') + ' · harian: ' + (o.terakhirHarian ? fmtWaktu(o.terakhirHarian) : '–') + '</p>' +
-        (o.berkala !== undefined ? '<p class="muted small">Pengingat les & WhatsApp (setiap 10 menit): <b>' + (o.berkala ? 'aktif' : 'tidak aktif') + '</b>' + (o.terakhirBerkala ? ' · terakhir ' + fmtWaktu(o.terakhirBerkala) : '') + '</p>' : '') +
+        (o.berkala !== undefined ? '<p class="muted small">Pengingat les & WhatsApp: <b>' + (o.berkala ? 'aktif' : 'tidak aktif') + '</b>' + (o.terakhirBerkala ? ' · terakhir ' + fmtWaktu(o.terakhirBerkala) : '') + '</p>' : '') +
         '</form></div></div>' +
         '<div class="card"><div class="card-head"><h2>Data awal Nura Education</h2></div><div class="card-body stack small">' +
         '<p>Membuat akun 7 trainer (Mr. Miswar, Mr. Asmar, Ms. Wahyuni, Mr. Yoga, Riana, Ms. Novita, Ms. Meylissa), ruang Ruang 1, Ruang 4, Teras Cafe (utama) & Ruang 2 (cadangan), serta pengampu tiap mapel. Aman dijalankan ulang.</p>' +

@@ -48,7 +48,12 @@ final class Notifikasi {
     private static final Pattern WAKTU = Pattern.compile("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,3})?Z$");
 
     static boolean alamatApiSah(String url) {
-        return url != null && API.matcher(url).matches();
+        return url != null && (API.matcher(url).matches() || alamatUji(url) && url.endsWith("/exec"));
+    }
+
+    /** Hanya build debug untuk uji otomatis: server di komputer yang menjalankan emulator. Selalu false di rilis. */
+    static boolean alamatUji(String url) {
+        return !BuildConfig.UJI_LOKAL.isEmpty() && url.startsWith(BuildConfig.UJI_LOKAL + "/");
     }
 
     static boolean tokenSah(String token) {
@@ -97,10 +102,11 @@ final class Notifikasi {
     /**
      * Aksi yang boleh diminta halaman LMS lewat tautan nurahp://&lt;aksi&gt;: izin notifikasi, nada kanal, bebas
      * pembatasan baterai, "Mulai otomatis" (HP merek tertentu), notifikasi percobaan, uji saat aplikasi ditutup,
-     * pemantau pesan (nyala/mati), izin alarm tepat waktu, dan data latar belakang.
+     * pemantau pesan (nyala/mati), izin alarm tepat waktu, data latar belakang, serta notifikasi langsung (push:
+     * daftarkan lagi, uji-push: kirim pesan uji lewat server).
      */
     static final List<String> AKSI_HP = Arrays.asList("izin", "bunyi", "latar", "otomatis", "coba", "uji",
-            "pantau-nyala", "pantau-mati", "alarm", "data", "laporan", "rincian", "volume");
+            "pantau-nyala", "pantau-mati", "alarm", "data", "laporan", "rincian", "volume", "push", "uji-push");
     private static final String SKEMA_HP = "nurahp://";
 
     /** "nurahp://latar" → "latar"; tautan lain atau aksi tak dikenal → null. */

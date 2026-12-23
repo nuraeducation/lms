@@ -7,7 +7,8 @@ import android.util.Log;
 
 /**
  * HP dinyalakan ulang, aplikasi diperbarui, atau izin alarm berubah: alarm Android hilang setelah HP dinyalakan
- * ulang, jadi pemeriksaan pesan (alarm, Pemantau pesan, JobScheduler) dipasang lagi bila ada sesi login.
+ * ulang, jadi pemeriksaan pesan (alarm, Pemantau pesan, JobScheduler) dipasang lagi bila ada sesi login. Setelah
+ * aplikasi diperbarui, push langsung juga didaftarkan ulang tanpa menunggu aplikasi dibuka.
  */
 public class PemicuSistem extends BroadcastReceiver {
 

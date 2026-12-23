@@ -8,15 +8,17 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Getar saat notifikasi baru (Android 6–7) dan saat aplikasi terbuka (bunyi notifikasi di halaman LMS). -->
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Notifikasi saat aplikasi ditutup: minta dibebaskan dari penghemat baterai (Doze/App Standby menunda pemeriksaan
-         pesan berjam-jam). Aplikasi dibagikan lewat GitHub dan server Apps Script tidak dapat mengirim push Firebase. -->
+    <!-- Notifikasi langsung: menerima push dari layanan Google Play (PushLangsung), tanpa proyek Firebase. -->
+    <uses-permission android:name="com.google.android.c2dm.permission.RECEIVE" />
+    <!-- Pemeriksaan pesan berkala (cadangan notifikasi langsung) saat aplikasi ditutup: minta dibebaskan dari penghemat
+         baterai, karena Doze/App Standby menundanya berjam-jam. Aplikasi dibagikan lewat GitHub, bukan Play Store. -->
     <uses-permission
         android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"
         tools:ignore="BatteryLife" />
     <!-- Pemeriksaan pesan saat aplikasi ditutup (Penjadwal): alarm tepat waktu ±10 menit yang tetap berbunyi saat HP
-         tidur (Doze). Aplikasi tidak dibagikan lewat Play Store; tanpa push Firebase, alarm inilah satu-satunya cara
-         agar pesan & pengingat les datang tepat waktu. Android 13+: USE_EXACT_ALARM (otomatis diberikan);
-         Android 12–12L: SCHEDULE_EXACT_ALARM. -->
+         tidur (Doze). Cadangan notifikasi langsung, dan satu-satunya cara di HP tanpa layanan Google Play. Aplikasi
+         tidak dibagikan lewat Play Store. Android 13+: USE_EXACT_ALARM (otomatis diberikan); Android 12–12L:
+         SCHEDULE_EXACT_ALARM. -->
     <uses-permission
         android:name="android.permission.USE_EXACT_ALARM"
         tools:ignore="ExactAlarm" />
@@ -40,6 +42,8 @@
             <category android:name="android.intent.category.BROWSABLE" />
             <data android:scheme="https" />
         </intent>
+        <!-- Layanan push Google Play (PushGoogle). -->
+        <package android:name="com.google.android.gms" />
         <!-- Halaman "Mulai otomatis" bawaan merek HP (Notifikasi#halamanMulaiOtomatis). -->
         <package android:name="com.miui.securitycenter" />
         <package android:name="com.coloros.safecenter" />
@@ -90,8 +94,19 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Memeriksa pesan baru dan pengingat jadwal les dari server LMS sekolah (Google Apps Script, tanpa push Firebase) saat aplikasi ditutup, agar notifikasinya muncul dan berbunyi tepat waktu." />
+                android:value="Memeriksa pesan baru dan pengingat jadwal les dari server LMS sekolah (Google Apps Script) saat aplikasi ditutup, sebagai cadangan push langsung, agar notifikasinya muncul dan berbunyi tepat waktu." />
         </service>
+
+        <!-- Push langsung dari layanan Google Play (PushLangsung); hanya layanan itu yang memiliki izin SEND. -->
+        <receiver
+            android:name=".PenerimaPush"
+            android:exported="true"
+            android:permission="com.google.android.c2dm.permission.SEND">
+            <intent-filter>
+                <action android:name="com.google.android.c2dm.intent.RECEIVE" />
+                <action android:name="com.google.android.c2dm.intent.REGISTRATION" />
+            </intent-filter>
+        </receiver>
 
         <!-- Alarm pemeriksaan pesan & uji "saat aplikasi ditutup" (Penjadwal → PemicuPeriksa). -->
         <receiver

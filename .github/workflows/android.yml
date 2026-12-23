@@ -1,8 +1,11 @@
 # Menyusun aplikasi Android Nura LMS (google-apps-script/android) dan menerbitkannya sebagai GitHub Release:
 # nura-lms.apk (dipasang langsung di HP) dan nura-lms.aab (untuk Google Play bila kelak diperlukan).
 # Setelah rilis, halaman GitHub Pages diterbitkan ulang agar tombol "Unduh aplikasi Android" mengarah ke rilis terbaru.
-# Rilis hanya dibuat bila uji emulator "notifikasi saat aplikasi ditutup" (Android 8, 11, 15) berhasil: HP tidur (Doze),
-# aplikasi ditutup dengan Pemantau pesan, dan proses aplikasi dihentikan (.github/scripts/uji-latar-android.sh).
+# Rilis hanya dibuat bila uji emulator (Android 8, 11, 15) berhasil:
+#   - pemeriksaan pesan saat aplikasi ditutup: HP tidur (Doze), ditutup dengan Pemantau pesan, dan proses aplikasi
+#     dihentikan (.github/scripts/uji-latar-android.sh);
+#   - notifikasi langsung: kode server LMS di komputer uji mengirim push sungguhan lewat Google ke emulator, dengan jeda
+#     tibanya diukur (.github/scripts/uji-push-android.mjs). Server LMS yang sungguhan tidak dihubungi.
 #
 # Butuh dua secret (Settings → Secrets and variables → Actions → Secrets):
 #   ANDROID_KEYSTORE_BASE64    isi file kunci tanda tangan (.p12) dalam bentuk base64
@@ -18,6 +21,7 @@ on:
       - "google-apps-script/android/**"
       - ".github/workflows/android.yml"
       - ".github/scripts/uji-latar-android.sh"
+      - ".github/scripts/uji-push-android.mjs"
   workflow_dispatch:
 
 permissions:
@@ -33,7 +37,7 @@ jobs:
     name: Notifikasi saat ditutup — Android ${{ matrix.nama }} (API ${{ matrix.api }})
     if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -49,12 +53,17 @@ jobs:
           distribution: temurin
           java-version: 21
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
       - uses: gradle/actions/setup-gradle@v4
 
       # Build debug = kode yang sama dengan rilis, ditambah pintu uji .UjiDebug (src/debug, tidak ada di APK rilis).
+      # Tampilan LMS dibuka dari server uji di komputer ini (uji-push-android.mjs), bukan dari GitHub Pages.
       - name: Susun APK debug
         working-directory: google-apps-script/android
-        run: ./gradlew --no-daemon assembleDebug
+        run: ./gradlew --no-daemon assembleDebug -PnuraUjiLokal=http://127.0.0.1:8377
 
       - name: Aktifkan akselerasi emulator (KVM)
         run: |
@@ -70,7 +79,8 @@ jobs:
           target: google_apis
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
-          script: bash .github/scripts/uji-latar-android.sh google-apps-script/android/app/build/outputs/apk/debug/app-debug.apk ${{ matrix.api }}
+          # Satu baris: setiap baris dijalankan terpisah dan yang gagal menghentikan sisanya; kedua uji selalu dijalankan.
+          script: APK=google-apps-script/android/app/build/outputs/apk/debug/app-debug.apk; bash .github/scripts/uji-latar-android.sh "$APK" ${{ matrix.api }}; LATAR=$?; node .github/scripts/uji-push-android.mjs "$APK" ${{ matrix.api }}; PUSH=$?; [ "$LATAR$PUSH" = 00 ]
 
       - uses: actions/upload-artifact@v4
         if: always()

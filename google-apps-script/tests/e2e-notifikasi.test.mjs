@@ -387,6 +387,66 @@ describe("UI notifikasi (E2E)", () => {
     await page.close();
   });
 
+  it("aplikasi Android 1.6+: baris Notifikasi langsung (aktif, uji, didaftarkan, gagal, tanpa layanan Google Play)", async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: SHOTS ? 2 : 1 });
+    page.errors = [];
+    page.on("pageerror", (e) => page.errors.push(e.message));
+    await page.addInitScript(() => {
+      const kini = Date.now();
+      window.NuraHP = { notifikasi: true, versi: "1.6.0", perangkat: "Samsung SM-A145F · Android 14 (API 34)", izin: true, bunyi: true, latar: true,
+        otomatis: false, senyap: false, janganGanggu: false, uji: true, sesi: true, cekWaktu: kini - 6 * 60000, cekTutup: kini - 6 * 60000, cekHasil: "ok", cekKet: "",
+        alarmTepat: true, dataDibatasi: false, pemantau: true, pemantauJalan: true, alarmBerikut: kini + 4 * 60000, ujiJadwal: 0, ujiJalan: 0, ujiHasil: "", ujiBerbunyi: 0, ujiTerbuka: false,
+        dibatasi: false, ember: 10, hematBaterai: false, volume: 7, berhentiWaktu: 0, berhentiKode: 0, berhentiKet: "", laporan: true,
+        push: "aktif", pushWaktu: kini - 3 * 60000, pushJeda: 1234, pushKet: "", pushUji: 0, pushUjiKet: "" };
+    });
+    await page.goto(srv.url);
+    await masuk(page, "ahmad", "siswa123");
+    await page.locator("#btn-notif").click();
+    const kartu = page.locator("#info-hp");
+    await kartu.waitFor();
+    await kartu.evaluate((el) => (el.open = true));
+    const baris = kartu.locator(".hp-cek li", { hasText: "Notifikasi langsung" });
+    const tautan = () => page.locator("#info-hp a").evaluateAll((a) => a.map((x) => x.getAttribute("href")));
+    const ubah = async (perubahan, cocok) => {
+      await page.evaluate((p) => {
+        window.NuraHP = Object.assign({}, window.NuraHP, p);
+        window.dispatchEvent(new Event("nurahp"));
+      }, perubahan);
+      await page.locator("#info-hp .hp-cek li", { hasText: cocok }).waitFor({ timeout: 5000 });
+      return page.locator("#info-hp").innerText();
+    };
+    assert.match(await kartu.locator("summary").innerText(), /pesan baru & pengingat les langsung muncul dan berbunyi walau aplikasi ditutup/);
+    assert.match(await baris.innerText(), /✅[\s\S]*begitu dibuat, juga saat aplikasi ditutup\. Terakhir tiba 3 menit lalu, 1,2 detik setelah dikirim server\./);
+    const isi = await kartu.innerText();
+    assert.match(isi, /Pesan baru dikirim langsung ke HP ini\. Sebagai cadangan, pesan juga diperiksa kira-kira setiap 10 menit/);
+    assert.match(isi, /Pemeriksaan cadangan saat aplikasi ditutup/);
+    assert.doesNotMatch(isi, /beberapa menit setelah dikirim/);
+    assert.deepEqual(await tautan(), ["nurahp://bunyi", "nurahp://uji-push", "nurahp://pantau-mati", "nurahp://uji", "nurahp://coba", "nurahp://laporan"]);
+    await foto(page, "hp-push-aktif");
+
+    // Uji: menunggu → tiba; tidak tiba dalam 1 menit atau ditolak server → ⚠️ beserta sebabnya.
+    const kini = await page.evaluate(() => Date.now());
+    await ubah({ pushUji: kini - 5000 }, /Tutup aplikasi: notifikasinya tiba beberapa detik lagi/);
+    assert.match(await ubah({ pushWaktu: kini - 1000, pushJeda: 640 }, /Uji berhasil baru saja/), /Terakhir tiba baru saja, kurang dari 1 detik setelah dikirim server\./);
+    assert.match(await ubah({ pushUji: kini - 90000, pushWaktu: kini - 3600000 }, /belum tiba di HP ini/), /⚠️[\s\S]*Pesan uji pukul \d\d\.\d\d belum tiba/);
+    await ubah({ pushUjiKet: "layanan push menolak <b>kiriman</b>" }, /gagal: layanan push menolak <b>kiriman<\/b>/);
+
+    // Belum aktif: keterangan (ℹ️), bukan peringatan; pesan tetap diperiksa berkala.
+    const didaftarkan = await ubah({ push: "daftar", pushUji: 0, pushUjiKet: "" }, /sedang didaftarkan/);
+    assert.match(didaftarkan, /Notifikasi HP siap/);
+    assert.match(didaftarkan, /jadi notifikasi dapat tiba beberapa menit setelah dikirim/);
+    assert.ok(!(await tautan()).some((x) => /push/.test(x)));
+    await ubah({ push: "gagal", pushKet: "Tidak ada internet atau server tidak menjawab." }, /belum aktif[\s\S]*server tidak menjawab\. Pendaftaran dicoba lagi otomatis/);
+    assert.ok((await tautan()).includes("nurahp://push"));
+    await foto(page, "hp-push-gagal");
+    await ubah({ push: "tanpa-layanan" }, /Layanan Google Play di HP ini tidak ada/);
+    await ubah({ push: "server-lama" }, /Server LMS perlu diperbarui/);
+    await ubah({ push: "aktif", pushWaktu: 0, pushJeda: -1 }, /Notifikasi langsung/);
+    assert.doesNotMatch(await page.locator("#info-hp").innerText(), /Terakhir tiba|⚠️/);
+    assert.deepEqual(page.errors, []);
+    await page.close();
+  });
+
   it("tampilan GitHub Pages yang lebih baru dari server Apps Script (< 1.6): pesan jelas, tanpa galat", async () => {
     for (const [user, sandi, re] of [["admin", "admin123", /Perbarui kode Apps Script ke versi 1\.6/], ["ahmad", "siswa123", /sedang disiapkan admin/]]) {
       const page = await halaman();

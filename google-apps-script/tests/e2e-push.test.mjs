@@ -10,7 +10,7 @@
  * DevTools Protocol (ServiceWorker.deliverPushMessage).
  * Memakai Chromium "headless baru" (channel chromium): headless shell selalu menolak izin notifikasi.
  */
-import { describe, it, before, after } from "node:test";
+import { describe, it, before, after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
@@ -185,6 +185,9 @@ describe("Notifikasi push di GitHub Pages (E2E)", () => {
     api?.server.close();
     web?.server.close();
   });
+
+  // Server yang ditahan (api.macet) dilepas lagi walau tesnya gagal di tengah jalan.
+  afterEach(() => api.lancar());
 
   const langganan = () => {
     g.ctx.dbReset_();
@@ -601,6 +604,90 @@ describe("Notifikasi push di GitHub Pages (E2E)", () => {
     await masuk(page, "ahmad", "siswa123");
     await keNotifikasi(page);
     assert.match(await kartu(page, "ios-lama").innerText(), /16\.4 atau lebih baru/);
+    assert.deepEqual(page.galat, []);
+    await ctx.close();
+  });
+
+  /**
+   * JavaScript yang dijalankan aplikasi Android di halaman, diambil langsung dari kode Java-nya (rangkaian teks Java juga
+   * ekspresi JavaScript yang sah): JS_SESI di MainActivity.java dan jsTiba di PushAturan.java.
+   */
+  function jsAplikasi() {
+    const java = (f) => fs.readFileSync(path.join(ROOT, "android/app/src/main/java/id/nuraeducation/lms", f), "utf8");
+    const sesi = /String JS_SESI = ([\s\S]*?);\n/.exec(java("MainActivity.java"))[1];
+    const tiba = /static String jsTiba\(String item, String uid, long sampai\) \{\s*String isi = [^\n]*\n\s*return ([\s\S]*?);\n\s*\}/.exec(java("PushAturan.java"))[1];
+    return {
+      sesi: (status) => new Function("return " + sesi)().replace("%s", () => JSON.stringify(status)),
+      tiba: (item, uid, sampai = Date.now() + 2000) =>
+        new Function("isi", "uid", "sampai", "idPenggunaSah", "return " + tiba)(
+          JSON.stringify(item).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029"), uid, sampai, (u) => /^[A-Za-z0-9_-]{1,64}$/.test(u)),
+    };
+  }
+
+  it("aplikasi Android 1.6+: push yang tiba saat aplikasi terbuka langsung tampil di halaman; sesi habis dibedakan dari keluar akun", async () => {
+    const js = jsAplikasi();
+    const status = { notifikasi: true, versi: "1.6.0", izin: true, bunyi: true, latar: true, otomatis: false, uji: true, cekHasil: "ok", push: "aktif", pushWaktu: 0, pushJeda: -1, pushKet: "", pushUji: 0, pushUjiKet: "" };
+    const { ctx, page } = await konteks({ userAgent: ANDROID + " NuraLMS-Android/1.6.0" });
+    const sesi = async (s = status) => JSON.parse(await page.evaluate(js.sesi(s)));
+    const tiba = (item, uid, sampai) => page.evaluate(js.tiba(item, uid, sampai));
+
+    // Sebelum masuk: tanpa sesi, dan halaman menolak pesan (aplikasi menampilkannya sebagai notifikasi HP).
+    assert.deepEqual(await sesi(), { t: "", a: api.url, u: "", h: "" });
+    assert.equal(await tiba([{ id: "x1", judul: "Belum masuk", pesan: "" }], ""), 0);
+    await masuk(page, "siti", "siswa123");
+    const uid = await page.evaluate(() => S.user.id);
+    const s1 = await sesi();
+    assert.match(s1.t, /^[0-9a-f]{64}$/);
+    assert.deepEqual({ ...s1, t: "" }, { t: "", a: api.url, u: uid, h: "" });
+    assert.equal(await page.evaluate(() => jedaNotif()), 90000, "dengan push langsung, halaman cukup sesekali memeriksa server");
+    await sesi({ ...status, push: "gagal" });
+    assert.equal(await page.evaluate(() => jedaNotif()), 30000);
+
+    // Pesan sungguhan dari server: halaman memunculkannya seketika dari isi push, walau server sedang macet, dan hanya sekali.
+    await page.waitForFunction(() => NOTIF.sudah && !NOTIF.sibuk);
+    const awal = await page.evaluate(() => NOTIF.baru);
+    api.macet = true;
+    kirimPesan({ sasaranIds: [uid], judul: "Kelas pindah ruang “B2” </script>", pesan: "Baris satu\u2028baris 'dua'\nbaris \"tiga\"" });
+    g.ctx.dbReset_();
+    const n = JSON.parse(JSON.stringify(g.ctx.dbSemua_("Notifikasi"))).find((x) => /B2/.test(x.judul));
+    g.ctx.dbReset_();
+    const item = { id: n.id, jenis: n.jenis, judul: n.judul, pesan: n.pesan, pengirim: "Admin", tampil: n.tampil, tautan: "", tautanId: "" };
+    assert.equal(await tiba([item], "pengguna-lain"), 0, "akun lain");
+    assert.equal(await tiba([item], uid, Date.now() - 1), 0, "terlambat: notifikasi HP sudah muncul");
+    assert.equal(await page.locator(".toast.notif").count(), 0);
+    assert.equal(await tiba([item], uid), 1);
+    await page.locator(".toast.notif", { hasText: "Kelas pindah ruang “B2” </script>" }).waitFor({ timeout: 3000 });
+    assert.equal(await page.evaluate(() => NOTIF.baru), awal + 1);
+    assert.equal(await tiba([item], uid), 1);
+    assert.equal(await page.locator(".toast.notif").count(), 1, "push yang sama tidak muncul dua kali");
+    api.lancar();
+    await page.waitForFunction(() => !NOTIF.sibuk && !NOTIF.ulang);
+    assert.equal(await page.locator(".toast.notif").count(), 1, "pemeriksaan ke server tidak memunculkannya lagi");
+
+    // Push tanpa isi: halaman memeriksa server saat itu juga.
+    kirimPesan({ sasaranIds: [uid], judul: "Tanpa isi", pesan: "Diambil dari server" });
+    assert.equal(await tiba([], uid), 1);
+    await page.locator(".toast.notif", { hasText: "Tanpa isi" }).waitFor({ timeout: 5000 });
+
+    // Sesi login habis sendiri (14 hari): ditandai, supaya aplikasi tetap menerima notifikasi langsung.
+    g.ctx.dbReset_();
+    g.ctx.denganKunci_(() => g.ctx.dbUbah_("Sesi", s1.t, { kedaluwarsa: new Date(Date.now() - 1000).toISOString() }));
+    g.cacheStore.delete("sesi:" + s1.t);
+    g.ctx.dbReset_();
+    await page.evaluate(() => cekNotif(true));
+    await page.locator("#form-login").waitFor();
+    assert.deepEqual(await sesi(), { t: "", a: api.url, u: "", h: "1" });
+    assert.equal(await tiba([item], uid), 0);
+    await page.reload();
+    await page.locator("#form-login").waitFor();
+    assert.equal((await sesi()).h, "1", "tetap ditandai setelah aplikasi dibuka lagi");
+    // Masuk lagi menghapus tandanya; keluar dari akun tidak menandai.
+    await masuk(page, "siti", "siswa123");
+    assert.equal((await sesi()).h, "");
+    await page.evaluate(() => document.querySelector("#btn-keluar").click());
+    await page.locator(".modal .btn", { hasText: "Keluar" }).last().click();
+    await page.locator("#form-login").waitFor();
+    assert.deepEqual(await sesi(), { t: "", a: api.url, u: "", h: "" });
     assert.deepEqual(page.galat, []);
     await ctx.close();
   });

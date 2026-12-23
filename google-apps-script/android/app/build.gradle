@@ -13,6 +13,11 @@ if (!(webUrl ==~ /https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/[A-Za-z0-9._~\/-]*)?/)) {
 def hostTambahan = (findProperty("nuraHostTambahan") ?: System.getenv("NURA_HOST_TAMBAHAN") ?: "").toString().trim()
 if (!(hostTambahan ==~ /[A-Za-z0-9.,-]*/)) throw new GradleException("NURA_HOST_TAMBAHAN tidak valid: " + hostTambahan)
 
+// Hanya build debug: server uji di komputer yang menjalankan emulator (.github/scripts/uji-push-android.mjs), mis.
+// -PnuraUjiLokal=http://127.0.0.1:8377. Build rilis selalu tanpa alamat ini.
+def ujiLokal = (findProperty("nuraUjiLokal") ?: "").toString().trim()
+if (ujiLokal && !(ujiLokal ==~ /http:\/\/127\.0\.0\.1:[0-9]{4,5}/)) throw new GradleException("nuraUjiLokal tidak valid: " + ujiLokal)
+
 // Kunci tanda tangan rilis: hanya dari variabel lingkungan (di GitHub: Secrets), tidak pernah disimpan di repositori.
 def berkasKunci = System.getenv("NURA_KEYSTORE")
 def sandiKunci = System.getenv("NURA_KEYSTORE_PASSWORD")
@@ -27,7 +32,7 @@ android {
         targetSdk 36
         // Rilis dari GitHub Actions mengisi keduanya (versionCode harus selalu naik agar HP mau memperbarui aplikasi).
         versionCode Integer.parseInt(System.getenv("NURA_VERSION_CODE") ?: "1")
-        versionName System.getenv("NURA_VERSION_NAME") ?: "1.5.0"
+        versionName System.getenv("NURA_VERSION_NAME") ?: "1.6.0"
         buildConfigField "String", "WEB_URL", "\"${webUrl}\""
         buildConfigField "String", "HOST_TAMBAHAN", "\"${hostTambahan}\""
     }
@@ -48,7 +53,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField "String", "UJI_LOKAL", "\"${ujiLokal}\""
+            if (ujiLokal) buildConfigField "String", "WEB_URL", "\"${ujiLokal}/\""
+        }
         release {
+            buildConfigField "String", "UJI_LOKAL", "\"\""
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"

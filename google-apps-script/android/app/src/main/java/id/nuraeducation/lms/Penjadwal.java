@@ -9,7 +9,8 @@ import android.os.Build;
 import android.util.Log;
 
 /**
- * Pemicu pemeriksaan pesan saat aplikasi ditutup. Server Apps Script tidak dapat mengirim push, jadi HP yang bertanya:
+ * Pemeriksaan pesan berkala saat aplikasi ditutup: cadangan bila push langsung ({@link PushLangsung}) belum aktif,
+ * tertunda, atau tidak didukung HP (tanpa layanan Google Play). Pemicunya:
  * <ul>
  *   <li><b>alarm Android</b> setiap ±10 menit ({@link PemicuPeriksa}), jenis "allow while idle" sehingga tetap berbunyi
  *       saat HP diam dengan layar mati (Doze); tepat waktu bila diizinkan (USE_EXACT_ALARM, SCHEDULE_EXACT_ALARM);</li>

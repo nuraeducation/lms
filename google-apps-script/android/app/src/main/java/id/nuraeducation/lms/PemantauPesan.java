@@ -15,7 +15,8 @@ import android.util.Log;
  * "Pemantau pesan": layanan latar depan dengan notifikasi kecil yang senyap. Selama layanan ini berjalan, Android
  * dan penghemat baterai bawaan HP (Xiaomi, OPPO, vivo, dll.) tidak menghentikan Nura LMS, sehingga alarm pemeriksaan
  * pesan ({@link PemicuPeriksa}) tetap berjalan dan mendapat internet saat HP diam. Layanan ini sendiri tidak bekerja
- * apa pun; pemeriksaannya tetap setiap ±10 menit. Dapat dimatikan di halaman Notifikasi.
+ * apa pun: pesan tiba lewat push langsung, dan pemeriksaan ±10 menit menjadi cadangannya. Dapat dimatikan di halaman
+ * Notifikasi.
  */
 public class PemantauPesan extends Service {
 

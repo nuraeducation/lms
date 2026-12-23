@@ -166,6 +166,19 @@ public class NotifikasiTest {
         assertTrue(bagian.contains("android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"));
     }
 
+    /** Push langsung: penerimanya hanya boleh dipanggil layanan Google Play, dan layanan itu harus terlihat (Android 11+). */
+    @Test
+    public void penerimaPushTerdaftarDanTerkunciDiManifest() throws IOException {
+        String manifest = new String(Files.readAllBytes(Paths.get("src/main/AndroidManifest.xml")), StandardCharsets.UTF_8);
+        assertTrue(manifest.contains("<uses-permission android:name=\"com.google.android.c2dm.permission.RECEIVE\" />"));
+        assertTrue(manifest.contains("<package android:name=\"com.google.android.gms\" />"));
+        int awal = manifest.indexOf("android:name=\".PenerimaPush\"");
+        assertTrue(awal > 0);
+        String penerima = manifest.substring(awal, manifest.indexOf("</receiver>", awal));
+        assertTrue(penerima.contains("android:permission=\"com.google.android.c2dm.permission.SEND\""));
+        assertTrue(penerima.contains("com.google.android.c2dm.intent.RECEIVE"));
+    }
+
     /** Android 11+: paket yang tidak tercantum di <queries> tidak terlihat, sehingga halamannya tidak pernah ditawarkan. */
     @Test
     public void semuaPaketMulaiOtomatisTercantumDiManifest() throws IOException {

@@ -24,13 +24,14 @@ public class PemicuPeriksa extends BroadcastReceiver {
         if (!uji && !Penjadwal.AKSI_PERIKSA.equals(aksi)) return;
         Context c = konteks.getApplicationContext();
         PendingResult hasil = goAsync();
-        PowerManager.WakeLock kunci = kunciLayar(c);
+        PowerManager.WakeLock kunci = kunciLayar(c, "NuraLMS:periksa", BATAS_MS + 15_000L);
         new Thread(() -> {
             try {
                 if (uji) LayananNotifikasi.tampilkanUjiMulai(c); // segera: bukti alarm berbunyi & aplikasi berjalan
                 Penjadwal.jadwalkanBerikut(c);
                 if (LayananNotifikasi.adaSesi(c)) Penjadwal.pastikanPemantau(c);
                 LayananNotifikasi.jalankanPeriksa(c, uji ? LayananNotifikasi.SUMBER_UJI : LayananNotifikasi.SUMBER_ALARM, BATAS_MS);
+                PushLangsung.berkala(c);
             } catch (RuntimeException | LinkageError e) {
                 Log.w(TAG, "Pemeriksaan dari alarm gagal", e);
             } finally {
@@ -40,14 +41,14 @@ public class PemicuPeriksa extends BroadcastReceiver {
         }, "nura-alarm").start();
     }
 
-    /** Jaga CPU tetap menyala selama pemeriksaan (layar tetap mati). */
-    private static PowerManager.WakeLock kunciLayar(Context c) {
+    /** Jaga CPU tetap menyala selama bekerja (layar tetap mati). */
+    static PowerManager.WakeLock kunciLayar(Context c, String nama, long batasMs) {
         try {
             PowerManager pm = c.getSystemService(PowerManager.class);
             if (pm == null) return null;
-            PowerManager.WakeLock k = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "NuraLMS:periksa");
+            PowerManager.WakeLock k = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, nama);
             k.setReferenceCounted(false);
-            k.acquire(BATAS_MS + 15_000L);
+            k.acquire(batasMs);
             return k;
         } catch (RuntimeException e) {
             return null;

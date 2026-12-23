@@ -338,6 +338,7 @@ var SIM = (function () {
             onWeekDay: function () { return { atHour: function () { return { create: buat }; } }; },
             everyDays: function () { return { atHour: function () { return { create: buat }; } }; },
             everyMinutes: function () { return { create: buat }; },
+            at: function () { return { create: buat }; },
           };
         },
       };

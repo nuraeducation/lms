@@ -20,6 +20,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
+import android.util.SparseArray;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -40,18 +41,22 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
- * Notifikasi HP: memeriksa notifikasi baru di server, termasuk ketika aplikasi ditutup, lalu menampilkannya di bilah
- * notifikasi. Tanpa Firebase/Google Play Services: server Apps Script tidak dapat "mendorong" pesan ke HP, jadi
- * aplikasi yang bertanya (aksi notif.ringkas, sama dengan tampilan web). Pemicunya alarm ±10 menit & Pemantau pesan
- * ({@link Penjadwal}), dengan JobScheduler ±15 menit (kelas ini) sebagai cadangan.
- * Token sesi dan alamat server dibaca dari halaman LMS di WebView (MainActivity#sinkronSesi) dan disimpan
- * di penyimpanan pribadi aplikasi. Keluar dari LMS atau sesi berakhir menghentikan pemeriksaan.
+ * Notifikasi HP: menampilkan pesan baru di bilah notifikasi, juga ketika aplikasi ditutup. Pesan tiba lewat dua jalan:
+ * <ul>
+ *   <li><b>push langsung</b> ({@link PushLangsung}): server mengirim pesan ke HP ini begitu pesan dibuat;</li>
+ *   <li><b>pemeriksaan berkala</b> (cadangan, mis. HP tanpa layanan Google Play): aplikasi bertanya ke server (aksi
+ *       notif.ringkas, sama dengan tampilan web) lewat alarm ±10 menit & Pemantau pesan ({@link Penjadwal}), dan
+ *       JobScheduler ±15 menit (kelas ini).</li>
+ * </ul>
+ * Pesan yang datang lewat keduanya hanya ditampilkan sekali. Token sesi dan alamat server dibaca dari halaman LMS di
+ * WebView (MainActivity#sinkronSesi) dan disimpan di penyimpanan pribadi aplikasi.
  */
 public class LayananNotifikasi extends JobService {
 
     private static final int JOB_BERKALA = 1001;
     private static final int JOB_AWAL = 1002;
     private static final int JOB_UJI = 1003; // dipakai 1.3.0; kini uji lewat alarm (Penjadwal), tetap dibatalkan
+    private static final int JOB_PUSH = 1004; // mendaftarkan push langsung begitu ada internet
     private static final String ID_UJI_LATAR = "uji-latar-belakang";
     /** Alarm & JobScheduler dapat berbunyi berdekatan: pemeriksaan berkala cukup sekali dalam jeda ini. */
     private static final long JEDA_MIN_MS = 4 * 60 * 1000L;
@@ -65,6 +70,8 @@ public class LayananNotifikasi extends JobService {
     private static final String K_TERAKHIR = "terakhir";
     private static final String K_SIAP = "siap";
     private static final String K_SUDAH_TANYA = "sudahTanyaIzin";
+    private static final String K_TAMPIL = "tampilId"; // id pesan yang sudah ditampilkan, dari push maupun pemeriksaan
+    private static final int MAKS_TAMPIL = 60;
     static final String K_SUDAH_TANYA_LATAR = "sudahTanyaLatar";
     static final String K_SUDAH_TANYA_OTOMATIS = "sudahTanyaOtomatis";
     // Catatan pemeriksaan terakhir, ditampilkan di daftar periksa halaman Notifikasi (lihat PengaturHp#status).
@@ -82,10 +89,15 @@ public class LayananNotifikasi extends JobService {
     static final int SUMBER_AWAL = 1;
     static final int SUMBER_ALARM = 2;
     static final int SUMBER_UJI = 3;
+    static final int SUMBER_PUSH = 4; // push tiba tanpa isi: isinya diambil saat itu juga
     /** Satu pemeriksaan pada satu waktu (alarm, JobScheduler & uji dapat berbunyi bersamaan). */
     private static final ReentrantLock KUNCI = new ReentrantLock();
+    /** Menjaga daftar pesan yang sudah ditampilkan (push & pemeriksaan berkala dapat tiba bersamaan). */
+    private static final Object TAMPIL = new Object();
     /** Uji menunggu pemeriksaan lain paling lama sekian, lalu tetap berjalan (penerima alarm dibatasi ±60 detik). */
     private static final long TUNGGU_UJI_MS = 10_000L;
+    /** Push tanpa isi: tunggu pemeriksaan yang sudah berjalan (mungkin belum memuat pesan terbaru), lalu periksa lagi. */
+    static final long TUNGGU_PUSH_MS = 1_500L;
     /** Batas waktu seluruh pemeriksaan dari JobScheduler. */
     private static final long BATAS_JOB_MS = 60_000L;
     /** Hasil {@link #periksa}: belum login / sesi berakhir (selain itu = jumlah notifikasi yang ditampilkan). */
@@ -95,45 +107,81 @@ public class LayananNotifikasi extends JobService {
     /** true selama layar aplikasi terbuka: notifikasi sudah tampil di halaman, tidak perlu di bilah notifikasi. */
     static volatile boolean aplikasiTerbuka;
 
-    private Thread kerja;
+    private final SparseArray<Thread> kerja = new SparseArray<>(); // utas per id pekerjaan
 
     @Override
     public boolean onStartJob(JobParameters p) {
-        if (p.getJobId() == JOB_UJI) return false; // sisa jadwal uji versi 1.3.0
-        boolean awal = p.getJobId() == JOB_AWAL;
-        kerja = new Thread(() -> {
+        int id = p.getJobId();
+        if (id == JOB_UJI) return false; // sisa jadwal uji versi 1.3.0
+        Thread t = new Thread(() -> {
             boolean ulang = false;
             try {
                 Context c = getApplicationContext();
-                if (adaSesi(c)) Penjadwal.pastikanAlarm(c); // pasang ulang alarm yang hilang
-                String sebab = jalankanPeriksa(c, awal ? SUMBER_AWAL : SUMBER_JOB, BATAS_JOB_MS);
-                ulang = awal && sebab != null && adaSesi(c); // pemeriksaan berkala cukup menunggu putaran berikutnya
+                if (id == JOB_PUSH) {
+                    PushLangsung.kerjakan(c, false); // yang gagal dijadwalkan ulang di sana
+                } else {
+                    boolean awal = id == JOB_AWAL;
+                    if (adaSesi(c)) Penjadwal.pastikanAlarm(c); // pasang ulang alarm yang hilang
+                    String sebab = jalankanPeriksa(c, awal ? SUMBER_AWAL : SUMBER_JOB, BATAS_JOB_MS);
+                    ulang = awal && sebab != null && adaSesi(c); // pemeriksaan berkala cukup menunggu putaran berikutnya
+                    PushLangsung.berkala(c);
+                }
             } catch (RuntimeException | LinkageError e) {
-                Log.w(TAG, "Pemeriksaan terjadwal gagal", e);
+                Log.w(TAG, "Pekerjaan terjadwal " + id + " gagal", e);
             } finally {
                 jobFinished(p, ulang);
             }
         }, "nura-notifikasi");
-        kerja.start();
+        kerja.put(id, t);
+        t.start();
         return true;
+    }
+
+    /** Daftarkan push langsung di latar belakang, begitu ada internet dan paling cepat tundaMs lagi. */
+    static void jadwalkanPush(Context c, long tundaMs) {
+        JobScheduler js = c.getSystemService(JobScheduler.class);
+        if (js == null) return; // alarm berkala mencobanya lagi
+        try {
+            js.schedule(new JobInfo.Builder(JOB_PUSH, new ComponentName(c, LayananNotifikasi.class))
+                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setMinimumLatency(tundaMs <= 0 ? 0 : tundaMs + 2_000L) // sedikit sesudah waktu coba lagi yang dicatat
+                    .setPersisted(true)
+                    .build());
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            Log.w(TAG, "Pendaftaran push tidak dapat dijadwalkan", e);
+        }
+    }
+
+    /** Periksa pesan begitu ada internet: push tanpa isi sudah tiba, tetapi isinya belum dapat diambil. */
+    static void jadwalkanPeriksa(Context c) {
+        JobScheduler js = c.getSystemService(JobScheduler.class);
+        if (js == null) return;
+        JobInfo.Builder b = new JobInfo.Builder(JOB_AWAL, new ComponentName(c, LayananNotifikasi.class)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY);
+        if (Build.VERSION.SDK_INT >= 31) b.setExpedited(true);
+        try {
+            js.schedule(b.build());
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            Log.w(TAG, "Pemeriksaan pesan tidak dapat dijadwalkan", e);
+        }
     }
 
     /**
      * Satu pemeriksaan pesan dari pemicu mana pun (alarm, JobScheduler, uji), satu per satu. Hasilnya dicatat untuk
      * daftar periksa di halaman Notifikasi; uji juga menampilkan hasilnya sebagai notifikasi berbunyi.
-     * Pemicu berkala dilewati bila pemeriksaan lain sedang berjalan; uji menunggunya sebentar lalu tetap berjalan.
+     * Pemicu berkala dilewati bila pemeriksaan lain sedang berjalan; uji & push menunggunya sebentar lalu tetap berjalan.
      * @param batasMs batas waktu seluruh permintaan (0 = batas bawaan)
      * @return null bila berhasil (atau dilewati karena baru saja/sedang diperiksa), selain itu sebab gagalnya
      */
     static String jalankanPeriksa(Context c, int sumber, long batasMs) {
         boolean terkunci;
+        long tunggu = sumber == SUMBER_UJI ? TUNGGU_UJI_MS : sumber == SUMBER_PUSH ? TUNGGU_PUSH_MS : 0;
         try {
-            terkunci = sumber == SUMBER_UJI ? KUNCI.tryLock(TUNGGU_UJI_MS, TimeUnit.MILLISECONDS) : KUNCI.tryLock();
+            terkunci = tunggu > 0 ? KUNCI.tryLock(tunggu, TimeUnit.MILLISECONDS) : KUNCI.tryLock();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             terkunci = false;
         }
-        if (!terkunci && sumber != SUMBER_UJI) {
+        if (!terkunci && tunggu == 0) {
             Riwayat.catat(c, namaSumber(sumber) + " → dilewati, pemeriksaan lain sedang berjalan");
             return null;
         }
@@ -182,6 +230,8 @@ public class LayananNotifikasi extends JobService {
                 return "alarm berkala";
             case SUMBER_UJI:
                 return "uji";
+            case SUMBER_PUSH:
+                return "push tanpa isi";
             default:
                 return "jadwal Android";
         }
@@ -213,7 +263,8 @@ public class LayananNotifikasi extends JobService {
 
     @Override
     public boolean onStopJob(JobParameters p) {
-        if (kerja != null) kerja.interrupt();
+        Thread t = kerja.get(p.getJobId());
+        if (t != null) t.interrupt();
         return true;
     }
 
@@ -243,7 +294,7 @@ public class LayananNotifikasi extends JobService {
         if (!token.equals(simpanan(c).getString(K_TOKEN, ""))) return 0; // sesi berganti selama menunggu jawaban
         if (!jawaban.optBoolean("ok")) {
             if ("AUTH".equals(jawaban.optString("kode"))) {
-                lupakanSesi(c); // sesi berakhir: berhenti sampai login lagi
+                sesiBerakhir(c); // berhenti memeriksa sampai login lagi; push langsung tetap jalan
                 return SESI_BERAKHIR;
             }
             throw new IOException(LaporanGalat.potong(jawaban.optString("error", "Server menolak permintaan"), 160));
@@ -255,7 +306,7 @@ public class LayananNotifikasi extends JobService {
         // Pemeriksaan pertama setelah login hanya mencatat titik awal: pesan lama sudah terlihat di aplikasi.
         if (siap && !aplikasiTerbuka && item != null && bolehTampil(c)) {
             for (int i = item.length() - 1; i >= 0; i--) {
-                if (tampilkan(c, item.optJSONObject(i))) tampil++;
+                if (tampilkanSekali(c, item.optJSONObject(i))) tampil++;
             }
         }
         String baru = data.optString("terakhir", "");
@@ -269,7 +320,7 @@ public class LayananNotifikasi extends JobService {
      * POST ke /exec Apps Script, lalu ikuti pengalihan ke script.googleusercontent.com untuk mengambil jawaban.
      * @param batasMs batas waktu seluruh permintaan termasuk pengalihan (0 = bawaan: 15 dtk sambung, 30 dtk baca)
      */
-    private static String minta(String api, String badan, long batasMs) throws IOException {
+    static String minta(String api, String badan, long batasMs) throws IOException {
         long akhir = batasMs > 0 ? System.currentTimeMillis() + batasMs : 0;
         HttpURLConnection k = buka(api, akhir);
         k.setRequestMethod("POST");
@@ -367,6 +418,64 @@ public class LayananNotifikasi extends JobService {
         if (nm.getNotificationChannel(Notifikasi.KANAL_LAMA) != null) nm.deleteNotificationChannel(Notifikasi.KANAL_LAMA);
     }
 
+    /**
+     * Tampilkan n sekali saja: push langsung dan pemeriksaan berkala dapat membawa pesan yang sama.
+     * @return false bila sudah pernah ditampilkan atau tidak lengkap
+     */
+    private static boolean tampilkanSekali(Context c, JSONObject n) {
+        if (n == null) return false;
+        String id = n.optString("id", "");
+        synchronized (TAMPIL) {
+            if (PushAturan.sudahTampil(simpanan(c).getString(K_TAMPIL, ""), id) || !tampilkan(c, n)) return false;
+            tandaiTampil(c, id);
+            return true;
+        }
+    }
+
+    private static void tandaiTampil(Context c, String id) {
+        synchronized (TAMPIL) {
+            SharedPreferences sp = simpanan(c);
+            sp.edit().putString(K_TAMPIL, PushAturan.tandaiTampil(sp.getString(K_TAMPIL, ""), id, MAKS_TAMPIL)).apply();
+        }
+    }
+
+    /**
+     * Pesan dari push langsung (terbaru lebih dulu). Aplikasi sedang terbuka: halaman LMS yang memunculkannya. Aplikasi
+     * ditutup, atau halamannya belum siap: notifikasi HP.
+     * @return keterangan untuk riwayat
+     */
+    static String tampilkanPush(Context c, JSONArray item, String uid) {
+        if (aplikasiTerbuka && MainActivity.serahkan(item.toString(), uid)) {
+            for (int i = item.length() - 1; i >= 0; i--) {
+                JSONObject n = item.optJSONObject(i);
+                if (n != null) tandaiTampil(c, n.optString("id", ""));
+            }
+            return "ditampilkan di halaman LMS yang terbuka";
+        }
+        if (!bolehTampil(c)) return "TIDAK tampil: notifikasi Nura LMS tidak diizinkan";
+        int tampil = 0;
+        String terakhir = "";
+        for (int i = item.length() - 1; i >= 0; i--) {
+            JSONObject n = item.optJSONObject(i);
+            if (!tampilkanSekali(c, n)) continue;
+            tampil++;
+            terakhir = n.optString("id", "");
+        }
+        return tampil == 0 ? "sudah pernah ditampilkan" : tampil + " notifikasi " + keadaanDiBilah(c, Notifikasi.idTampil(terakhir));
+    }
+
+    /** Push tanpa isi, tetapi sesi login sudah berakhir: beri tahu bahwa ada pesan; isinya terbaca setelah login. */
+    static boolean tampilkanAdaPesan(Context c) {
+        if (!bolehTampil(c)) return false;
+        try {
+            return tampilkan(c, new JSONObject().put("id", "ada-pesan-baru")
+                    .put("judul", c.getString(R.string.ada_pesan_judul))
+                    .put("pesan", c.getString(R.string.ada_pesan_ket)));
+        } catch (JSONException e) {
+            return false;
+        }
+    }
+
     @SuppressWarnings("deprecation") // Notification.Builder tanpa kanal & prioritas: Android 6–7
     private static boolean tampilkan(Context c, JSONObject n) {
         if (n == null) return false;
@@ -410,18 +519,27 @@ public class LayananNotifikasi extends JobService {
     // ------------------------------------------------------------------ Sesi & jadwal
 
     /**
-     * Simpan sesi yang dibaca dari halaman LMS. Token kosong/tidak sah (keluar dari LMS) menghentikan pemeriksaan.
+     * Simpan sesi yang dibaca dari halaman LMS. Tanpa token yang sah, pemeriksaan pesan berhenti: pengguna keluar dari
+     * akun, atau (habis = true) sesi loginnya berakhir sendiri.
+     * @param uid id pengguna yang sedang masuk; kosong bila halaman belum mengetahuinya
      * @return true bila ini sesi baru (baru login), agar aplikasi dapat meminta izin notifikasi.
      */
-    static boolean simpanSesi(Context c, String token, String api) {
+    static boolean simpanSesi(Context c, String token, String api, String uid, boolean habis) {
         SharedPreferences sp = simpanan(c);
         if (!Notifikasi.tokenSah(token) || !Notifikasi.alamatApiSah(api)) {
-            if (!sp.getString(K_TOKEN, "").isEmpty()) lupakanSesi(c);
+            boolean ada = !sp.getString(K_TOKEN, "").isEmpty();
+            if (habis) {
+                if (ada) sesiBerakhir(c);
+            } else if (ada || PushLangsung.terdaftar(c)) {
+                lupakanSesi(c);
+            }
             return false;
         }
+        if (PushLangsung.aturAkun(c, uid)) bersihkanBilah(c); // notifikasi akun sebelumnya
         boolean baru = !token.equals(sp.getString(K_TOKEN, "")) || !api.equals(sp.getString(K_API, ""));
         if (baru) {
             sp.edit().putString(K_TOKEN, token).putString(K_API, api).remove(K_TERAKHIR).putBoolean(K_SIAP, false).apply();
+            PushLangsung.sesiBaru(c);
             Riwayat.catat(c, "login: pemeriksaan pesan diaktifkan");
         }
         aktifkan(c, baru);
@@ -430,8 +548,10 @@ public class LayananNotifikasi extends JobService {
 
     /** Jadwalkan pemeriksaan bila notifikasi boleh tampil; bila tidak, hentikan agar tidak membebani server. */
     static void aktifkan(Context c, boolean periksaSekarang) {
+        if (!adaSesi(c)) return;
+        PushLangsung.pastikan(c);
         JobScheduler js = c.getSystemService(JobScheduler.class);
-        if (js == null || !Notifikasi.tokenSah(simpanan(c).getString(K_TOKEN, ""))) return;
+        if (js == null) return;
         if (!bolehTampil(c)) {
             hentikan(c, "notifikasi Nura LMS tidak diizinkan");
             return;
@@ -475,14 +595,33 @@ public class LayananNotifikasi extends JobService {
         Penjadwal.hentikanPemantau(c);
     }
 
-    /** Keluar dari LMS / sesi berakhir: hapus token, hentikan pemeriksaan, bersihkan notifikasi yang tampil. */
+    /** Keluar dari akun: hapus sesi & pendaftaran push, hentikan pemeriksaan, bersihkan notifikasi yang tampil. */
     private static void lupakanSesi(Context c) {
+        hapusSesi(c, "keluar dari LMS");
+        simpanan(c).edit().remove(K_TAMPIL).apply();
+        PushLangsung.lupakan(c);
+        bersihkanBilah(c);
+    }
+
+    private static void bersihkanBilah(Context c) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm != null) nm.cancelAll();
+    }
+
+    /**
+     * Sesi login habis (14 hari sejak login) atau diakhiri server: HP tidak dapat lagi bertanya ke server sampai login
+     * lagi. Push langsung tetap diterima karena isi pesannya ada di dalam push; server sendiri yang berhenti mengirim
+     * bila akunnya keluar, dinonaktifkan, atau sandinya diganti.
+     */
+    static void sesiBerakhir(Context c) {
+        hapusSesi(c, "sesi login berakhir");
+    }
+
+    private static void hapusSesi(Context c, String alasan) {
         simpanan(c).edit().remove(K_TOKEN).remove(K_API).remove(K_TERAKHIR).remove(K_SIAP)
                 .remove(K_CEK_WAKTU).remove(K_CEK_TUTUP).remove(K_CEK_HASIL).remove(K_CEK_KET)
                 .remove(K_UJI_JADWAL).remove(K_UJI_JALAN).remove(K_UJI_HASIL).remove(K_UJI_TERBUKA).remove(K_UJI_BERBUNYI).apply();
-        hentikan(c, "keluar dari LMS atau sesi login berakhir");
-        NotificationManager nm = c.getSystemService(NotificationManager.class);
-        if (nm != null) nm.cancelAll();
+        hentikan(c, alasan);
     }
 
     /** Izin notifikasi (Android 13+) cukup diminta sekali; selanjutnya pengguna mengaturnya di Setelan. */
@@ -504,7 +643,15 @@ public class LayananNotifikasi extends JobService {
 
     /** Ada sesi login yang notifikasinya diperiksa di latar belakang. */
     static boolean adaSesi(Context c) {
-        return Notifikasi.tokenSah(simpanan(c).getString(K_TOKEN, ""));
+        return Notifikasi.tokenSah(tokenSesi(c));
+    }
+
+    static String tokenSesi(Context c) {
+        return simpanan(c).getString(K_TOKEN, "");
+    }
+
+    static String alamatApi(Context c) {
+        return simpanan(c).getString(K_API, "");
     }
 
     /**

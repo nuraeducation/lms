@@ -45,7 +45,10 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.lang.ref.WeakReference;
 import java.util.Locale;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Aplikasi Android Nura LMS: membuka tampilan web Nura LMS (GitHub Pages) di WebView.
@@ -62,16 +65,22 @@ public class MainActivity extends Activity {
     /** Mesin WebView berhenti lagi dalam selang ini setelah dibuat ulang: jangan dibuat ulang terus-menerus. */
     private static final long JEDA_WEB_MATI_MS = 60_000L;
     private static long waktuWebMati = -JEDA_WEB_MATI_MS;
+    /** Layar yang terakhir dibuka: push yang tiba saat aplikasi terbuka diserahkan ke halamannya. */
+    private static WeakReference<MainActivity> layar = new WeakReference<>(null);
+    /** Halaman LMS yang sibuk lebih lama dari ini: pesannya ditampilkan sebagai notifikasi HP. */
+    private static final long TUNGGU_HALAMAN_MS = 2_000L;
 
     /**
-     * Membaca sesi login & alamat server dari halaman LMS (frame utama saja), sekaligus memberi tahu halaman
-     * status notifikasi HP (window.NuraHP, lihat PengaturHp#status) lalu memicu event "nurahp" agar halaman
-     * Notifikasi memperbarui daftar periksanya. Tidak memakai addJavascriptInterface, jadi halaman lain
-     * (mis. iframe video) tidak dapat memanggil kode aplikasi; halaman LMS meminta aksi lewat tautan nurahp://.
+     * Membaca sesi login, alamat server, dan id pengguna dari halaman LMS (frame utama saja), sekaligus memberi tahu
+     * halaman status notifikasi HP (window.NuraHP, lihat PengaturHp#status) lalu memicu event "nurahp" agar halaman
+     * Notifikasi memperbarui daftar periksanya. h = sesi login habis sendiri, bukan karena pengguna keluar dari akun.
+     * Tidak memakai addJavascriptInterface, jadi halaman lain (mis. iframe video) tidak dapat memanggil kode aplikasi;
+     * halaman LMS meminta aksi lewat tautan nurahp://.
      */
     private static final String JS_SESI = "(function(){try{var c=window.NURA_CONFIG||{};window.NuraHP=%s;"
             + "try{window.dispatchEvent(new Event('nurahp'));}catch(e){}"
-            + "return JSON.stringify({t:localStorage.getItem('nura_lms_token')||'',a:c.apiUrl||''});}catch(e){return '';}})()";
+            + "return JSON.stringify({t:localStorage.getItem('nura_lms_token')||'',a:c.apiUrl||'',"
+            + "u:String((window.S&&S.user&&S.user.id)||''),h:localStorage.getItem('nura_lms_habis')||''});}catch(e){return '';}})()";
     private static final String STATUS_CADANGAN = "{\"notifikasi\":true,\"izin\":false}";
     private static final String JS_BUKA_NOTIFIKASI = "(function(){if(window.S&&S.user&&typeof go==='function'){go('notifikasi',{});}else{location.hash='notifikasi';}})()";
 
@@ -221,11 +230,47 @@ public class MainActivity extends Activity {
         else web.loadUrl(BuildConfig.WEB_URL + "#notifikasi");
     }
 
+    /** Halaman LMS (bukan panel "Tidak dapat terhubung") sedang tampil di WebView. */
+    private boolean halamanSiap() {
+        if (webMati || gagalMuat) return false;
+        String url = web.getUrl();
+        return url != null && tautan.tentukan(url) == Tautan.Tujuan.DALAM;
+    }
+
+    /**
+     * Push tiba saat aplikasi terbuka: halaman LMS yang memunculkannya (lencana, kotak kecil, dan bunyi) saat itu juga.
+     * Dipanggil dari utas latar belakang; menunggu jawaban halaman paling lama {@link #TUNGGU_HALAMAN_MS}.
+     * @return false bila halaman belum siap atau akunnya berbeda, sehingga pesan perlu tampil sebagai notifikasi HP
+     */
+    static boolean serahkan(String item, String uid) {
+        MainActivity a = layar.get();
+        if (a == null) return false;
+        ArrayBlockingQueue<Boolean> jawaban = new ArrayBlockingQueue<>(1);
+        long sampai = System.currentTimeMillis() + TUNGGU_HALAMAN_MS - 300;
+        a.runOnUiThread(() -> {
+            if (LayananNotifikasi.aplikasiTerbuka && a.halamanSiap()) {
+                a.web.evaluateJavascript(PushAturan.jsTiba(item, uid, sampai), hasil -> jawaban.offer("1".equals(hasil)));
+            } else {
+                jawaban.offer(false);
+            }
+        });
+        try {
+            return Boolean.TRUE.equals(jawaban.poll(TUNGGU_HALAMAN_MS, TimeUnit.MILLISECONDS));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    /** Keadaan notifikasi berubah (mis. push selesai didaftarkan): perbarui daftar periksa di halaman yang terbuka. */
+    static void perbaruiStatus() {
+        MainActivity a = layar.get();
+        if (a != null) a.runOnUiThread(() -> { if (LayananNotifikasi.aplikasiTerbuka) a.sinkronSesi(); });
+    }
+
     /** Baca sesi dari halaman LMS (setelah halaman dimuat, setelah berpindah halaman, dan saat aplikasi ditinggalkan). */
     private void sinkronSesi() {
-        if (webMati || gagalMuat) return;
-        String url = web.getUrl();
-        if (url == null || tautan.tentukan(url) != Tautan.Tujuan.DALAM) return;
+        if (!halamanSiap()) return;
         String status;
         try {
             status = PengaturHp.status(this).toString();
@@ -238,17 +283,21 @@ public class MainActivity extends Activity {
     private void terimaSesi(String hasil) {
         String token;
         String api;
+        String uid;
+        boolean habis;
         try {
             Object isi = new JSONArray("[" + hasil + "]").opt(0); // hasil = nilai JavaScript dalam bentuk JSON
             if (!(isi instanceof String) || ((String) isi).isEmpty()) return; // halaman belum siap: jangan ubah apa pun
             JSONObject o = new JSONObject((String) isi);
             token = o.optString("t", "");
             api = o.optString("a", "");
+            uid = o.optString("u", "");
+            habis = !o.optString("h", "").isEmpty();
         } catch (JSONException e) {
             return;
         }
         try {
-            boolean baru = LayananNotifikasi.simpanSesi(this, token, api);
+            boolean baru = LayananNotifikasi.simpanSesi(this, token, api, uid, habis);
             if (!(baru && mintaIzinNotifikasi())) tawarkanLatar();
         } catch (RuntimeException e) {
             // Penjadwal notifikasi di sebagian HP dapat menolak: LMS tetap dapat dipakai, hanya notifikasi HP yang tidak aktif.
@@ -326,6 +375,31 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    /**
+     * Uji notifikasi langsung: aplikasi ditutup (pindah ke latar belakang), lalu server mengirim pesan uji sungguhan
+     * lewat layanan push Google. Tidak memakai alarm atau pemeriksaan berkala.
+     */
+    private void mulaiUjiPush() {
+        if (!LayananNotifikasi.adaSesi(this)) {
+            Toast.makeText(this, R.string.cek_tanpa_sesi, Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!PushLangsung.aktif(this)) {
+            Toast.makeText(this, R.string.uji_push_belum, Toast.LENGTH_LONG).show();
+            PushLangsung.paksa(this);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.uji_push_judul)
+                .setMessage(R.string.uji_push_langkah)
+                .setPositiveButton(R.string.uji_latar_tutup, (d, w) -> {
+                    PushLangsung.uji(this);
+                    moveTaskToBack(true);
+                })
+                .setNegativeButton(R.string.nanti, null)
+                .show();
+    }
+
     /** Aksi dari tautan nurahp://… di halaman Notifikasi (lihat infoNotifHp di App.html). */
     private void aksiHp(String aksi) {
         try {
@@ -338,9 +412,15 @@ public class MainActivity extends Activity {
                 Toast.makeText(this, R.string.uji_tanpa_izin, Toast.LENGTH_LONG).show();
                 aksi = "izin";
             }
-            if ("uji".equals(aksi)) {
+            if ("push".equals(aksi)) {
+                Toast.makeText(this, R.string.push_mendaftar, Toast.LENGTH_SHORT).show();
+                PushLangsung.paksa(this);
+                return;
+            }
+            if ("uji".equals(aksi) || "uji-push".equals(aksi)) {
                 if (LayananNotifikasi.bolehTampil(this)) {
-                    mulaiUjiLatar();
+                    if ("uji".equals(aksi)) mulaiUjiLatar();
+                    else mulaiUjiPush();
                     return;
                 }
                 Toast.makeText(this, R.string.uji_tanpa_izin, Toast.LENGTH_LONG).show();
@@ -725,6 +805,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        layar = new WeakReference<>(this);
         LayananNotifikasi.aplikasiTerbuka = true;
         if (!webMati) web.onResume();
         sinkronSesi(); // mis. kembali dari Setelan HP: perbarui status notifikasi di halaman

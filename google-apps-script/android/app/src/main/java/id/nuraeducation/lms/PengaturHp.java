@@ -33,8 +33,8 @@ import java.util.TimeZone;
  * Pengaturan HP agar pesan & pengingat les tetap muncul dan berbunyi walau aplikasi ditutup:
  * <ul>
  *   <li>izin notifikasi dan nada kanal notifikasi Nura LMS;</li>
- *   <li>bebas pembatasan baterai: tanpa ini, Doze/App Standby Android menunda pemeriksaan pesan di latar belakang
- *       berjam-jam (aplikasi yang jarang dibuka bahkan hanya diperiksa sekali sehari);</li>
+ *   <li>bebas pembatasan baterai: tanpa ini, Doze/App Standby Android menunda pemeriksaan pesan berkala (cadangan
+ *       notifikasi langsung) berjam-jam; aplikasi yang jarang dibuka bahkan hanya diperiksa sekali sehari;</li>
  *   <li>"Mulai otomatis" di HP Xiaomi, OPPO, realme, vivo, Huawei, Infinix, dll., yang menghentikan aplikasi yang ditutup.</li>
  * </ul>
  * Halaman LMS menampilkan statusnya (window.NuraHP, lihat {@link #status}) dan memanggil aksinya lewat tautan
@@ -99,6 +99,8 @@ final class PengaturHp {
                 }
             }
             o.put("laporan", true);
+            // Aplikasi 1.6+: notifikasi langsung lewat layanan push Google Play.
+            PushLangsung.status(c, o);
         } catch (JSONException e) {
             Log.w(TAG, "Status notifikasi HP tidak dapat disusun", e);
         }
@@ -241,6 +243,10 @@ final class PengaturHp {
         baris(b, "Alarm berikutnya", jamAtau(sp.getLong(Penjadwal.K_ALARM_BERIKUT, 0)));
         baris(b, "Penghemat Data membatasi", yaTidak(aman(() -> dataDibatasi(c))));
         baris(b, "Internet sekarang", aman(() -> internet(c)));
+        baris(b, "Notifikasi langsung", aman(() -> PushLangsung.laporan(c)));
+        baris(b, "Push terakhir tiba", aman(() -> PushLangsung.laporanTerakhir(c)));
+        long play = PushGoogle.versi(c);
+        baris(b, "Layanan Google Play", play <= 0 ? "tidak ada" : "ada, versi " + play);
         baris(b, "Pemantau pesan", (Penjadwal.pemantauDiminta(c) ? "nyala" : "dimatikan") + ", " + (PemantauPesan.berjalan ? "berjalan" : "tidak berjalan"));
         baris(b, "Uji dijadwalkan", jamAtau(sp.getLong(LayananNotifikasi.K_UJI_JADWAL, 0)));
         baris(b, "Alarm uji berbunyi", jamAtau(sp.getLong(LayananNotifikasi.K_UJI_BERBUNYI, 0)));
@@ -320,7 +326,7 @@ final class PengaturHp {
 
     // ------------------------------------------------------------------ Aksi
 
-    /** Jalankan aksi nurahp:// (selain "izin", "coba", "uji" & "laporan", yang ditangani MainActivity). */
+    /** Jalankan aksi nurahp:// (selain "izin", "coba", "uji", "push", "uji-push" & "laporan", yang ditangani MainActivity). */
     static void jalankan(Activity a, String aksi) {
         switch (aksi) {
             case "pantau-nyala":
@@ -380,8 +386,8 @@ final class PengaturHp {
 
     /**
      * Minta Android membebaskan Nura LMS dari pembatasan baterai (jendela "Izinkan aplikasi selalu berjalan di latar
-     * belakang?"). Aplikasi ini dibagikan lewat GitHub, bukan Play Store, dan tidak dapat memakai push Firebase:
-     * pemeriksaan berkala inilah satu-satunya cara notifikasi sampai saat aplikasi ditutup.
+     * belakang?"). Tanpa ini, pemeriksaan berkala (cadangan notifikasi langsung, dan satu-satunya cara di HP tanpa
+     * layanan Google Play) ditunda berjam-jam. Aplikasi ini dibagikan lewat GitHub, bukan Play Store.
      */
     @SuppressLint("BatteryLife")
     static void bukaSetelanLatar(Activity a) {
