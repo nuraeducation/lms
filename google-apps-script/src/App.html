@@ -82,7 +82,7 @@ function rpc(action, payload) {
  * Apps Script baru ikut berubah setelah admin menempel kode baru DAN menerapkan versi baru.
  * Nilai ini harus sama dengan package.json & APP.VERSI (diperiksa tes bundel).
  */
-var VERSI_TAMPILAN = '1.11.0';
+var VERSI_TAMPILAN = '1.11.1';
 
 /** Bandingkan dua versi "1.8.0": hasil -1, 0, atau 1. */
 function bandingVersi(a, b) {
@@ -116,6 +116,21 @@ function fiturMenungguServer() {
 function idPenerapan(url) {
   var m = /\/s\/([A-Za-z0-9_-]+)\/exec/.exec(String(url || ''));
   return m ? m[1] : '';
+}
+/** Pengaturan awal pembaruan otomatis (pasang.sh): satu perintah di Google Cloud Shell, bisa dari HP. */
+var URL_CLOUD_SHELL = 'https://shell.cloud.google.com/?show=terminal';
+var PERINTAH_PASANG = 'rm -rf nura-lms-pasang; git clone -q --depth 1 https://github.com/nuraeducation/lms nura-lms-pasang && bash nura-lms-pasang/google-apps-script/pasang.sh';
+function langkahPerbaruiDariHp() {
+  return '<h3>Dari HP (sekali atur, lalu otomatis)</h3>' +
+    '<ol class="langkah-server">' +
+    '<li>Ketuk <b>Salin perintah</b>.</li>' +
+    '<li>Ketuk <b>Buka Google Cloud Shell</b> dan masuk dengan akun Google yang dipakai memasang LMS (verifikasi 2 langkahnya harus aktif). Tunggu sampai terminalnya siap.</li>' +
+    '<li>Tempel perintah tadi, tekan Enter, lalu ketuk tautan <code>https://8080-…</code> yang muncul dan ikuti tombol-tombolnya.</li>' +
+    '</ol>' +
+    '<div class="aksi-server"><button type="button" class="btn sec" data-salin-pasang>Salin perintah</button>' +
+    '<a class="btn" href="' + URL_CLOUD_SHELL + '" target="_blank" rel="noopener">Buka Google Cloud Shell</a></div>' +
+    '<p class="small muted">Sekitar 15 menit, tanpa salin-tempel kode. Server langsung diperbarui, dan versi berikutnya terpasang sendiri. ' +
+    'Kata sandi hanya dimasukkan di halaman resmi Google dan GitHub.</p>';
 }
 function langkahPerbaruiServer() {
   var id = MODE_GAS ? '' : idPenerapan(ALAMAT_API);
@@ -164,13 +179,15 @@ function bannerPerbaruiApk() {
     '<a class="btn sm" href="' + esc(cfg.apkUrl) + '" rel="noopener">Unduh &amp; pasang</a><button type="button" class="linkbtn" data-tutup-apk>Nanti</button></div>';
 }
 function infoServerLama(pesan) {
-  modal({
+  var m = modal({
     judul: 'Server LMS perlu diperbarui',
     isi: (pesan ? '<p>' + esc(pesan) + '</p>' : '<p>Server LMS masih versi <b>' + esc(S.info.versi) + '</b>, sedangkan tampilan ini versi <b>' + VERSI_TAMPILAN + '</b>. Langkah berikut dilakukan oleh pengelola Apps Script (pemilik Spreadsheet database):</p>') +
-      langkahPerbaruiServer(),
+      langkahPerbaruiDariHp() +
+      '<details class="cara-manual"><summary>Cara manual: salin-tempel kode (lebih mudah di laptop)</summary>' + langkahPerbaruiServer() + '</details>',
     lebar: true,
     tombol: [{ teks: 'Mengerti' }],
   });
+  $('[data-salin-pasang]', m.el).onclick = function () { salinTeks(PERINTAH_PASANG); };
 }
 
 function simpanToken(t) {

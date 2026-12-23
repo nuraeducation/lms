@@ -6,6 +6,7 @@
  */
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { createRequire } from "node:module";
 import { startDevServer } from "./dev-server.mjs";
 
@@ -46,6 +47,7 @@ describe("Server Apps Script belum diperbarui (E2E)", () => {
 
   it("admin melihat peringatan versi server beserta cara memperbaruinya", async () => {
     const page = await halaman();
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await masuk(page, "admin", "admin123");
     const banner = page.locator("#banner-server");
     await banner.waitFor();
@@ -56,6 +58,15 @@ describe("Server Apps Script belum diperbarui (E2E)", () => {
     await banner.locator("[data-cara-server]").click();
     const m = page.locator(".modal", { hasText: "Server LMS perlu diperbarui" });
     await m.waitFor();
+    // Cara lewat HP tampil lebih dulu: perintah pengaturan awal disalin dengan satu ketukan, sama dengan di README.
+    assert.match(await m.innerText(), /Dari HP[\s\S]*Google Cloud Shell/);
+    await m.locator("button", { hasText: "Salin perintah" }).click();
+    const perintah = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(perintah, /git clone .*nuraeducation\/lms.* && bash .*\/google-apps-script\/pasang\.sh$/);
+    assert.ok(fs.readFileSync(new URL("../README.md", import.meta.url), "utf8").includes(perintah), "perintah sama dengan README");
+    assert.match(await m.locator("a", { hasText: "Buka Google Cloud Shell" }).getAttribute("href"), /^https:\/\/shell\.cloud\.google\.com\//);
+    assert.doesNotMatch(await m.innerText(), /Kelola penerapan/, "cara manual dilipat");
+    await m.locator("summary", { hasText: "Cara manual" }).click();
     assert.match(await m.innerText(), /google-apps-script\/dist[\s\S]*Kelola penerapan[\s\S]*Versi baru/);
     await m.locator("button", { hasText: "Mengerti" }).click();
     // Peringatan tetap ada saat berpindah halaman.
@@ -67,6 +78,7 @@ describe("Server Apps Script belum diperbarui (E2E)", () => {
       window.MODE_GAS = false;
       window.ALAMAT_API = "https://script.google.com/macros/s/AKfycbxContohIdPenerapan_Q9wXyZ12/exec";
       infoServerLama("");
+      document.querySelectorAll(".modal details").forEach((d) => (d.open = true));
       return document.querySelectorAll(".modal")[document.querySelectorAll(".modal").length - 1].innerText;
     });
     assert.match(isi, /versi 1\.7\.0[\s\S]*versi \d+\.\d+\.\d+/);

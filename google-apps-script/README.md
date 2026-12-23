@@ -391,7 +391,7 @@ Hal yang perlu diketahui:
   - *Diterima*, tetapi tidak ada notifikasi di iPhone: periksa *Pengaturan → Notifikasi → Nura LMS* (Izinkan Notifikasi, Layar Kunci, Bunyi), mode **Fokus/Jangan Ganggu**, dan *Ringkasan Terjadwal*.
   - *Ditolak*: ketuk **Matikan**, lalu **Aktifkan notifikasi push** lagi.
   - Izin terblokir: iPhone *Pengaturan → Notifikasi → Nura LMS → Izinkan Notifikasi*; komputer: ikon 🔒 di samping alamat situs → **Notifikasi → Izinkan**, lalu muat ulang.
-  - Kartu menulis *"memerlukan server LMS versi 1.11.0"*: admin perlu [memperbarui server](#memperbarui-ke-versi-baru).
+  - Kartu menulis *"memerlukan server LMS versi 1.11.0"*: admin perlu [memperbarui server](#pembaruan-otomatis-sekali-atur-bisa-dari-hp).
 - **Tidak tersedia** di tampilan alamat `script.google.com`, aplikasi Android (memakai pemeriksaannya sendiri), dan aplikasi iPhone dari App Store/TestFlight (WKWebView tidak mendukung push). Di iPhone, gunakan ikon Layar Utama.
 
 ### Bunyi notifikasi
@@ -504,6 +504,8 @@ Tempel ulang [`google-apps-script/dist/Kode.gs`](dist/Kode.gs) dan [`google-apps
 1. Klik **Isi data awal Nura**. Bila ruang/trainer Nura sudah dibuat manual, data itu dipakai, tidak digandakan, dan Ruang 2 ditandai cadangan.
 2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
 3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
+
+**Versi 1.11.1**: panduan **Cara memperbarui server** di LMS kini dimulai dari cara lewat HP: tombol **Salin perintah** dan **Buka Google Cloud Shell** untuk mengatur [pembaruan otomatis](#pembaruan-otomatis-sekali-atur-bisa-dari-hp). Hanya tampilan yang berubah.
 
 **Versi 1.11** menambah [notifikasi push](#notifikasi-push-iphone-komputer--browser): pesan baru & pengingat les muncul di iPhone/iPad (iOS 16.4 ke atas, LMS dibuka dari ikon Layar Utama), serta di Chrome, Edge, Firefox, dan Safari, **walaupun Nura LMS sedang ditutup**. Gratis, tanpa akun Apple Developer. **Tempel ulang `Kode.gs` dan `Index.html`, lalu terapkan versi baru** (edit penerapan yang sudah ada, pilih *Versi baru*). Tidak ada izin baru: pengiriman push memakai izin *Terhubung ke layanan eksternal* yang sudah ada sejak versi 1.1. Tab *LanggananPush* dibuat otomatis saat perangkat pertama mengaktifkan push. Kunci push server (VAPID) dibuat otomatis dan disimpan di *Properti skrip* proyek Apps Script (`PUSH_VAPID`); jangan menghapus atau membagikannya. Setelah server diperbarui, pengguna mengaktifkan push di menu **Notifikasi** perangkat masing-masing.
 
