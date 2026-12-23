@@ -6,6 +6,7 @@
 #   3. halaman login LMS harus terlihat (situs yang sedang berjalan, di WebView bawaan emulator yang bisa sangat lama).
 #      Hanya dilaporkan: jaringan emulator yang lambat tidak menggagalkan uji;
 #   4. matikan Android System WebView: aplikasi harus menampilkan petunjuk, bukan tertutup.
+# Hanya kerusakan milik LMS yang dihitung: aplikasi bawaan emulator (mis. Messages di Android 8) kadang tertutup sendiri.
 # Pemakaian: uji-buka-android.sh <file.apk> <api-level>
 set -u
 APK="$1"
@@ -29,6 +30,10 @@ buka() { # $1 = nama langkah, $2 = detik menunggu
   sleep "$2"
 }
 
+rusak() { # $1 = catatan kerusakan; benar bila memuat kerusakan LMS (Java atau native)
+  grep -qE "(Process: |>>> )${PAKET//./\\.}([^A-Za-z0-9_.]|$)" "$1"
+}
+
 periksa() { # $1 = nama langkah; gagal bila aplikasi tidak berjalan di depan
   local pid depan isi
   pid=$(adb shell pidof "$PAKET" | tr -d '\r')
@@ -36,7 +41,7 @@ periksa() { # $1 = nama langkah; gagal bila aplikasi tidak berjalan di depan
   adb logcat -d -b crash > "uji-android/crash-$1.txt" 2>/dev/null || true
   adb logcat -d -v brief > "uji-android/logcat-$1.txt"
   depan=$(adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | head -n 2 | tr -d '\r')
-  if [ -z "$pid" ] || [ -s "uji-android/crash-$1.txt" ] || ! grep -q "$PAKET" <<< "$depan"; then
+  if [ -z "$pid" ] || rusak "uji-android/crash-$1.txt" || ! grep -q "$PAKET" <<< "$depan"; then
     isi="Versi terpasang: $(adb shell dumpsys package "$PAKET" | grep -m1 -o 'versionName=[^ ]*' | tr -d '\r')
 PID: ${pid:-tidak ada}
 Aktivitas di depan: $depan
@@ -49,9 +54,20 @@ $(grep -E 'NuraLMS|WebViewFactory|MissingWebView|ActivityManager: (Process|Force
   fi
 }
 
-teks_layar() {
+baca_layar() {
   adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1
   adb shell cat /sdcard/ui.xml 2>/dev/null | tr -d '\r'
+}
+
+teks_layar() { # Kotak "Messages has stopped" dari aplikasi lain menutupi LMS: ditutup dulu.
+  local ui
+  ui=$(baca_layar)
+  if grep -qE 'text="[^"]*(has stopped|keeps stopping|isn.t responding|terhenti)' <<< "$ui"; then
+    adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS > /dev/null 2>&1 || true
+    sleep 2
+    ui=$(baca_layar)
+  fi
+  printf '%s' "$ui"
 }
 
 webview() { # nama paket (nama) atau versi (versi) WebView yang dipakai
