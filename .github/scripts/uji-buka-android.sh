@@ -23,6 +23,21 @@ anotasi() {
   echo "::$1 title=$2::$s"
 }
 
+# Sambungan adb ke emulator dapat putus sesaat (terutama Android 15). Tanpa diulang, keadaan aplikasi tidak terbaca dan
+# aplikasi yang sehat dilaporkan "tertutup sendiri".
+adb() {
+  local i galat kode=0
+  for i in 1 2 3 4 5 6; do
+    { galat=$(command adb "$@" 2>&1 >&3 3>&-); kode=$?; } 3>&1
+    grep -qE "^(adb|error): (device offline|no devices|closed|protocol fault|device .* not found)|cannot connect to daemon" <<< "$galat" || break
+    echo "[adb] sambungan ke emulator putus ($(tail -n 1 <<< "$galat")); perintah diulang" >&2
+    timeout 60 adb wait-for-device
+    sleep 1
+  done
+  [ -z "$galat" ] || printf '%s\n' "$galat" >&2
+  return "$kode"
+}
+
 buka() { # $1 = nama langkah, $2 = detik menunggu
   adb logcat -c
   adb shell am force-stop "$PAKET"
@@ -35,13 +50,18 @@ rusak() { # $1 = catatan kerusakan; benar bila memuat kerusakan LMS (Java atau n
 }
 
 periksa() { # $1 = nama langkah; gagal bila aplikasi tidak berjalan di depan
-  local pid depan isi
+  local pid depan isi judul="Aplikasi tertutup sendiri"
   pid=$(adb shell pidof "$PAKET" | tr -d '\r')
   adb exec-out screencap -p > "uji-android/layar-api$API-$1.png" || true
   adb logcat -d -b crash > "uji-android/crash-$1.txt" 2>/dev/null || true
   adb logcat -d -v brief > "uji-android/logcat-$1.txt"
-  depan=$(adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | head -n 2 | tr -d '\r')
+  for _ in 1 2 3; do
+    depan=$(adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity" | head -n 2 | tr -d '\r')
+    [ -n "$depan" ] && break
+    sleep 3
+  done
   if [ -z "$pid" ] || rusak "uji-android/crash-$1.txt" || ! grep -q "$PAKET" <<< "$depan"; then
+    if [ -n "$pid" ] && [ -z "$depan" ] && ! rusak "uji-android/crash-$1.txt"; then judul="Keadaan aplikasi tidak terbaca"; fi
     isi="Versi terpasang: $(adb shell dumpsys package "$PAKET" | grep -m1 -o 'versionName=[^ ]*' | tr -d '\r')
 PID: ${pid:-tidak ada}
 Aktivitas di depan: $depan
@@ -49,7 +69,7 @@ Aktivitas di depan: $depan
 $(sed -E 's/^.*AndroidRuntime: //' "uji-android/crash-$1.txt" | grep -E 'FATAL|Process:|Exception|Error|Caused by|nuraeducation' | grep -vE '^\s+at (android|com\.android|java|dalvik)\.' | head -n 40 | cut -c1-400)
 --- logcat NuraLMS / WebView ---
 $(grep -E 'NuraLMS|WebViewFactory|MissingWebView|ActivityManager: (Process|Force)' "uji-android/logcat-$1.txt" | tail -n 25 | cut -c1-300)"
-    anotasi error "Aplikasi tertutup sendiri: $1 (API $API)" "$isi"
+    anotasi error "$judul: $1 (API $API)" "$isi"
     return 1
   fi
 }
