@@ -1,0 +1,30 @@
+# Mengukur waktu jawab server Apps Script dan waktu muat halaman GitHub Pages yang sedang dipakai.
+# Hanya membaca informasi publik (app.info); hasilnya tampil sebagai catatan di halaman alur kerja ini.
+# Jalankan kapan saja: Actions → "Ukur kecepatan LMS" → Run workflow.
+name: Ukur kecepatan LMS
+
+on:
+  push:
+    paths:
+      - ".github/workflows/kecepatan.yml"
+      - "google-apps-script/tools/ukur-kecepatan.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ukur:
+    name: Ukur
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Ukur server & halaman
+        env:
+          NURA_API_URL: ${{ vars.NURA_API_URL }}
+          NURA_ALAMAT_TAMPILAN: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: node google-apps-script/tools/ukur-kecepatan.mjs
