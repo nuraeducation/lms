@@ -615,9 +615,73 @@
     .opsi-edit.baris-bs > .seg-bs { margin-left: 26px; }
   }
 
+  /* ---------- Tabel jadwal (susunan cetakan aSc TimeTables) ---------- */
+  .kisi-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .kisi { width: 100%; border-collapse: separate; border-spacing: 0; border-top: 1px solid #94a3b8; border-left: 1px solid #94a3b8; }
+  .kisi th, .kisi td { border-right: 1px solid #94a3b8; border-bottom: 1px solid #94a3b8; padding: 4px; text-align: center; vertical-align: top; }
+  .kisi thead th { min-width: 124px; padding: 6px 4px; font-size: 12px; line-height: 1.4; vertical-align: middle; }
+  .kisi tbody th, .kisi thead th:first-child { position: sticky; left: 0; z-index: 1; width: 62px; min-width: 62px; background: #fff; font-size: 13px; vertical-align: middle; }
+  .kisi tbody td { height: 54px; }
+  .kisi .sepi td, .kisi .sepi th { height: 24px; color: var(--muted); }
+  .kisi-sel { display: block; width: 100%; padding: 5px 8px; border: 0; border-left: 5px solid var(--line); border-radius: 0 6px 6px 0; background: #f1f5f9; text-align: right; font-size: 12px; line-height: 1.35; }
+  .kisi-sel + .kisi-sel { margin-top: 4px; }
+  .kisi-sel b, .kisi-sel span, .kisi-sel em { display: block; overflow-wrap: anywhere; }
+  .kisi-sel b { font-size: 13px; }
+  .kisi-sel i { float: left; margin-right: 6px; font-style: normal; font-size: 11px; color: var(--muted); }
+  .kisi-sel em { font-style: normal; font-size: 11px; font-weight: 600; color: var(--warn); }
+  .kisi-sel.lewat { opacity: 0.6; }
+  .kisi-sel.batal b, .kisi-sel.batal span { text-decoration: line-through; }
+  button.kisi-sel { cursor: pointer; }
+  button.kisi-sel:hover { background: var(--brand-soft); }
+  @media (max-width: 560px) {
+    .kisi-wrap { margin: 0 -10px; }
+    .kisi th, .kisi td { padding: 3px; }
+    .kisi tbody th, .kisi thead th:first-child { width: 54px; min-width: 54px; font-size: 12px; }
+    .kisi-sel { padding: 5px 6px; border-left-width: 4px; }
+  }
+
+  /* ---------- Unggah jadwal ---------- */
+  .kisi-daftar { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+  .kisi-daftar > .card { margin-top: 0; }
+  @media (min-width: 1200px) { .kisi-daftar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .kisi-daftar .linkbtn { margin-top: 10px; min-height: 32px; }
+  #uj-nama:empty, #uj-dampak:empty { display: none; }
+  .nama-berkas { overflow-wrap: anywhere; }
+  #uj-berkas .card-head > .grow { flex: 1; min-width: 0; }
+  #uj-berkas .card-head > .btn { flex-shrink: 0; }
+  .atur-jam > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .atur-jam b { min-width: 74px; }
+  .atur-jam .input { width: auto; }
+  .pasang-nama { display: grid; gap: 6px 14px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+  .pasang-nama small { display: block; }
+  h2 + p + .pasang-nama { margin-top: 10px; }
+  .nama-kenal summary, .contoh-pesan summary { cursor: pointer; min-height: 32px; font-weight: 600; }
+  .pasang-nama + .nama-kenal { padding-top: 10px; border-top: 1px solid var(--line); }
+  .catatan-unggah > div + div { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .catatan-unggah summary { cursor: pointer; min-height: 28px; color: var(--brand); }
+  .contoh-pesan { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .contoh-pesan .input { max-width: 320px; margin: 4px 0 10px; }
+  .pesan-notif { padding: 12px 14px; border: 1px solid #cfe5df; border-radius: 12px; background: var(--brand-soft); }
+  .pesan-notif .pre { margin-top: 4px; }
+  .hasil-unggah { margin-bottom: 16px; }
+  .hasil-unggah .alert { margin-top: 12px; }
+  .hasil-unggah .actions { margin-top: 14px; }
+  .baris-unggahan .pill-list { margin: 4px 0; }
+  .aksi-lengket { position: sticky; bottom: 0; z-index: 15; display: flex; align-items: center; gap: 10px; margin-top: 16px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); border: 1px solid var(--line); border-radius: 12px 12px 0 0; background: #fff; box-shadow: 0 -6px 18px rgba(15, 23, 42, 0.1); }
+  .aksi-lengket .grow { flex: 1; min-width: 0; font-weight: 600; }
+  .aksi-lengket .spinner { display: inline-block; width: 14px; height: 14px; margin-right: 8px; border-width: 2px; vertical-align: -2px; }
+  @media (max-width: 560px) {
+    .pasang-nama { grid-template-columns: minmax(0, 1fr); }
+    .baris-unggahan { flex-wrap: wrap; }
+    .baris-unggahan .grow { flex: 1 1 100%; }
+    .aksi-lengket { flex-wrap: wrap; margin-left: -4px; margin-right: -4px; }
+    .aksi-lengket .grow { flex: 1 1 100%; }
+    .aksi-lengket .btn { flex: 1; }
+  }
+
   /* ---------- Browser tanpa jarak (gap) pada flex: Chrome < 84, Safari < 14.1. Kelas tanpa-gap dipasang tandaiTanpaGap di App.js. ---------- */
-  .tanpa-gap .brand > * + *, .tanpa-gap .side-foot > * + *, .tanpa-gap .topbar > * + *, .tanpa-gap .topbar-aksi > * + *, .tanpa-gap .card-head > * + *, .tanpa-gap .check > * + *, .tanpa-gap .list > li > * + *, .tanpa-gap .q-head > * + *, .tanpa-gap .bs-baris > * + *, .tanpa-gap .bs-tombol > * + *, .tanpa-gap .timer > * + *, .tanpa-gap .checklist label > * + *, .tanpa-gap .cbt-head > * + *, .tanpa-gap .cbt-alat > * + *, .tanpa-gap .cbt-kemajuan > * + *, .tanpa-gap .cbt-foot > * + *, .tanpa-gap .cbt-ragu > * + *, .tanpa-gap .cbt-coba > * + *, .tanpa-gap .opsi-edit > * + *, .tanpa-gap .impor-proses > * + *, .tanpa-gap .impor-kepala > * + *, .tanpa-gap .banner-notif > * + *, .tanpa-gap .tabs > * + *, .tanpa-gap .baris-token > * + * { margin-left: 8px; }
-  .tanpa-gap .page-head > *, .tanpa-gap .actions > *, .tanpa-gap .toolbar > *, .tanpa-gap .modal-foot > *, .tanpa-gap .pill-list > *, .tanpa-gap .tambah-soal > *, .tanpa-gap .alat-teks > *, .tanpa-gap .q-alat > *, .tanpa-gap .cbt-soal-head > *, .tanpa-gap .cbt-legenda > *, .tanpa-gap .saring-bahas > *, .tanpa-gap .lamp > *, .tanpa-gap .item-gambar > *, .tanpa-gap .file-kini > *, .tanpa-gap .aksi-server > *, .tanpa-gap .notif-judul > *, .tanpa-gap .hp-cek li > *, .tanpa-gap .hp-coba > *, .tanpa-gap .banner-apk > *, .tanpa-gap .notif-izin > *, .tanpa-gap .bunyi-notif > *, .tanpa-gap .rumus-templat > *, .tanpa-gap .rumus-simbol > *, .tanpa-gap .halaman-alat > *, .tanpa-gap .opsi-bantu > *, .tanpa-gap .kartu-otomatis .card-body > *, .tanpa-gap .cek-impor > *, .tanpa-gap .pantau-token > * { margin-top: 3px; margin-right: 8px; margin-bottom: 3px; }
+  .tanpa-gap .brand > * + *, .tanpa-gap .side-foot > * + *, .tanpa-gap .topbar > * + *, .tanpa-gap .topbar-aksi > * + *, .tanpa-gap .card-head > * + *, .tanpa-gap .check > * + *, .tanpa-gap .list > li > * + *, .tanpa-gap .q-head > * + *, .tanpa-gap .bs-baris > * + *, .tanpa-gap .bs-tombol > * + *, .tanpa-gap .timer > * + *, .tanpa-gap .checklist label > * + *, .tanpa-gap .cbt-head > * + *, .tanpa-gap .cbt-alat > * + *, .tanpa-gap .cbt-kemajuan > * + *, .tanpa-gap .cbt-foot > * + *, .tanpa-gap .cbt-ragu > * + *, .tanpa-gap .cbt-coba > * + *, .tanpa-gap .opsi-edit > * + *, .tanpa-gap .impor-proses > * + *, .tanpa-gap .impor-kepala > * + *, .tanpa-gap .banner-notif > * + *, .tanpa-gap .tabs > * + *, .tanpa-gap .baris-token > * + *, .tanpa-gap .aksi-lengket .btn + .btn { margin-left: 8px; }
+  .tanpa-gap .page-head > *, .tanpa-gap .actions > *, .tanpa-gap .toolbar > *, .tanpa-gap .modal-foot > *, .tanpa-gap .pill-list > *, .tanpa-gap .tambah-soal > *, .tanpa-gap .alat-teks > *, .tanpa-gap .q-alat > *, .tanpa-gap .cbt-soal-head > *, .tanpa-gap .cbt-legenda > *, .tanpa-gap .saring-bahas > *, .tanpa-gap .lamp > *, .tanpa-gap .item-gambar > *, .tanpa-gap .file-kini > *, .tanpa-gap .aksi-server > *, .tanpa-gap .notif-judul > *, .tanpa-gap .hp-cek li > *, .tanpa-gap .hp-coba > *, .tanpa-gap .banner-apk > *, .tanpa-gap .notif-izin > *, .tanpa-gap .bunyi-notif > *, .tanpa-gap .rumus-templat > *, .tanpa-gap .rumus-simbol > *, .tanpa-gap .halaman-alat > *, .tanpa-gap .opsi-bantu > *, .tanpa-gap .kartu-otomatis .card-body > *, .tanpa-gap .cek-impor > *, .tanpa-gap .pantau-token > *, .tanpa-gap .atur-jam > div > * { margin-top: 3px; margin-right: 8px; margin-bottom: 3px; }
   .tanpa-gap .nav a > svg, .tanpa-gap .opt > .huruf, .tanpa-gap .opt:not(.tunggal) > input { margin-right: 10px; }
   .tanpa-gap .btn:not(.icon) > svg:first-child { margin-right: 6px; }
   .tanpa-gap .toasts > * + *, .tanpa-gap .menu-aksi > * + *, .tanpa-gap .mcard .card-body > * + * { margin-top: 8px; }

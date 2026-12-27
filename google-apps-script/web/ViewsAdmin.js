@@ -414,10 +414,11 @@ VIEWS['ADMIN:jadwal'] = {
   render: function (el, params) {
     var tab = params.tab || 'pertemuan';
     el.innerHTML = pageHead('Jadwal & Rotasi Ruang', 'Pola mingguan diubah menjadi pertemuan nyata, lalu ruang dirotasi otomatis tanpa bentrok. Perubahan manual dikunci 🔒 agar tidak tertimpa otomasi.',
-      '<button class="btn out" id="btn-buat">' + ikon('refresh') + 'Buat / perbarui jadwal</button>') +
+      '<button class="btn out" data-go="unggah-jadwal">' + ikon('unggah') + 'Unggah dari Excel</button><button class="btn out" id="btn-buat">' + ikon('refresh') + 'Buat / perbarui jadwal</button>') +
       '<div class="tabs"><button data-tab="pertemuan" class="' + (tab === 'pertemuan' ? 'active' : '') + '">Pertemuan</button><button data-tab="pola" class="' + (tab === 'pola' ? 'active' : '') + '">Pola mingguan</button><button data-tab="pengampu" class="' + (tab === 'pengampu' ? 'active' : '') + '">Pengampu mapel</button></div><div id="isi-tab"></div>';
     $all('[data-tab]', el).forEach(function (b) { b.onclick = function () { go('jadwal', { tab: b.dataset.tab }, true); }; });
     $('#btn-buat', el).onclick = formBuatJadwal;
+    $('[data-go]', el).onclick = function () { go('unggah-jadwal'); };
     if (tab === 'pengampu') return renderPengampu($('#isi-tab', el));
     return tab === 'pola' ? renderPola($('#isi-tab', el)) : renderPertemuan($('#isi-tab', el), params);
   },
@@ -466,7 +467,7 @@ function renderPertemuan(el, params) {
         return '<div class="day-group"><h3>' + fmtTgl(g.tanggal) + (g.tanggal === hari ? ' · Hari ini' : '') + '</h3><div class="card"><div class="table-wrap"><table class="t kartu-hp"><tbody>' + g.items.map(function (m) {
           var i = d.pertemuan.indexOf(m);
           return '<tr class="' + (m.konflik.length ? 'hl' : '') + '"><td class="nowrap" style="width:110px"><b>' + esc(m.mulai) + '–' + esc(m.selesai) + '</b></td><td><b>' + esc(m.kelasNama) + '</b><div class="muted small">' + esc(m.mapel || '') + (m.trainerNama ? ' · ' + esc(m.trainerNama) : '') + '</div></td>' +
-            '<td>' + (m.ruangNama ? '<b>' + esc(m.ruangNama) + '</b>' : '<span class="muted">—</span>') + '</td><td>' + badgeStatus(m.status) + ' ' + (m.jenis === 'PTS' ? '<span class="badge b-brand">🎓 PTS</span> ' : m.sumber === 'MANUAL' ? '<span class="badge b-accent">Manual</span> ' : '<span class="badge">Otomatis</span> ') +
+            '<td>' + (m.ruangNama ? '<b>' + esc(m.ruangNama) + '</b>' : '<span class="muted">—</span>') + '</td><td>' + badgeStatus(m.status) + ' ' + (m.jenis === 'PTS' ? '<span class="badge b-brand">🎓 PTS</span> ' : m.sumber === 'MANUAL' ? '<span class="badge b-accent">Manual</span> ' : m.sumber === 'UNGGAHAN' ? '<span class="badge b-info">Dari file</span> ' : '<span class="badge">Otomatis</span> ') +
             (m.terkunci ? '<span class="badge" title="Dikunci: tidak diubah otomasi">🔒</span> ' : '') + m.konflik.map(function (c) { return '<span class="badge b-warn">' + KONFLIK_LABEL[c] + '</span>'; }).join(' ') +
             (m.catatan ? '<div class="muted small">' + esc(m.catatan) + '</div>' : '') + '</td><td class="right nowrap">' + (m.jenis === 'PTS' ? '<button class="btn sm out" data-pts="' + esc(m.ptsId) + '">Kelola PTS</button>' : '<button class="btn sm out" data-ubah="' + i + '">Ubah</button>') + ' <button class="btn sm ghost" data-menu="' + i + '">Lainnya ▾</button></td></tr>';
         }).join('') + '</tbody></table></div></div></div>';
@@ -509,7 +510,7 @@ function kirimKabarWa(ids, teksOk) {
   if (!ids || !ids.length) return Promise.resolve();
   return rpc('admin.wa.proses', { ids: ids }, { ringan: true }).then(function (r) {
     if (r.terkirim) toast(teksOk || 'Kabar terkirim ke grup WhatsApp.', 'ok');
-    else toast('Kabar WhatsApp gagal: ' + ((r.rincian[0] || {}).alasan || 'periksa menu WhatsApp') + '. Akan dicoba ulang otomatis.', 'err');
+    else toast('Kabar WhatsApp gagal: ' + ((r.rincian[0] || {}).alasan || 'periksa menu WhatsApp').replace(/\.$/, '') + '. Akan dicoba ulang otomatis.', 'err');
   }).catch(function (e) { toast('Kabar WhatsApp: ' + e.message, 'err'); });
 }
 

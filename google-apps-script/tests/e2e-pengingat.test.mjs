@@ -79,7 +79,7 @@ describe("UI pengingat les (E2E)", () => {
     if (s.bisa) {
       const admin = srv.g.call("auth.login", null, { username: "admin", sandi: "admin123" }).data.token;
       const selesai = new Date(Date.now() + 150 * 60000 + 7 * 3600e3).toISOString().slice(11, 16);
-      const r = srv.g.call("admin.pertemuan.simpan", admin, { kelasId: srv.demo.kelas.kA, tanggal: s.tanggal, mulai: s.mulai, selesai, mapel: "Try Out", trainerId: "", ruangId: "AUTO", paksa: true });
+      const r = srv.g.call("admin.pertemuan.simpan", admin, { kelasId: srv.demo.kelas.kA, tanggal: s.tanggal, mulai: s.mulai, selesai, mapel: "Try Out", trainerId: "", ruangId: "", paksa: true });
       assert.equal(r.ok, true, r.error);
       await page.locator("#periksa-pengingat").click();
       await toast(page, /pengingat dikirim ke \d+ orang/);

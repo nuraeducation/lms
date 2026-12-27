@@ -4838,6 +4838,12 @@ var TEMPLAT_SOAL = [
 // Ditulis terpisah agar tidak dibaca sebagai scriptlet oleh HtmlService.
 var XML_AWAL = '<' + '?xml version="1.0" encoding="UTF-8" standalone="yes"?' + '>';
 function unduhTemplatSoal() {
+  if (unduhDariSitus('templat-soal.docx')) return null;
+  var blob = templatSoalWord();
+  unduhBerkas(new File([blob], 'Templat soal CBT.docx', { type: blob.type }));
+  return blob;
+}
+function templatSoalWord() {
   var x = function (s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
   var W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
   var garis = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(function (n) { return '<w:' + n + ' w:val="single" w:sz="4" w:space="0" w:color="808080"/>'; }).join('');
@@ -4859,7 +4865,7 @@ function unduhTemplatSoal() {
     return '<w:style w:type="paragraph" w:styleId="' + id + '"><w:name w:val="' + nama + '"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:before="240" w:after="120"/>' +
       (id === 'Heading1' ? '<w:outlineLvl w:val="0"/>' : '') + '</w:pPr><w:rPr>' + (tebal ? '<w:b/>' : '') + '<w:sz w:val="' + ukuran + '"/></w:rPr></w:style>';
   };
-  var blob = zipSimpanImpor([
+  return zipSimpanImpor([
     { nama: '[Content_Types].xml', isi: XML_AWAL + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>' },
     { nama: '_rels/.rels', isi: XML_AWAL + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>' },
     { nama: 'word/_rels/document.xml.rels', isi: XML_AWAL + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
@@ -4867,11 +4873,4 @@ function unduhTemplatSoal() {
       '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>' + gaya('Title', 'Title', 36, true) + gaya('Heading1', 'heading 1', 28, true) + '</w:styles>' },
     { nama: 'word/document.xml', isi: XML_AWAL + '<w:document xmlns:w="' + W + '"><w:body>' + isi + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="709" w:footer="709" w:gutter="0"/></w:sectPr></w:body></w:document>' },
   ], 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
-  var a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'Templat soal CBT.docx';
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
-  return blob;
 }

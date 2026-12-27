@@ -141,6 +141,13 @@ function daftarRute_() {
     'admin.pertemuan.status': { peran: HANYA_ADMIN, tulis: true, fn: adminPertemuanStatus_ },
     'admin.pertemuan.hapus': { peran: HANYA_ADMIN, tulis: true, fn: adminPertemuanHapus_ },
     'admin.jadwal.buat': { peran: HANYA_ADMIN, tulis: true, fn: adminJadwalBuat_ },
+    'admin.unggahan': { peran: HANYA_ADMIN, paket: true, tabel: ['Kelas', 'Ruang', 'Pengampu', 'Pengaturan', 'PolaJadwal', 'Pertemuan', 'UnggahanJadwal', 'Notifikasi', 'NotifDibaca'], fn: adminUnggahan_ },
+    // Hanya memeriksa (pratinjau), tidak menulis.
+    'admin.unggahan.periksa': { peran: HANYA_ADMIN, tabel: ['Kelas', 'Ruang', 'Pengampu', 'Pengaturan', 'Pertemuan', 'Presensi', 'UnggahanJadwal', 'Notifikasi'], fn: adminUnggahanPeriksa_ },
+    // Tanpa `tulis`: menulis di dalam kunci sendiri; pemicu pesan terjadwal dipasang di luar kunci.
+    'admin.unggahan.simpan': { peran: HANYA_ADMIN, fn: adminUnggahanSimpan_ },
+    'admin.unggahan.kirim': { peran: HANYA_ADMIN, fn: adminUnggahanKirim_ },
+    'admin.unggahan.hapus': { peran: HANYA_ADMIN, tulis: true, fn: adminUnggahanHapus_ },
     'admin.pengaturan': { peran: HANYA_ADMIN, paket: true, tabel: ['Pengaturan'], fn: adminPengaturan_ },
     'admin.pengaturan.simpan': { peran: HANYA_ADMIN, tulis: true, fn: adminPengaturanSimpan_ },
     'admin.otomasi.atur': { peran: HANYA_ADMIN, tulis: true, fn: adminOtomasiAtur_ },

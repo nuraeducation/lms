@@ -19,7 +19,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { BAGIAN, logo, root, sidik, skripBagian, susunHalaman } from "./halaman.mjs";
+import { BAGIAN, berkasContoh, logo, root, sidik, skripBagian, susunHalaman } from "./halaman.mjs";
 
 execFileSync(process.execPath, [path.join(root, "tools/build.mjs")], { stdio: "inherit" });
 const keluaran = path.resolve(process.argv[2] || path.join(root, "pages/dist"));
@@ -190,6 +190,8 @@ tulis(
 );
 // izin.html: membuka izin Google untuk pasang.sh dari tautan pendek di terminal (lihat tools/siapkan-otomatis.mjs).
 fs.copyFileSync(path.join(root, "pages/izin.html"), path.join(keluaran, "izin.html"));
+// File contoh yang diunduh dari aplikasi Android.
+for (const [nama, isi] of Object.entries(await berkasContoh())) tulis(nama, isi);
 tulis(".nojekyll", "");
 
 const kb = (f) => (fs.statSync(path.join(keluaran, f)).size / 1024).toFixed(0) + " KB";

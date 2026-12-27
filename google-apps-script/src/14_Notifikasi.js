@@ -4,13 +4,13 @@
  * Isi:
  *   - pesan dari trainer/admin (mis. "jadwal malam ini", libur, pengumuman), bisa dijadwalkan dan
  *     bisa diteruskan ke grup WhatsApp kelas;
- *   - pemberitahuan otomatis: perubahan/pembatalan pertemuan dan status permintaan PTS;
+ *   - pemberitahuan otomatis: jadwal dari file (20_JadwalUnggah.js), perubahan/pembatalan pertemuan, status permintaan PTS;
  *   - pengingat les otomatis: beberapa jam (bawaan 3 jam) sebelum setiap pertemuan dimulai, untuk siswa kelas
  *     dan trainer pengajarnya. Dibuat oleh pemicu waktu (otomasiTepatWaktu, dengan cadangan otomasiPengingat
  *     setiap 10 menit; lihat 09_Otomasi.js).
  *
  * Penyimpanan:
- *   - tab Notifikasi: satu baris per pesan beserta sasarannya (SEMUA / PERAN / KELAS / PENGGUNA);
+ *   - tab Notifikasi: satu baris per pesan beserta sasarannya (SEMUA / PERAN / KELAS / SISWA_KELAS / PENGGUNA);
  *   - tab NotifDibaca: satu baris per pengguna berisi waktu terakhir ia membuka daftar notifikasi.
  *     Notifikasi yang tampil setelah waktu itu dihitung "baru". Cukup satu baris per pengguna, jadi
  *     tabel tidak membengkak walau siswa dan pesannya banyak.
@@ -27,7 +27,7 @@ var NOTIF = {
   MAKS_JADWAL_HARI: 30,
   MAKS_KELAS: 50,
   MAKS_PENGGUNA: 300,
-  SASARAN: ['SEMUA', 'PERAN', 'KELAS', 'PENGGUNA'],
+  SASARAN: ['SEMUA', 'PERAN', 'KELAS', 'PENGGUNA'], // pilihan di formulir kirim; SISWA_KELAS hanya dipakai pemberitahuan otomatis
   TAUTAN: ['', 'jadwal', 'materi', 'evaluasi', 'nilai', 'pts'],
   JAM_MALAM: '18:00',
   GABUNG_MENIT: 30, // pertemuan kelas yang sama yang menyambung (jeda ≤ 30 menit) diingatkan sekaligus
@@ -64,8 +64,8 @@ function notifUntuk_(n, u, kelasStaf) {
   if (n.sasaran === 'SEMUA') return true;
   if (n.sasaran === 'PERAN') return ids.indexOf(u.peran) >= 0;
   if (n.sasaran === 'PENGGUNA') return ids.indexOf(u.id) >= 0;
-  if (n.sasaran === 'KELAS') {
-    var kelas = u.peran === PERAN.SISWA ? u.kelasIds || [] : u.peran === PERAN.TRAINER ? kelasStaf || [] : [];
+  if (n.sasaran === 'KELAS' || n.sasaran === 'SISWA_KELAS') {
+    var kelas = u.peran === PERAN.SISWA ? u.kelasIds || [] : u.peran === PERAN.TRAINER && n.sasaran === 'KELAS' ? kelasStaf || [] : [];
     return ids.some(function (id) { return kelas.indexOf(id) >= 0; });
   }
   return false;
@@ -95,9 +95,10 @@ function notifLabelSasaran_(n, peta, untukPenerima) {
     var nama = { SISWA: 'siswa', TRAINER: 'trainer', ADMIN: 'admin' };
     return 'Semua ' + ids.map(function (p) { return nama[p] || p; }).join(' & ');
   }
-  if (n.sasaran === 'KELAS') {
+  if (n.sasaran === 'KELAS' || n.sasaran === 'SISWA_KELAS') {
     var kelas = ids.map(function (id) { return namaDari_(peta.kelas, id); }).filter(Boolean);
-    return kelas.length ? (kelas.length > 3 ? kelas.slice(0, 3).join(', ') + ' +' + (kelas.length - 3) + ' kelas' : kelas.join(', ')) : 'Kelas';
+    return (n.sasaran === 'SISWA_KELAS' && !untukPenerima ? 'Siswa ' : '') +
+      (kelas.length ? (kelas.length > 3 ? kelas.slice(0, 3).join(', ') + ' +' + (kelas.length - 3) + ' kelas' : kelas.join(', ')) : 'Kelas');
   }
   if (untukPenerima) return 'Pesan pribadi';
   var orang = ids.map(function (id) { return namaDari_(peta.pengguna, id); }).filter(Boolean);
@@ -136,7 +137,7 @@ function notifRingkas_(ctx) {
   var sejakIso = typeof ctx.payload.sejak === 'string' ? ctx.payload.sejak.slice(0, 40) : '';
   var sejak = notifMs_(sejakIso);
   var baru = semua.filter(function (n) { return notifMs_(n.tampil) > batas; });
-  var peta = baru.length ? petaData_() : null;
+  var peta = baru.length ? { pengguna: indeksBy_(dbSemua_('Pengguna')), kelas: indeksBy_(dbSemua_('Kelas')) } : null;
   return {
     baru: baru.length,
     terakhir: semua.length ? semua[0].tampil : sejak ? sejakIso : '',
@@ -412,27 +413,35 @@ function notifTemplatJadwal_(ctx) {
 // ---------------------------------------------------------------------------
 
 function notifBuat_(isi, user) {
+  return notifBuatBanyak_([isi], user)[0];
+}
+
+/** Beberapa notifikasi sekaligus (satu penulisan) → id-nya. */
+function notifBuatBanyak_(daftar, user) {
   var now = sekarangIso_();
-  var n = Object.assign({
-    id: idBaru_('N'),
-    jenis: 'SISTEM',
-    judul: '',
-    pesan: '',
-    sasaran: 'PENGGUNA',
-    sasaranIds: [],
-    pengirimId: user ? user.id : '',
-    pengirimNama: user ? user.nama : 'Sistem',
-    dibuat: now,
-    tampil: now,
-    tautan: '',
-    tautanId: '',
-    waIds: [],
-  }, isi);
-  n.judul = String(n.judul).slice(0, 100);
-  n.pesan = String(n.pesan).slice(0, 2000);
-  dbTambah_('Notifikasi', n);
-  pushCatat_(n);
-  return n.id;
+  var rows = daftar.map(function (isi) {
+    var n = Object.assign({
+      id: idBaru_('N'),
+      jenis: 'SISTEM',
+      judul: '',
+      pesan: '',
+      sasaran: 'PENGGUNA',
+      sasaranIds: [],
+      pengirimId: user ? user.id : '',
+      pengirimNama: user ? user.nama : 'Sistem',
+      dibuat: now,
+      tampil: now,
+      tautan: '',
+      tautanId: '',
+      waIds: [],
+    }, isi);
+    n.judul = String(n.judul).slice(0, 100);
+    n.pesan = String(n.pesan).slice(0, 2000);
+    return n;
+  });
+  dbTambahBanyak_('Notifikasi', rows);
+  rows.forEach(pushCatat_);
+  return rows.map(function (n) { return n.id; });
 }
 
 /** Kabar perubahan pertemuan kelas. jenis: UBAH, BATAL, TAMBAH, AKTIFKAN. */

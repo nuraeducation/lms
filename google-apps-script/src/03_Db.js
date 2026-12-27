@@ -39,7 +39,12 @@ function dbSheet_(tabel) {
   var sh = ss.getSheetByName(tabel);
   if (!sh && SKEMA[tabel]) {
     // Tabel baru dari versi yang lebih baru: buat otomatis agar pembaruan tidak memerlukan setup ulang.
-    sh = ss.insertSheet(tabel);
+    try {
+      sh = ss.insertSheet(tabel);
+    } catch (e) {
+      sh = ss.getSheetByName(tabel); // baru saja dibuat permintaan lain
+      if (!sh) throw e;
+    }
     sh.getRange(1, 1, 1, SKEMA[tabel].kolom.length).setValues([SKEMA[tabel].kolom]);
     sh.setFrozenRows(1);
   }
@@ -457,7 +462,10 @@ function dbTambah_(tabel, obj) {
   return obj;
 }
 
-/** Ubah beberapa baris: perubahan = [{kunci..., field: nilai}] */
+/**
+ * Ubah beberapa baris: perubahan = [{kunci..., field: nilai}].
+ * Setiap panggilan ke Sheets lambat, jadi baris yang berdekatan dibaca sekaligus dan yang berurutan ditulis sekaligus.
+ */
 function dbUbahBanyak_(tabel, perubahan) {
   if (!perubahan.length) return 0;
   dbPastikanModeTulis_();
@@ -465,24 +473,42 @@ function dbUbahBanyak_(tabel, perubahan) {
   var data = dbMuat_(tabel);
   var byKey = {};
   data.rows.forEach(function (r) { byKey[r[k]] = r; });
-  var sh = dbSheet_(tabel);
-  var kolomKunci = data.header.indexOf(k) + 1;
+  var ubah = {}; // nomor baris -> {lama, p, isi}
   var n = 0;
   perubahan.forEach(function (p) {
     var lama = byKey[p[k]];
     if (!lama) return;
-    var range = sh.getRange(lama._row, 1, 1, data.header.length);
-    var mentah = range.getValues()[0];
-    if (String(mentah[kolomKunci - 1]) !== String(p[k])) {
-      gagal_('Data berubah saat sedang disimpan. Muat ulang halaman lalu coba lagi.');
-    }
-    var baru = Object.assign({}, lama, p);
-    var baris = dbBarisDariObjek_(tabel, data.header, baru, mentah);
-    dbTulisTeksPanjang_();
-    range.setValues([baris]);
-    Object.assign(lama, p);
+    if (!ubah[lama._row]) ubah[lama._row] = { lama: lama, p: {} };
+    Object.assign(ubah[lama._row].p, p);
     n++;
   });
+  var baris = Object.keys(ubah).map(Number).sort(function (a, b) { return a - b; });
+  if (!baris.length) return 0;
+  var sh = dbSheet_(tabel);
+  var lebar = data.header.length;
+  var kolomKunci = data.header.indexOf(k);
+  /** fn(awal, akhir) untuk setiap kelompok baris yang jarak antarbarisnya paling jauh `jeda`. */
+  var perKelompok = function (jeda, fn) {
+    for (var a = 0, b = 0; a < baris.length; a = ++b) {
+      while (b + 1 < baris.length && baris[b + 1] - baris[b] <= jeda) b++;
+      fn(baris[a], baris[b]);
+    }
+  };
+  perKelompok(20, function (awal, akhir) {
+    sh.getRange(awal, 1, akhir - awal + 1, lebar).getValues().forEach(function (mentah, i) {
+      var u = ubah[awal + i];
+      if (!u) return;
+      if (String(mentah[kolomKunci]) !== String(u.lama[k])) gagal_('Data berubah saat sedang disimpan. Muat ulang halaman lalu coba lagi.');
+      u.isi = dbBarisDariObjek_(tabel, data.header, Object.assign({}, u.lama, u.p), mentah);
+    });
+  });
+  dbTulisTeksPanjang_();
+  perKelompok(1, function (awal, akhir) {
+    var nilai = [];
+    for (var r = awal; r <= akhir; r++) nilai.push(ubah[r].isi);
+    sh.getRange(awal, 1, nilai.length, lebar).setValues(nilai);
+  });
+  baris.forEach(function (r) { Object.assign(ubah[r].lama, ubah[r].p); });
   dbSelesaiTulis_(tabel, false);
   dbBuangTeksPanjang_();
   return n;

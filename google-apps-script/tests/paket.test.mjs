@@ -40,7 +40,7 @@ function aksiBaca() {
     TRAINER: [...umum, ...staf],
     ADMIN: [
       ...umum, ...staf, ["notif.pengingat"], ["admin.beranda"], ["admin.pengguna", { peran: "SISWA" }], ["admin.kelas"], ["admin.ruang"], ["admin.pengampu"],
-      ["admin.pts"], ["admin.pola"], ["admin.pertemuan", { dari: hari, sampai: hari }], ["admin.pengaturan"], ["admin.log", { batas: 50 }], ["admin.wa"],
+      ["admin.pts"], ["admin.pola"], ["admin.pertemuan", { dari: hari, sampai: hari }], ["admin.unggahan"], ["admin.pengaturan"], ["admin.log", { batas: 50 }], ["admin.wa"],
     ],
   };
 }
@@ -67,6 +67,8 @@ before(() => {
   const fajar = masuk("fajar", "siswa123");
   for (const token of [rizky, fajar]) ok(g.call("siswa.evaluasi.mulai", token, { id: buat.id, perangkat: "hp" }), "mulai ujian");
   ok(g.call("siswa.evaluasi.kirim", rizky, { id: buat.id, jawaban: {}, perangkat: "hp" }), "kumpulkan ujian");
+  const pekanDepan = g.ctx.logicAddDays_(g.today(), 7);
+  ok(g.call("admin.unggahan.simpan", T.ADMIN, { namaFile: "Jadwal.xlsx", sesi: [{ kelasId: demo.kelas.kA, tanggal: pekanDepan, mulai: "19:00", selesai: "20:30" }] }), "unggah jadwal");
   demo.contoh = {
     ujian: buat.id,
     kuis: ok(g.call("trainer.evaluasi", T.TRAINER, {})).find((e) => e.judul === "Kuis Eksponen").id,

@@ -135,7 +135,7 @@ describe("Versi GitHub Pages (E2E lintas origin)", () => {
     assert.ok(html.includes('<meta name="apple-mobile-web-app-capable" content="yes">'));
     // Halaman kecil yang langsung tampil; kodenya di berkas bernama sidik isi, dan bagian staf tidak ikut diunduh siswa.
     const { NURA_ASET, NURA_RILIS } = JSON.parse("{" + /window\.(NURA_ASET) = (\{.*?\}); window\.(NURA_RILIS) = ("[0-9a-f]{10}");/.exec(html).slice(1).map((x, i) => (i % 2 ? x + (i < 3 ? "," : "") : JSON.stringify(x) + ":")).join("") + "}");
-    assert.deepEqual(Object.keys(NURA_ASET), ["trainer", "admin", "soal"]);
+    assert.deepEqual(Object.keys(NURA_ASET), ["trainer", "admin", "soal", "jadwal"]);
     const inti = /<script src="(aset\/inti\.[0-9a-f]{10}\.js)" onerror="NURA_GAGAL\(\)"><\/script>/.exec(html)[1];
     const sw = fs.readFileSync(path.join(dirPages, "sw.js"), "utf8");
     for (const f of [inti, ...Object.values(NURA_ASET)]) assert.ok(fs.existsSync(path.join(dirPages, f)) && sw.includes('"' + f + '"'), f);
@@ -467,6 +467,36 @@ describe("Versi GitHub Pages (E2E lintas origin)", () => {
     assert.ok(luring.ukuran > 200000);
     assert.ok(luring.rumus >= 1, "rumus tetap tampil");
     await ctx.close();
+  });
+
+  it("Unggah Jadwal di situs GitHub Pages: Excel lama & PDF terbaca dengan CSP asli; di aplikasi Android file contoh diunduh dari situs", async () => {
+    const page = await halaman();
+    page.setDefaultTimeout(15000);
+    const aset = [];
+    page.on("request", (r) => /\/aset\//.test(r.url()) && aset.push(new URL(r.url()).pathname.match(/aset\/(\w+)/)[1]));
+    await masuk(page, "admin", "admin123");
+    await page.evaluate(() => go("unggah-jadwal"));
+    await page.locator("#uj-zona").waitFor();
+    assert.ok(aset.includes("jadwal"), "bagiannya diunduh saat menunya dibuka: " + aset);
+    const berkas = (nama) => path.join(ROOT, "tests/berkas", nama);
+    await page.setInputFiles("#uj-file", berkas("jadwal-lama.xls"));
+    await page.locator("#uj-ringkas", { hasText: "6 kelas · 36 pertemuan" }).waitFor();
+    await page.setInputFiles("#uj-ganti", berkas("jadwal-cetak.pdf"));
+    await page.locator("#uj-berkas h2", { hasText: "jadwal-cetak.pdf" }).waitFor();
+    assert.match(await page.locator("#uj-ringkas").innerText(), /^6 kelas · 36 pertemuan · /);
+    await page.locator("#uj-lewat button", { hasText: "Pekan depan" }).click();
+    await page.locator("#uj-simpan:not([disabled])").waitFor();
+    await page.locator("#uj-batal").click();
+    await page.locator(".modal button", { hasText: "Tinggalkan" }).click();
+    // Di browser contohnya dibuat sesuai kelas & trainer LMS ini; aplikasi Android mengambil berkas yang tersedia di situs.
+    const unduh = async (tombol) => (await Promise.all([page.waitForEvent("download"), page.locator(tombol).click()]))[0];
+    assert.match((await unduh("#uj-contoh")).url(), /^blob:/);
+    await page.evaluate(() => { window.NuraHP = {}; });
+    assert.equal((await unduh("#uj-contoh")).url(), web.url + "contoh-jadwal.xlsx");
+    await page.evaluate(() => { delete window.NuraHP; });
+    assert.deepEqual(page.errors, []);
+    await page.close();
+    for (const f of ["contoh-jadwal.xlsx", "templat-soal.docx"]) assert.equal(fs.readFileSync(path.join(dirPages, f)).subarray(0, 4).toString("latin1"), "PK\x03\x04", f);
   });
 
   it("izin.html: tautan pendek dari terminal menjadi tombol izin Google; tanpa kode tidak ada tombol", async () => {

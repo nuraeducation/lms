@@ -17,6 +17,8 @@ import { naskahAcak, ringkasSoal, terlipat } from "./naskah-acak.mjs";
 import { NASKAH, PENOMORAN, TABEL, WORD } from "./naskah-bentuk.mjs";
 
 const require = createRequire(import.meta.url);
+/** Tidak ada di alur kerja penerbitan (tanpa npm install): bagian yang membuka browser dilewati dengan keterangan. */
+const chromium = (() => { try { return require("playwright").chromium; } catch { return null; } })();
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const web = (f) => fs.readFileSync(path.join(root, "web", f), "utf8");
 const SKRIP = web("JenisFile.js") + web("ImporSoal.js");
@@ -342,8 +344,7 @@ describe("Pembuka ZIP buatan sendiri (peramban tanpa DecompressionStream deflate
   });
 });
 
-describe("Membaca file Word & Excel di peramban", () => {
-  const { chromium } = require("playwright");
+describe("Membaca file Word & Excel di peramban", { skip: !chromium && "Playwright tidak terpasang" }, () => {
   let browser;
   let page;
   before(async () => {
@@ -553,9 +554,7 @@ describe("Membaca file Word & Excel di peramban", () => {
 
   it("templat Word yang dapat diunduh terbaca kembali tanpa ada yang perlu dicek", async () => {
     const h = await page.evaluate(async () => {
-      HTMLAnchorElement.prototype.click = function () {};
-      const blob = unduhTemplatSoal();
-      const d = await bacaDocx(new Uint8Array(await blob.arrayBuffer()));
+      const d = await bacaDocx(new Uint8Array(await templatSoalWord().arrayBuffer()));
       return uraiSoal(d.baris, { sumber: d.sumber });
     });
     assert.equal(h.judul, "Try Out CBT — Contoh Format Soal");

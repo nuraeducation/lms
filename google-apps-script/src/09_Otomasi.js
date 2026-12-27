@@ -37,6 +37,7 @@ function jumlahSiswaPerKelas_() {
 /**
  * Buat pertemuan dari pola mingguan untuk N minggu ke depan dan pilih ruang secara bergiliran.
  * Pertemuan yang dikunci (diubah manual), dibatalkan, atau sudah berisi presensi tidak diubah.
+ * Kelas yang jadwalnya berasal dari file (menu Unggah Jadwal) dilewati selama masa yang dicakup file itu.
  * @param {Object} opts {mulai?: 'YYYY-MM-DD', minggu?: number, rotasiUlang?: boolean, user?: Object}
  */
 function jadwalSinkron_(opts) {
@@ -60,6 +61,7 @@ function jadwalSinkron_(opts) {
     endDate: sampai,
     rotationUnit: set.unitRotasi,
     reassign: !!opts.rotasiUlang,
+    covered: unggahCakupan_(),
   });
 
   var adaPresensi = {};
@@ -93,13 +95,15 @@ function jadwalSinkron_(opts) {
 }
 
 /**
- * Trainer yang dijadwalkan otomatis (mis. dari pengampu mapel) ditambahkan sebagai pengampu kelas,
+ * Trainer yang dijadwalkan otomatis (dari pengampu mapel atau file jadwal) ditambahkan sebagai pengampu kelas,
  * agar dapat mengunggah materi & evaluasi untuk kelas itu. Tidak pernah menghapus trainer.
  */
 function lengkapiTrainerKelas_() {
   var hari = hariIni_();
   var perKelas = {};
-  dbFilter_('Pertemuan', function (m) { return m.sumber === 'OTOMATIS' && m.tanggal >= hari && m.kelasId && m.trainerId && m.status !== 'BATAL'; }).forEach(function (m) {
+  dbFilter_('Pertemuan', function (m) {
+    return (m.sumber === 'OTOMATIS' || m.sumber === 'UNGGAHAN') && m.tanggal >= hari && m.kelasId && m.trainerId && m.status !== 'BATAL';
+  }).forEach(function (m) {
     (perKelas[m.kelasId] = perKelas[m.kelasId] || {})[m.trainerId] = true;
   });
   var ubah = [];

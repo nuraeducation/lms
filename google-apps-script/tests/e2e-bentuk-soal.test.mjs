@@ -216,7 +216,7 @@ describe("Bentuk soal: dibaca, disesuaikan, dikerjakan, dinilai (E2E)", () => {
     const j = srv.g.ctx.dbFilter_("Jawaban", (x) => x.evaluasiId === evId)[0];
     assert.equal(j.status, "DIKUMPULKAN", "menunggu penilaian esai");
     await tp.locator("tr", { hasText: "Ahmad" }).locator(".btn", { hasText: /nilai|periksa|lihat/i }).first().click();
-    await tp.locator(".modal h2", { hasText: "Penilaian" }).waitFor();
+    await tp.locator(".modal", { hasText: "Ya/Tidak" }).waitFor(); // judulnya tampil lebih dulu, isinya menyusul dari server
     const isi = (await tp.innerText(".modal")).replace(/\s+/g, " ");
     assert.match(isi, /Ya\/Tidak/);
     assert.match(isi, /Mungkin\/Mustahil/);

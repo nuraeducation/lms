@@ -405,14 +405,6 @@ function ambilBerkasEvaluasi(l, evaluasiId, kabar) {
   };
   return ambil(0);
 }
-function unduhBerkas(f) {
-  var a = document.createElement('a');
-  a.href = URL.createObjectURL(f);
-  a.download = f.name;
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
-}
 
 /**
  * Buka halaman file asli (PDF/foto). sumber = {nama, halaman, kanvas(no), potong(asal, nama, tepi)}.

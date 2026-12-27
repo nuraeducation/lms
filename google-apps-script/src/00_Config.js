@@ -5,7 +5,7 @@
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.15.0',
+  VERSI: '1.16.0',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 1500, // 25 menit; disegarkan tiap 10 menit (dbHangatkanCache_), langsung dibuang saat datanya berubah
@@ -58,8 +58,16 @@ var SKEMA = {
   Pertemuan: {
     kunci: 'id',
     // jenis: '' = pertemuan kelas, 'PTS' = Private Tutoring Session (kelasId kosong, siswaId & ptsId terisi)
-    kolom: ['id', 'slotId', 'kelasId', 'tanggal', 'mulai', 'selesai', 'mapel', 'trainerId', 'ruangId', 'status', 'sumber', 'terkunci', 'catatan', 'jurnal', 'diubahOleh', 'diubah', 'jenis', 'siswaId', 'ptsId'],
+    // sumber: OTOMATIS (pola mingguan), MANUAL, PTS, UNGGAHAN (dari file jadwal; unggahanId = baris UnggahanJadwal)
+    kolom: ['id', 'slotId', 'kelasId', 'tanggal', 'mulai', 'selesai', 'mapel', 'trainerId', 'ruangId', 'status', 'sumber', 'terkunci', 'catatan', 'jurnal', 'diubahOleh', 'diubah', 'jenis', 'siswaId', 'ptsId', 'unggahanId'],
     tipe: { tanggal: 'date', mulai: 'time', selesai: 'time', terkunci: 'bool', diubah: 'ts' },
+  },
+  // Riwayat file jadwal yang diunggah admin. cakupan = {kelasId: [dari, sampai]}: pada masa itu jadwal kelas mengikuti
+  // file ini, jadi pola mingguannya tidak membuat pertemuan. Lihat 20_JadwalUnggah.js.
+  UnggahanJadwal: {
+    kunci: 'id',
+    kolom: ['id', 'kunciKirim', 'namaFile', 'dari', 'sampai', 'cakupan', 'jumlah', 'notifIds', 'oleh', 'dibuat'],
+    tipe: { dari: 'date', sampai: 'date', cakupan: 'json', jumlah: 'num', notifIds: 'list', dibuat: 'ts' },
   },
   // Permintaan Private Tutoring Session dari siswa
   PTS: {
@@ -141,8 +149,8 @@ var SKEMA = {
     tipe: { jadwalKirim: 'ts', dikirim: 'ts', percobaan: 'num', dibuat: 'ts' },
   },
   /**
-   * Notifikasi di aplikasi. sasaran: SEMUA, PERAN (sasaranIds = peran), KELAS (sasaranIds = id kelas),
-   * PENGGUNA (sasaranIds = id pengguna). tampil = waktu notifikasi mulai terlihat (bisa dijadwalkan).
+   * Notifikasi di aplikasi. sasaran: SEMUA, PERAN (sasaranIds = peran), KELAS (sasaranIds = id kelas; siswa & trainernya),
+   * SISWA_KELAS (sasaranIds = id kelas; hanya siswanya), PENGGUNA (sasaranIds = id pengguna). tampil = waktu notifikasi mulai terlihat (bisa dijadwalkan).
    */
   Notifikasi: {
     kunci: 'id',
@@ -205,6 +213,7 @@ var PENGATURAN_DEFAULT = {
   notifPengingatAktif: { nilai: 'TRUE', ket: 'Kirim pengingat les otomatis (notifikasi aplikasi & HP) sebelum setiap pertemuan dimulai' },
   notifPengingatMenit: { nilai: '180', ket: 'Berapa menit sebelum pertemuan dimulai pengingat les dikirim (30–1440; 180 = 3 jam)' },
   notifPengingatTrainer: { nilai: 'TRUE', ket: 'Trainer pengajar pertemuan ikut menerima pengingat les' },
+  jadwalNamaLain: { nilai: '', ket: 'Diisi otomatis: penulisan nama di file jadwal yang pernah dipasangkan admin dengan kelas/trainer/ruang di LMS' },
   otomasiTerakhirMingguan: { nilai: '', ket: 'Diisi otomatis: waktu terakhir otomasi mingguan berjalan' },
   otomasiTerakhirHarian: { nilai: '', ket: 'Diisi otomatis: waktu terakhir otomasi harian berjalan' },
 };

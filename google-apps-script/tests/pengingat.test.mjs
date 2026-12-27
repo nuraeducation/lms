@@ -187,7 +187,8 @@ describe("Pengingat les otomatis", () => {
     const tanggal = nanti.slice(0, 10);
     const mulai = nanti.slice(11, 16);
     if (mulai < "22:00") {
-      const p = pertemuan({ kelasId: t.demo.kelas.kB, tanggal, mulai, selesai: "23:59", mapel: "Bahasa Inggris", trainerId: id.dimas });
+      // Tanpa ruang: pada jam tertentu semua ruang data contoh sudah terpakai.
+      const p = pertemuan({ kelasId: t.demo.kelas.kB, tanggal, mulai, selesai: "23:59", mapel: "Bahasa Inggris", trainerId: id.dimas, ruangId: "" });
       const r = ok(g.call("notif.pengingat.jalankan", t.admin, {}));
       assert.ok(r.dibuat >= 1);
       assert.equal(r.status.jadwal.find((x) => x.pertemuanId === p).status, "TERKIRIM");

@@ -15,7 +15,8 @@ var HARI = ['', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
 var DAY_MS = 24 * 60 * 60 * 1000;
 
 function logicIsDate_(s) {
-  return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !isNaN(logicDateMs_(s));
+  // 30 Februari digulirkan Date menjadi 2 Maret, jadi hasilnya dicocokkan lagi dengan teksnya.
+  return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && logicMsToDate_(logicDateMs_(s)) === s;
 }
 
 function logicIsTime_(s) {
@@ -87,6 +88,8 @@ function logicDateRange_(startDate, endDate) {
  * @param {string} p.startDate, p.endDate  Rentang (YYYY-MM-DD), inklusif
  * @param {string} p.rotationUnit 'MINGGUAN' (ganti ruang tiap minggu) | 'PERTEMUAN' (tiap pertemuan)
  * @param {boolean} p.reassign Rotasi ulang ruang untuk pertemuan otomatis yang belum dikunci
+ * @param {Object} [p.covered] {kelasId: [[dari, sampai], ...]}: masa yang jadwalnya berasal dari file unggahan;
+ *                            pola mingguan kelas itu tidak dipakai pada masa tersebut
  * @returns {{create: Array, update: Array, remove: Array, unassigned: Array}}
  */
 function logicPlanSchedule_(p) {
@@ -135,6 +138,9 @@ function logicPlanSchedule_(p) {
   };
 
   var inRange = function (m) { return m.tanggal >= p.startDate && m.tanggal <= p.endDate; };
+  var tercakup = function (kelasId, tanggal) {
+    return ((p.covered && p.covered[kelasId]) || []).some(function (x) { return tanggal >= x[0] && tanggal <= x[1]; });
+  };
   var existing = (p.existing || []).slice();
   var create = [];
   var update = [];
@@ -144,7 +150,7 @@ function logicPlanSchedule_(p) {
   existing.forEach(function (m) {
     if (!inRange(m) || m.terkunci || m.sumber !== 'OTOMATIS' || !m.slotId) return;
     var s = slotById[m.slotId];
-    if (!s || s.hari !== logicWeekday_(m.tanggal)) {
+    if (!s || s.hari !== logicWeekday_(m.tanggal) || tercakup(m.kelasId, m.tanggal)) {
       remove.push(m);
       return;
     }
@@ -168,7 +174,7 @@ function logicPlanSchedule_(p) {
   logicDateRange_(p.startDate, p.endDate).forEach(function (date) {
     var wd = logicWeekday_(date);
     slots.forEach(function (s) {
-      if (s.hari !== wd || have[s.id + '|' + date]) return;
+      if (s.hari !== wd || have[s.id + '|' + date] || tercakup(s.kelasId, date)) return;
       var r = rencanaSlot(s, date);
       create.push({
         slotId: s.id,
@@ -257,6 +263,20 @@ function logicCariPengampu_(daftar, mapel, jenjang) {
   var persis = cocok.filter(function (x) { return logicNormJenjang_(x.jenjang) && logicNormJenjang_(x.jenjang) === j; })[0];
   var umum = cocok.filter(function (x) { return !logicNormJenjang_(x.jenjang); })[0];
   return (persis || umum || {}).trainerId || '';
+}
+
+/**
+ * Mapel yang diajar trainer di jenjang itu menurut daftar pengampu ('' bila lebih dari satu kemungkinan).
+ * Dipakai bila file jadwal hanya memuat nama trainer.
+ */
+function logicMapelTrainer_(daftar, trainerId, jenjang) {
+  var j = logicNormJenjang_(jenjang);
+  var milik = (daftar || []).filter(function (x) { return trainerId && x.trainerId === trainerId && logicNormTeks_(x.mapel); });
+  var pilih = milik.filter(function (x) { return j && logicNormJenjang_(x.jenjang) === j; });
+  if (!pilih.length) pilih = milik.filter(function (x) { return !logicNormJenjang_(x.jenjang); });
+  if (!pilih.length) pilih = milik;
+  var beda = pilih.some(function (x) { return logicNormTeks_(x.mapel) !== logicNormTeks_(pilih[0].mapel); });
+  return pilih.length && !beda ? pilih[0].mapel : '';
 }
 
 /**
@@ -792,6 +812,16 @@ var BULAN_PANJANG = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Ju
 function logicTanggalPanjang_(dateStr) {
   var p = String(dateStr).split('-');
   return Number(p[2]) + ' ' + BULAN_PANJANG[Number(p[1]) - 1] + ' ' + p[0];
+}
+
+/** "10–23 Agustus 2026", "28 September – 11 Oktober 2026", "28 Desember 2026 – 10 Januari 2027". */
+function logicRentangTanggal_(a, b) {
+  if (a === b) return logicTanggalPanjang_(a);
+  var x = String(a).split('-');
+  var y = String(b).split('-');
+  if (x[0] !== y[0]) return logicTanggalPanjang_(a) + ' – ' + logicTanggalPanjang_(b);
+  if (x[1] !== y[1]) return Number(x[2]) + ' ' + BULAN_PANJANG[Number(x[1]) - 1] + ' – ' + logicTanggalPanjang_(b);
+  return Number(x[2]) + '–' + logicTanggalPanjang_(b);
 }
 
 /** Ganti {penanda} dalam templat dengan data. Penanda yang tidak dikenal dibiarkan apa adanya. */

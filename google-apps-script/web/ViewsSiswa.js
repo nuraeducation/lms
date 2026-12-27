@@ -2,13 +2,22 @@
  * Tampilan SISWA
  * ========================================================================= */
 
+/**
+ * Trainer dan catatan sebuah pertemuan. Trainer dari file jadwal yang belum punya akun ditulis server di awal catatannya
+ * ("Trainer: Nama · …"). Catatan sesi PTS hanya untuk trainernya.
+ */
+function trainerCatatan(m) {
+  var x = m.trainerNama ? null : /^Trainer: ([^·]+)(?:· )?([\s\S]*)$/.exec(m.catatan || '');
+  return { trainer: x ? x[1].trim() : m.trainerNama || '', catatan: m.jenis === 'PTS' ? '' : x ? x[2] : m.catatan || '' };
+}
 function itemPertemuanHtml(m, opts) {
   opts = opts || {};
   var p = m.tanggal.split('-');
+  var t = trainerCatatan(m);
   return '<li><div class="datebox"><span>' + HARI_PENDEK[new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay()] + '</span><b>' + Number(p[2]) + '</b><span>' + BULAN[+p[1] - 1] + '</span></div>' +
     '<div class="grow"><b>' + esc(m.mapel || 'Pertemuan') + '</b> ' + (m.jenis === 'PTS' ? '<span class="badge b-accent">PTS</span> ' : '') + '<span class="muted">· ' + esc(m.kelasNama) + '</span>' +
     '<div class="muted small">' + esc(m.mulai) + '–' + esc(m.selesai) + ' · ' + (m.ruangNama ? '📍 <b>' + esc(m.ruangNama) + '</b>' : 'Ruang belum ditentukan') +
-    (m.trainerNama ? ' · ' + esc(m.trainerNama) : '') + '</div>' + (m.status === 'BATAL' && m.catatan ? '<div class="small" style="color:var(--danger)">' + esc(m.catatan) + '</div>' : '') + '</div>' +
+    (t.trainer ? ' · ' + esc(t.trainer) : '') + '</div>' + (m.status === 'BATAL' ? (m.catatan ? '<div class="small" style="color:var(--danger)">' + esc(m.catatan) + '</div>' : '') : t.catatan ? '<div class="muted small">📝 ' + esc(t.catatan) + '</div>' : '') + '</div>' +
     '<div class="actions">' + (m.status !== 'TERJADWAL' ? badgeStatus(m.status) : '') + (opts.ekstra ? opts.ekstra(m) : '') + '</div></li>';
 }
 
@@ -1237,6 +1246,44 @@ function kelompokkanPerTanggal(list) {
   return out;
 }
 
+/* ---------- Tabel jadwal bersusunan cetakan aSc TimeTables: kolom = pekan + jam, baris = Senin–Minggu ---------- */
+/** '2026-08-10' → '10-16 Agustus 2026'. */
+function fmtPekanPanjang(senin) {
+  var a = senin.split('-').map(Number);
+  var b = tambahHari(senin, 6).split('-').map(Number);
+  var akhir = b[2] + ' ' + BULAN_PANJANG[b[1] - 1] + ' ' + b[0];
+  return a[1] === b[1] ? a[2] + '-' + akhir : a[2] + ' ' + BULAN_PANJANG[a[1] - 1] + (a[0] === b[0] ? '' : ' ' + a[0]) + ' - ' + akhir;
+}
+var WARNA_JADWAL = ['#8b5cf6', '#06b6d4', '#ec4899', '#84a336', '#eab308', '#22c55e', '#f97316', '#3b82f6', '#ef4444', '#14b8a6', '#a16207', '#64748b'];
+/** Pemberi warna garis tepi: satu trainer satu warna, sesuai urutan kemunculannya. */
+function pewarnaJadwal() {
+  var warna = {};
+  var n = 0;
+  return function (nama) {
+    var k = String(nama || '').toLowerCase();
+    if (!k) return 'var(--line)';
+    if (!warna[k]) warna[k] = WARNA_JADWAL[n++ % WARNA_JADWAL.length];
+    return warna[k];
+  };
+}
+/** list = [{tanggal, mulai, selesai, …}] satu kelas (atau satu siswa); sel(m) → HTML satu pertemuan di dalam tabel. */
+function tabelJadwalHtml(list, sel) {
+  var kolom = {};
+  list.forEach(function (m) {
+    var senin = seninDari(m.tanggal);
+    var k = kolom[senin + '|' + m.mulai + '|' + m.selesai] = kolom[senin + '|' + m.mulai + '|' + m.selesai] || { senin: senin, jam: m.mulai + ' - ' + m.selesai, hari: {} };
+    var h = 1;
+    while (tambahHari(senin, h - 1) !== m.tanggal) h++;
+    (k.hari[h] = k.hari[h] || []).push(m);
+  });
+  var urut = Object.keys(kolom).sort().map(function (k) { return kolom[k]; });
+  return '<div class="kisi-wrap"><table class="kisi"><thead><tr><th></th>' + urut.map(function (k) { return '<th scope="col">' + fmtPekanPanjang(k.senin) + '<br>' + esc(k.jam) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+    [1, 2, 3, 4, 5, 6, 7].map(function (h) {
+      var ada = urut.some(function (k) { return k.hari[h]; });
+      return '<tr' + (ada ? '' : ' class="sepi"') + '><th scope="row">' + HARI_PANJANG[h] + '</th>' + urut.map(function (k) { return '<td>' + (k.hari[h] || []).map(sel).join('') + '</td>'; }).join('') + '</tr>';
+    }).join('') + '</tbody></table></div>';
+}
+
 VIEWS['SISWA:jadwal'] = {
   baca: function () { return [['siswa.jadwal']]; },
   render: function (el) {
@@ -1252,15 +1299,28 @@ VIEWS['SISWA:jadwal'] = {
             }).join('') + '</ul></div></div>';
         }).join('');
       };
+      // Tabel dimulai dari pekan ini, termasuk hari yang sudah lewat, agar susunannya sama dengan jadwal cetak.
+      var warna = pewarnaJadwal();
+      var tabel = list.filter(function (m) { return m.tanggal >= seninDari(hari); });
+      var banyakKelas = tabel.some(function (m) { return m.kelasId && tabel.some(function (x) { return x.kelasId && x.kelasId !== m.kelasId; }); });
+      var sel = function (m) {
+        var batal = m.status === 'BATAL';
+        var t = trainerCatatan(m);
+        return '<div class="kisi-sel' + (batal ? ' batal' : m.tanggal < hari ? ' lewat' : '') + '" style="border-left-color:' + warna(t.trainer) + '"><i>' + +m.tanggal.slice(8) + '/' + +m.tanggal.slice(5, 7) + '</i><b>' + esc(t.trainer || (m.jenis === 'PTS' ? 'PTS' : 'Trainer menyusul')) + '</b>' +
+          (m.mapel ? '<span>' + esc(m.mapel) + (m.jenis === 'PTS' ? ' (PTS)' : '') + '</span>' : '') + (banyakKelas && m.kelasId ? '<span class="muted">' + esc(m.kelasNama) + '</span>' : '') +
+          (batal ? '<em>Dibatalkan</em>' : (m.ruangNama ? '<span class="muted">📍 ' + esc(m.ruangNama) + '</span>' : '') + (t.catatan ? '<span class="muted">' + esc(t.catatan) + '</span>' : '')) + '</div>';
+      };
       el.innerHTML = pageHead('Jadwal Pertemuan', 'Ruang dapat berganti setiap minggu — selalu cek jadwal sebelum datang.') +
-        '<div class="tabs"><button class="active" data-tab="depan">Mendatang (' + depan.length + ')</button><button data-tab="lalu">Riwayat & presensi (' + lalu.length + ')</button></div>' +
+        '<div class="tabs"><button class="active" data-tab="depan">Mendatang (' + depan.length + ')</button><button data-tab="tabel">Tabel</button><button data-tab="lalu">Riwayat & presensi (' + lalu.length + ')</button></div>' +
         '<div id="tab-depan">' + (depan.length ? blok(depan) : '<div class="card">' + kosongHtml('Belum ada jadwal.') + '</div>') + '</div>' +
+        '<div id="tab-tabel" class="hidden"><div class="card">' + (tabel.length ? '<div class="card-body">' + tabelJadwalHtml(tabel, sel) + '</div>' : kosongHtml('Belum ada jadwal.')) + '</div></div>' +
         '<div id="tab-lalu" class="hidden">' + (lalu.length ? blok(lalu) : '<div class="card">' + kosongHtml('Belum ada riwayat pertemuan.') + '</div>') + '</div>';
       $all('[data-tab]', el).forEach(function (b) {
         b.onclick = function () {
-          $all('[data-tab]', el).forEach(function (x) { x.classList.toggle('active', x === b); });
-          $('#tab-depan', el).classList.toggle('hidden', b.dataset.tab !== 'depan');
-          $('#tab-lalu', el).classList.toggle('hidden', b.dataset.tab !== 'lalu');
+          $all('[data-tab]', el).forEach(function (x) {
+            x.classList.toggle('active', x === b);
+            $('#tab-' + x.dataset.tab, el).classList.toggle('hidden', x !== b);
+          });
         };
       });
     });

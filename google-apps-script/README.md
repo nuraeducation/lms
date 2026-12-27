@@ -28,6 +28,7 @@ Keduanya gratis: tidak perlu sewa server, domain, atau hosting. Siswa cukup memb
 **Siswa**
 - Login dengan username & kata sandi dari admin (tidak perlu akun Google)
 - Beranda: jadwal 7 hari ke depan (termasuk ruang), evaluasi aktif, materi terbaru, rata-rata nilai
+- Jadwal lengkap sebagai daftar atau **tabel** (hari × pekan & jam) seperti jadwal cetak
 - Materi kapan saja: **file jenis apa pun** (PDF, Word, Excel, PowerPoint, gambar, audio, video, ZIP, GeoGebra, dll.), video YouTube/Google Drive langsung diputar, dan bacaan
 - Kuis berwaktu dengan hitung mundur, jawaban tersimpan sementara di perangkat, terkumpul otomatis saat waktu habis. Lampiran soal (gambar, audio *listening*, PDF) tampil di dalam soal. Soal esai dapat dijawab dengan **mengunggah file** (mis. foto jawaban tulisan tangan)
 - Tugas / latihan soal: buka file lampiran dari trainer, lalu jawab dengan teks, tautan, atau unggah file
@@ -52,6 +53,7 @@ Keduanya gratis: tidak perlu sewa server, domain, atau hosting. Siswa cukup memb
 - Kelola **siswa, trainer, admin**: tambah, ubah, reset sandi, nonaktifkan, hapus permanen, **impor massal** dari Excel/Sheets
 - Kelola **kelas** (trainer pengampu, anggota, mapel bergiliran) dan **ruang** (kapasitas, urutan prioritas, ruang **utama/cadangan**)
 - **Jadwal & rotasi ruang otomatis** (lihat di bawah) dengan deteksi bentrok, **mapel bergiliran** untuk kelas reguler, dan **pengampu mapel** (trainer dipilih otomatis per mapel & jenjang)
+- **Unggah jadwal dari Excel**: jadwal yang disusun di **aSc TimeTables** diunggah sekali, lalu setiap siswa otomatis menerima jadwal kelasnya (lihat [Unggah jadwal dari Excel](#unggah-jadwal-dari-excel-asc-timetables))
 - **Request PTS**: tinjau permintaan siswa, jadwalkan (trainer & ruang dapat dipilih otomatis, bentrok diperiksa) atau tolak dengan alasan, dan kabari siswa lewat WhatsApp pribadi
 - Tombol **Isi data awal Nura** untuk mengisi trainer, ruang, dan pengampu Nura Education sekali klik
 - **Pengingat jadwal tatap muka ke grup WhatsApp kelas** — otomatis & manual (lihat di bawah)
@@ -134,6 +136,52 @@ Trainer pertemuan otomatis diambil dari tabel ini, sesuai mapel dan jenjang kela
 - tabel pengampu di atas.
 
 Tombol ini aman diklik ulang. Ruang, trainer (dicocokkan dari username atau nama tanpa sapaan Mr./Ms.), dan pengampu yang sudah ada tidak digandakan.
+
+## Unggah jadwal dari Excel (aSc TimeTables)
+
+Sejak versi 1.16, jadwal yang disusun di **aSc TimeTables** cukup diunggah sekali oleh admin. Pertemuannya masuk ke LMS, dan **setiap siswa otomatis menerima jadwal kelasnya sendiri**, di aplikasi dan sebagai notifikasi HP. [Pengingat 3 jam sebelum kelas](#pengingat-les-otomatis-3-jam-sebelum-kelas) ikut berjalan untuk pertemuan itu.
+
+1. Buka menu **Unggah Jadwal**, lalu **Pilih file**. Boleh beberapa file sekaligus, misalnya satu file per kelas.
+2. Periksa hasil bacanya. Tabel tiap kelas bersusunan sama dengan cetakan aSc.
+   - **Pekan pertama**: bila tanggal di file sudah lewat, pilih *Pekan ini*, *Pekan depan*, atau tanggal lain. Seluruh jadwal ikut bergeser; hari dan urutan pekannya tetap.
+   - **Pastikan nama berikut**: nama kelas, trainer, atau ruang yang ditulis berbeda dengan di LMS (mis. *Bu Wahyu* untuk *Ms. Wahyuni*). Pilihan ini diingat untuk file berikutnya. Kelas yang belum ada dapat langsung dibuat; trainer yang belum punya akun tetap tampil dengan namanya.
+   - Ketuk sebuah pertemuan untuk mengganti trainer, jam, mapel, atau ruangnya, atau untuk menghapusnya. **+ Tambah pertemuan** ada di bawah setiap tabel.
+   - Bentrok trainer, bentrok kelas, dan kekurangan ruang ditampilkan sebelum jadwal disimpan.
+3. Di kotak **Pemberitahuan otomatis**, lihat contoh pesannya dan kelas yang akan dikabari. Bila perlu: kirim juga jadwal mengajar ke trainer, teruskan ke grup [WhatsApp](#pengingat-jadwal-ke-grup-whatsapp) kelas, tambahkan pesan, atau jadwalkan waktu kirimnya.
+4. Ketuk **Simpan & kirim**.
+
+Contoh yang diterima siswa:
+
+> 🗓️ **Jadwal belajar 4–17 Januari 2027 — X IPA 1**  
+> 📅 Pekan 4–10 Januari 2027  
+> • Selasa 5/1 · 19:00–20:30 · Matematika · Mr. Asmar · 📍 Ruang 1  
+> • Kamis 7/1 · 19:00–20:30 · Fisika · Mr. Miswar · 📍 Ruang 1
+>
+> 📅 Pekan 11–17 Januari 2027  
+> • Selasa 12/1 · 19:00–20:30 · Matematika · Mr. Asmar · 📍 Ruang 4  
+> …
+>
+> ⏰ Pengingat dikirim 3 jam sebelum setiap pertemuan dimulai.
+
+Jadwal yang sama tampil di menu **Jadwal** siswa, dan sebagai tabel di **Jadwal → Tabel**.
+
+### File jadwal yang dapat dibaca
+
+| File | Cara mendapatkannya |
+|---|---|
+| Excel `.xls` dari aSc | di **Online timetables** aSc pilih jadwalnya, lalu **Export → XLS** ([petunjuk aSc](https://help.asctimetables.com/text.php?id=985)). Unggah apa adanya, tidak perlu disimpan ulang di Excel |
+| PDF cetakan aSc | cetak jadwal kelas ke printer PDF. PDF hasil scan atau foto tidak dapat dibaca di menu ini |
+| Contoh Excel dari LMS | **Unduh contoh Excel**: satu lembar untuk setiap kelas, pekan dan jamnya sudah terisi. Tulis nama trainer pada hari dan jamnya, lalu unggah |
+| `.xlsx`, `.xls`, `.ods`, atau `.csv` lain | tabel berisi hari, pekan atau tanggal, jam, dan nama trainer; juga rekap semua kelas, jadwal per trainer, atau daftar berkolom *Kelas, Tanggal, Jam, Trainer* |
+
+Di dalam sel cukup nama trainer. Mata pelajaran dan ruang boleh ditulis di bawahnya. Mapel yang tidak ditulis diambil dari [pengampu mapel](#pengampu-mapel-trainer-otomatis), dan ruang yang tidak ditulis dipilih bergiliran tanpa bentrok. File tanpa tanggal (hanya hari dan jam) juga bisa: LMS menanyakan mulai pekan mana dan berlaku berapa lama.
+
+### Jadwal berubah: unggah lagi
+
+- Jadwal dari file menggantikan [pola mingguan](#jadwal--rotasi-ruang-otomatis--manual) dan file sebelumnya **untuk kelas dan pekan yang ada di file itu**. Kelas lain dan pekan lain tidak berubah.
+- Saat file yang diperbarui diunggah lagi, LMS membandingkannya dengan jadwal yang ada. **Hanya kelas yang jadwalnya berubah yang dikabari**, lengkap dengan perubahannya: *Baru*, *Berubah … (semula …)*, atau *Ditiadakan*.
+- Pertemuan yang pernah Anda ubah di **Jadwal & Rotasi** (terkunci 🔒), tambahkan sendiri, atau batalkan, dan yang sudah berisi presensi, **dipertahankan**. Bila isi file yang benar, centang **Ikuti isi file untuk pertemuan ini**.
+- **Jadwal yang sudah diunggah** mencatat setiap unggahan dan berapa siswa yang sudah melihat pemberitahuannya. **Kirim ulang** mengirim jadwal saat ini sekali lagi. **Hapus** membatalkan unggahan: pertemuannya yang belum berlangsung dihapus, pemberitahuannya ditarik, dan pola mingguan berlaku lagi.
 
 ## Request PTS (Private Tutoring Session)
 
@@ -386,7 +434,7 @@ Tab **Terkirim** menampilkan jumlah penerima yang sudah melihat (*Dilihat 12/30*
 | Trainer/admin menyimpan, menerbitkan, atau menyalin materi dengan centang **🔔 Beri tahu siswa** | siswa & trainer lain di kelas materi itu |
 | Siswa mengajukan PTS | semua admin |
 | Admin menjadwalkan, mengubah, menolak, atau membatalkan PTS | siswa yang meminta dan trainer PTS (termasuk trainer lama bila diganti) |
-
+| Admin [mengunggah jadwal](#unggah-jadwal-dari-excel-asc-timetables) dengan centang **Kirim jadwal ke siswa** | siswa di setiap kelas yang jadwalnya baru atau berubah; trainer bila dicentang |
 | Pertemuan kelas/PTS akan dimulai dalam 3 jam ([pengingat les](#pengingat-les-otomatis-3-jam-sebelum-kelas)) | siswa kelas itu (atau siswa PTS) & trainer pengajarnya |
 
 Bagi pengguna baru, notifikasi yang dikirim sebelum akunnya dibuat tidak dihitung sebagai pesan baru. Notifikasi dihapus otomatis setelah 90 hari (dapat diubah menjadi 30–365 hari di **Pengaturan & Otomasi → Notifikasi**).
@@ -395,10 +443,10 @@ Bagi pengguna baru, notifikasi yang dikirim sebelum akunnya dibuat tidak dihitun
 
 Sejak versi 1.10, setiap pertemuan diingatkan otomatis lewat notifikasi aplikasi **3 jam sebelum dimulai**. Contoh yang diterima siswa:
 
-> ⏰ **Pengingat les hari ini pukul 16:00 — X IPA 1**
-> Kelas X IPA 1 dimulai 3 jam lagi (hari ini, pukul 16:00).
-> • 16:00–17:30 · Matematika
->    📍 Ruang 1 (Lantai 2) · 👤 Mr. Miswar
+> ⏰ **Pengingat les hari ini pukul 16:00 — X IPA 1**  
+> Kelas X IPA 1 dimulai 3 jam lagi (hari ini, pukul 16:00).  
+> • 16:00–17:30 · Matematika  
+>    📍 Ruang 1 (Lantai 2) · 👤 Mr. Miswar  
 >    📝 Bawa kalkulator
 >
 > Mohon hadir tepat waktu dan membawa perlengkapan belajar.
@@ -581,6 +629,14 @@ Tidak perlu dilakukan bila [pembaruan otomatis](#pembaruan-otomatis-sekali-atur-
 1. Klik **Isi data awal Nura**. Bila ruang/trainer Nura sudah dibuat manual, data itu dipakai, tidak digandakan, dan Ruang 2 ditandai cadangan.
 2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
 3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
+
+**Versi 1.16.0**: [jadwal dari aSc TimeTables cukup diunggah, siswa langsung dikabari](#unggah-jadwal-dari-excel-asc-timetables).
+- **Menu admin Unggah Jadwal** membaca Excel, PDF cetakan, atau CSV; mencocokkan nama kelas, trainer, dan ruang; memilihkan ruang; dan memperlihatkan bentrok serta isi pemberitahuannya sebelum disimpan.
+- **Setiap siswa menerima jadwal kelasnya sendiri.** Unggahan berikutnya hanya mengabari kelas yang jadwalnya berubah, beserta perubahannya.
+- **Jadwal → Tabel** di akun siswa menampilkan jadwal seperti cetakannya.
+- **Templat Word soal** dan contoh Excel jadwal kini juga dapat diunduh dari dalam aplikasi Android.
+
+Tab *UnggahanJadwal* dan satu kolom baru di tab *Pertemuan* dibuat otomatis. Tidak ada izin baru, dan aplikasi tidak perlu dipasang ulang.
 
 **Versi 1.15.0**: [tampilan dan server terpisah sepenuhnya](#tampilan-di-github-pages), dan aplikasi [jauh lebih cepat menanggapi](#agar-cepat-menanggapi).
 - **Server hanya `Kode.gs`.** `Index.html` tidak lagi ada di Apps Script. Alamat `script.google.com/…/exec` yang dibuka di browser kini menampilkan tombol menuju LMS di GitHub; pengguna yang selama ini membuka LMS lewat alamat itu perlu login sekali lagi di sana.
@@ -874,6 +930,7 @@ src/                SERVER (Apps Script), disusun menjadi satu file dist/Kode.gs
   17_UnggahBertahap.js unggahan file tanpa batas ukuran: potongan 8 MB langsung ke Google Drive (resumable upload)
   18_Push.js        notifikasi push (Web Push): kunci VAPID & tanda tangan ES256 (P-256) di Apps Script, langganan per perangkat, pengiriman
   19_PushEnkripsi.js enkripsi isi push untuk setiap perangkat (RFC 8291: ECDH P-256, HKDF, AES-128-GCM)
+  20_JadwalUnggah.js jadwal dari file: pembandingan dengan jadwal yang ada, ruang & bentrok, pemberitahuan per kelas, riwayat
 web/                TAMPILAN (GitHub Pages), ES5 agar tetap berjalan di HP lama
   index.html        rangka halaman & layar pembuka           Styles.css   seluruh gaya
   Data.js           jalur ke server: menggabung permintaan, simpanan di perangkat, persiapan menu
@@ -884,9 +941,12 @@ web/                TAMPILAN (GitHub Pages), ES5 agar tetap berjalan di HP lama
   ImporSoal.js      pembaca file soal di browser (Word .docx, Excel, CSV, teks) & pengurai soal otomatis, templat Word
   BacaPdf.js        pembaca PDF di browser (pdf.js): baris, kolom, rumus, tabel, warna, potongan gambar
   BacaDoc.js        pembaca Word lama (.doc) di browser
+  BacaJadwal.js     pengenal isi file jadwal (aSc TimeTables dan bentuk lain): pekan, tanggal, hari, jam, kelas, trainer
+  FileJadwal.js     pembuka file jadwal (.xlsx, .xls, .ods, .csv, HTML/XML, PDF) dan penyusun contoh Excel
+  ViewsUnggah.js    halaman admin Unggah Jadwal
   EditorSoal.js     kartu soal di editor: alat rumus & gambar, potong dari file asli, isi kunci sekaligus, tampilan siswa
 tools/build.mjs     menyusun dist/ (Kode.gs untuk Apps Script)
-tools/halaman.mjs   susunan bagian tampilan: inti (semua orang), trainer, admin, soal (diunduh saat dibutuhkan)
+tools/halaman.mjs   susunan bagian tampilan: inti (semua orang), trainer, admin, soal, jadwal (diunduh saat dibutuhkan)
 pasang.sh           pengaturan awal pembaruan otomatis (dijalankan sekali di Google Cloud Shell)
 tools/siapkan-otomatis.mjs langkah-langkah pengaturan awal: izin Google (clasp), pilih proyek, perbarui server, secret GitHub
 tools/pasang-server.mjs memperbarui server lewat Apps Script API: cadangan, versi baru di alamat yang sama, pemeriksaan, pengembalian
@@ -910,7 +970,7 @@ ios/                aplikasi iPhone (Swift, WKWebView; proyek XcodeGen project.y
 ../.github/workflows/kecepatan.yml alur kerja pengukuran kecepatan server & halaman
 ../.github/workflows/ios.yml      alur kerja aplikasi iPhone: uji di simulator, unggah ke TestFlight bila akun Apple terhubung
 sim/                tiruan Google untuk browser, worker server, data simulasi Nura, panel simulasi
-tests/              harness Google tiruan, tes logika, API, bundel, dan E2E Playwright; contoh file soal di tests/berkas/
+tests/              harness Google tiruan, tes logika, API, bundel, dan E2E Playwright; contoh file soal & jadwal di tests/berkas/
 ```
 
 ### Menjalankan tes & pratinjau lokal (Node.js 20+)
@@ -938,6 +998,7 @@ Pratinjau lokal menyajikan situs GitHub Pages yang sama dan menjalankan kode ser
 - **Kuota Google (akun gratis)**: sekitar 30 eksekusi bersamaan per pemilik skrip, waktu pemicu total ±90 menit/hari (pemicu 10 menit dan pemicu tepat waktu untuk pengingat les, pesan terjadwal & WhatsApp memakai sebagian kecil kuota ini), dan ±20.000 panggilan layanan eksternal per hari. Cocok untuk lembaga hingga ratusan siswa. Bila pada jam sibuk muncul pesan "Server sedang sibuk", minta pengguna mencoba lagi beberapa detik kemudian. Untuk ribuan pengguna aktif bersamaan, gunakan versi Next.js di root repositori.
 - **Ujian CBT**: jawaban yang sedang dikerjakan disimpan sementara di *CacheService* (cepat, tanpa antre kunci Spreadsheet) dan ditulis ke tab *Jawaban* setiap ±4 menit, saat pelanggaran, saat pindah bagian, dan saat selesai. Waktu dihitung oleh server, sehingga mengubah jam HP tidak menambah waktu. Kunci jawaban tidak dikirim ke HP siswa sebelum ujian selesai (dan hanya bila diizinkan). Untuk ujian serentak besar (di atas ±100 siswa sekaligus), bagi menjadi beberapa sesi dengan **Dibuka mulai** berbeda agar kuota eksekusi Google tidak penuh.
 - **CBT otomatis dari file soal**: PDF hasil ketikan, Word, dan Excel dibaca seluruhnya di browser. Hanya halaman hasil scan, foto, dan ODT/RTF yang dikirim ke Google Drive akun pemasang untuk dibaca, lalu dokumen sementaranya langsung dihapus. File soal asli disimpan di Google Drive tanpa tautan berbagi dan hanya dapat dibuka staf lewat LMS. Gambar soal dibagikan seperti file materi. Pembacaan otomatis tetap perlu diperiksa sebelum diterbitkan, terutama soal bertanda kuning dan hasil OCR.
+- **Unggah jadwal**: file dibaca di browser dan tidak disimpan; yang dikirim ke server hanya daftar pertemuannya. Sekali unggah paling banyak 1.500 pertemuan dalam rentang ±200 hari (satu semester).
 - **Notifikasi** disimpan di tab *Notifikasi* (satu baris per pesan) dan *NotifDibaca* (kapan terakhir tiap pengguna membuka menu Notifikasi). Penerima ditentukan saat pesan dibaca, jadi siswa yang pindah kelas langsung mengikuti notifikasi kelas barunya. Aplikasi Android menyimpan token sesi dan kunci pembuka push di penyimpanan pribadi aplikasi, dan menghapusnya saat pengguna keluar. Isi notifikasi tampil di layar kunci HP sesuai setelan HP masing-masing, jadi jangan kirim data rahasia lewat notifikasi.
 - **Notifikasi push**: server mengirim push lewat layanan push Apple, Google, Mozilla, dan Microsoft ke alamat langganan yang tercatat di tab *LanggananPush*. Isi pesan dienkripsi dengan kunci perangkat penerima (RFC 8291), jadi layanan itu tidak dapat membacanya. Server hanya mau mengirim ke alamat layanan push resmi tersebut. Kunci privat VAPID disimpan di *Properti skrip* (`PUSH_VAPID`), tidak di Spreadsheet atau repositori; bila terhapus, server membuat kunci baru dan setiap perangkat perlu mengaktifkan ulang notifikasi push. Untuk push tanpa isi, browser & iPhone menyimpan token sesinya di penyimpanan browser (IndexedDB) situs GitHub Pages; token itu dihapus saat pengguna keluar atau mematikan notifikasi push.
 - **Akun Google Workspace for Education** kadang membatasi opsi "Anyone" menjadi "Siapa saja di domain". Hubungi admin Workspace bila siswa tidak bisa membuka tautan.

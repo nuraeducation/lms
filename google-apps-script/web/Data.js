@@ -27,10 +27,10 @@ var AKSI_BACA = {
   'trainer.beranda': 3, 'trainer.kelas': 1, 'trainer.materi': 2, 'trainer.evaluasi': 2, 'trainer.jadwal': 3, 'trainer.rekap': 1,
   'trainer.evaluasi.detail': 0, 'trainer.evaluasi.hasil': 1, 'trainer.jawaban.detail': 0, 'trainer.presensi': 0, 'trainer.cbt.pantau': 0,
   'admin.beranda': 3, 'admin.pengguna': 1, 'admin.kelas': 1, 'admin.ruang': 1, 'admin.pengampu': 1, 'admin.pts': 1, 'admin.pola': 1,
-  'admin.pertemuan': 1, 'admin.pengaturan': 0, 'admin.log': 0, 'admin.wa': 0,
+  'admin.pertemuan': 1, 'admin.unggahan': 1, 'admin.pengaturan': 0, 'admin.log': 0, 'admin.wa': 0,
 };
 /** Aksi bukan-baca yang tidak mengubah isi halaman lain: simpanan tetap berlaku dan tidak ada data yang perlu dibawa pulang. */
-var AKSI_RINGAN = /^(auth\.|file\.|push\.|siswa\.cbt\.simpan$|notif\.dibaca$|trainer\.soal\.|trainer\.evaluasi\.(berkas|ekspor)$|trainer\.rekap\.ekspor$|admin\.wa\.(grup|pratinjau|tes)$)/;
+var AKSI_RINGAN = /^(auth\.|file\.|push\.|siswa\.cbt\.simpan$|notif\.dibaca$|trainer\.soal\.|trainer\.evaluasi\.(berkas|ekspor)$|trainer\.rekap\.ekspor$|admin\.unggahan\.periksa$|admin\.wa\.(grup|pratinjau|tes)$)/;
 
 var KUNCI_SIMPAN = 'nura_lms_simpan'; // localStorage: akun, info LMS, dan isi halaman terakhir
 var MAKS_PAKET = 15; // sama dengan server

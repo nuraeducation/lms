@@ -20,7 +20,7 @@ try { S.token = localStorage.getItem(KUNCI_TOKEN) || ''; } catch (e) { S.token =
  * Apps Script baru ikut berubah setelah admin menempel kode baru DAN menerapkan versi baru.
  * Nilai ini harus sama dengan package.json & APP.VERSI (diperiksa tes bundel).
  */
-var VERSI_TAMPILAN = '1.15.0';
+var VERSI_TAMPILAN = '1.16.0';
 
 /** Bandingkan dua versi "1.8.0": hasil -1, 0, atau 1. */
 function bandingVersi(a, b) {
@@ -54,6 +54,7 @@ var FITUR_TAMBAHAN = [
   ['1.13.0', 'soal CBT dengan banyak gambar, tombol "Jadikan CBT" untuk file soal yang sudah diunggah, dan penyimpanan file asli soal khusus staf'],
   ['1.14.0', 'soal pernyataan dengan pilihan selain Benar/Salah (mis. Ya/Tidak atau Sesuai/Tidak sesuai)'],
   ['1.15.0', 'membuka, menyimpan, dan berpindah menu dengan satu permintaan ke server (lebih cepat)'],
+  ['1.16.0', 'unggah jadwal dari Excel aSc TimeTables dengan pemberitahuan otomatis ke siswa'],
 ];
 /** Versi server terendah agar LMS berjalan normal dengan tampilan ini (perubahan tampilan saja tidak menuntut server baru). */
 var SERVER_MINIMAL = FITUR_VERSI[FITUR_VERSI.length - 1][0];
@@ -175,6 +176,7 @@ function $(sel, root) { return (root || document).querySelector(sel); }
 function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
 
 var BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+var BULAN_PANJANG = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 var HARI_PENDEK = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
 var HARI_PANJANG = ['', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu'];
 
@@ -484,6 +486,27 @@ function pasangUnggahBanyak(input, untuk, evaluasiId, selesai, opts) {
   };
 }
 
+/** Simpan file buatan halaman ini ke perangkat. */
+function unduhBerkas(f) {
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(f);
+  a.download = f.name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}
+/**
+ * Aplikasi Android tidak dapat menyimpan file buatan halaman. File contoh juga tersedia sebagai berkas biasa di situs
+ * (dibuat tools/build-pages.mjs) dan di sana diunduh lewat browser HP. false = bukan aplikasi Android.
+ */
+function unduhDariSitus(nama) {
+  if (!window.NuraHP) return false;
+  S.mengunduh = true; // halaman ini tidak ditinggalkan, jadi jangan tanyakan perubahan yang belum disimpan
+  setTimeout(function () { S.mengunduh = false; }, 2000);
+  location.href = nama;
+  return true;
+}
+
 /* ---------------------------------------------------------------- Ikon */
 var IKON = {
   home: '<path d="M3 10.5 12 3l9 7.5V21a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>',
@@ -507,6 +530,7 @@ var IKON = {
   alert: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
   sheet: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>',
+  unggah: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/>',
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   kirim: '<path d="m22 2-7 20-4-9-9-4z"/><path d="M22 2 11 13"/>',
   hp: '<rect x="6" y="2" width="12" height="20" rx="2"/><path d="M12 6v8M9 11l3 3 3-3M11 18h2"/>',
@@ -673,6 +697,7 @@ var NAV = {
     { r: 'kelas', t: 'Kelas', i: 'layers' },
     { r: 'ruang', t: 'Ruang', i: 'door' },
     { r: 'jadwal', t: 'Jadwal & Rotasi', i: 'cal' },
+    { r: 'unggah-jadwal', t: 'Unggah Jadwal', i: 'unggah' },
     { r: 'pts', t: 'Request PTS', i: 'tutor' },
     { g: 'Pembelajaran' },
     { r: 'materi', t: 'Materi', i: 'book' },
@@ -729,7 +754,7 @@ function jagaRiwayat(tujuan, dorong, ganti) {
   return true;
 }
 window.addEventListener('beforeunload', function (e) {
-  if (S.jaga && S.jaga()) { e.preventDefault(); e.returnValue = ''; }
+  if (S.jaga && S.jaga() && !S.mengunduh) { e.preventDefault(); e.returnValue = ''; }
 });
 
 function go(name, params, gantiRiwayat) {
@@ -825,7 +850,8 @@ function tutupMenu() {
 var BAGIAN_DIMUAT = {};
 function bagianUntuk(peran, nama) {
   var b = peran === 'ADMIN' ? ['trainer', 'admin'] : peran === 'TRAINER' ? ['trainer'] : [];
-  return nama === 'evaluasi-edit' && peran !== 'SISWA' ? b.concat('soal') : b;
+  if (nama === 'evaluasi-edit' && peran !== 'SISWA') return b.concat('soal');
+  return nama === 'unggah-jadwal' && peran === 'ADMIN' ? b.concat('jadwal') : b;
 }
 function bagianSiap(nama) {
   return !(window.NURA_ASET && window.NURA_ASET[nama]) || !!(BAGIAN_DIMUAT[nama] && BAGIAN_DIMUAT[nama].siap);
