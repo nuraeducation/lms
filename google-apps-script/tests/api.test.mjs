@@ -36,7 +36,7 @@ describe("Nura LMS — API server (Apps Script tiruan)", () => {
     const publik = Object.keys(g.ctx)
       .filter((k) => typeof g.ctx[k] === "function" && !k.endsWith("_"))
       .sort();
-    assert.deepEqual(publik, ["api", "cekVersi", "doGet", "doPost", "include", "menuBuatJadwal", "menuPemeliharaan", "menuRotasiUlang", "menuSandiAdmin", "menuTautan", "menuWhatsApp", "onEdit", "onOpen", "otomasiHarian", "otomasiMingguan", "otomasiPengingat", "otomasiTepatWaktu", "otomasiWhatsApp", "setup"]);
+    assert.deepEqual(publik, ["api", "cekVersi", "doGet", "doPost", "menuBuatJadwal", "menuPemeliharaan", "menuRotasiUlang", "menuSandiAdmin", "menuTautan", "menuWhatsApp", "onEdit", "onOpen", "otomasiHarian", "otomasiMingguan", "otomasiPengingat", "otomasiPerubahan", "otomasiTepatWaktu", "otomasiWhatsApp", "setup"]);
     // setup & menu ditolak bila dipanggil pengunjung web (tanpa identitas Google pemilik/editor)
     g.users.active = "";
     assert.throws(() => g.ctx.setup(), /pemilik\/editor/);
@@ -46,7 +46,6 @@ describe("Nura LMS — API server (Apps Script tiruan)", () => {
     assert.throws(() => g.ctx.menuBuatJadwal(), /tidak berhak/);
     assert.throws(() => g.ctx.cekVersi(), /tidak berhak/);
     g.users.active = "pemilik@contoh.id";
-    assert.throws(() => g.ctx.include("05_Api"), /tidak dikenal/);
   });
 
   it("setup membuat semua tab, pengaturan, folder, dan admin; aman dijalankan ulang", () => {
@@ -56,9 +55,27 @@ describe("Nura LMS — API server (Apps Script tiruan)", () => {
     assert.equal(g.db().getSheetByName("Sheet1"), null);
     g.ctx.setup();
     assert.equal(g.sheet("Pengguna").getLastRow(), 2, "admin tidak dibuat dua kali");
+  });
+
+  it("doGet hanya petunjuk alamat tampilan: tanpa skrip, tanpa halaman LMS, nama lembaga aman", () => {
     const html = g.ctx.doGet();
     assert.match(html.getContent(), /<html/i);
     assert.match(html.title, /Nura Education/);
+    assert.equal(/<script/i.test(html.getContent()), false, "tampilan LMS tidak ada di server");
+    assert.match(html.getContent(), /Tampilannya dibuka dari GitHub Pages/);
+    g.ctx.ALAMAT_TAMPILAN_ = "https://contoh.github.io/lms/";
+    const nama = g.ctx.pengaturanSemua_;
+    g.ctx.pengaturanSemua_ = () => ({ namaLembaga: 'Bimbel <b>"A&B"</b>' });
+    try {
+      const isi = g.ctx.doGet().getContent();
+      // Halaman Apps Script tidak boleh berpindah sendiri: tombolnya membuka jendela utama, dan ada tautan cadangan.
+      assert.match(isi, /<a class="tombol" href="https:\/\/contoh\.github\.io\/lms\/" target="_top">Buka Nura LMS<\/a>/);
+      assert.match(isi, /<a href="https:\/\/contoh\.github\.io\/lms\/" target="_blank" rel="noopener">https:\/\/contoh\.github\.io\/lms\/<\/a>/);
+      assert.ok(isi.includes("<h1>Bimbel &lt;b&gt;&quot;A&amp;B&quot;&lt;/b&gt;</h1>"));
+    } finally {
+      g.ctx.pengaturanSemua_ = nama;
+      g.ctx.ALAMAT_TAMPILAN_ = "";
+    }
   });
 
   it("doPost (tampilan di GitHub Pages) meneruskan ke api() dengan hak akses yang sama", () => {
@@ -75,9 +92,13 @@ describe("Nura LMS — API server (Apps Script tiruan)", () => {
     const info = kirim({ action: "app.info" });
     assert.equal(info.ok, true);
     assert.equal(info.data.nama, "Nura Education");
-    for (const rusak of ["", "bukan json", "[]", "null", '{"token":"x"}', '{"action":1}']) assert.deepEqual(kirim(rusak), { ok: false, error: "Permintaan tidak valid." });
-    assert.equal(g.ctx.doPost(undefined).getContent(), JSON.stringify({ ok: false, error: "Permintaan tidak valid." }));
-    assert.equal(kirim({ action: "setup" }).error, "Aksi tidak dikenal.", "hanya aksi api() yang dapat dipanggil");
+    assert.ok(Number.isInteger(info.ms) && info.ms >= 0, "lama pengerjaan di server (ms) disertakan");
+    for (const rusak of ["", "bukan json", "[]", "null", '{"token":"x"}', '{"action":1}']) {
+      const { ms, ...jawab } = kirim(rusak);
+      assert.deepEqual(jawab, { ok: false, error: "Permintaan tidak valid." });
+    }
+    assert.equal(JSON.parse(g.ctx.doPost(undefined).getContent()).error, "Permintaan tidak valid.");
+    for (const aksi of ["setup", "constructor", "__proto__", "toString"]) assert.equal(kirim({ action: aksi }).error, "Aksi tidak dikenal.", "hanya aksi api() yang dapat dipanggil: " + aksi);
     assert.equal(kirim({ action: "admin.pengguna", token: "palsu", payload: {} }).kode, "AUTH");
     assert.equal(kirim({ action: "auth.login", payload: { username: "tidak.ada", sandi: "salah" } }).ok, false);
   });
@@ -404,10 +425,13 @@ describe("Nura LMS — API server (Apps Script tiruan)", () => {
     const st = ok(g.call("admin.otomasi.atur", s.admin, { mingguan: true, hariMingguan: 7, jamMingguan: 20, harian: true, jamHarian: 1 }));
     assert.equal(st.mingguan && st.harian, true);
     // otomasiPengingat (pengingat les 10 menit) sudah dipasang oleh setup dan tidak tersentuh pengaturan ini.
-    assert.deepEqual(g.triggers.map((t) => t.fn).sort(), ["otomasiHarian", "otomasiMingguan", "otomasiPengingat"]);
+    const waktu = () => g.triggers.filter((t) => t.getEventType() === "CLOCK").map((t) => t.fn).sort();
+    assert.deepEqual(waktu(), ["otomasiHarian", "otomasiMingguan", "otomasiPengingat"]);
+    // Pemicu saat Spreadsheet diubah langsung (cache tabel dibuang).
+    assert.deepEqual(g.triggers.filter((t) => t.getEventType() === "ON_CHANGE").map((t) => [t.fn, t.spreadsheet]), [["otomasiPerubahan", g.db().getId()]]);
     assert.equal(g.triggers.find((t) => t.fn === "otomasiMingguan").day, "SUNDAY");
     ok(g.call("admin.otomasi.atur", s.admin, { mingguan: false, harian: true, jamHarian: 2 }));
-    assert.deepEqual(g.triggers.map((t) => t.fn).sort(), ["otomasiHarian", "otomasiPengingat"]);
+    assert.deepEqual(waktu(), ["otomasiHarian", "otomasiPengingat"]);
     const hasil = g.ctx.otomasiMingguan();
     assert.equal(typeof hasil.dibuat, "number");
     const peng = ok(g.call("admin.pengaturan", s.admin, {}));

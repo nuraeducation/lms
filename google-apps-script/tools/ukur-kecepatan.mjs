@@ -43,14 +43,16 @@ function minta(url, { metode = "GET", badan = "", agen } = {}) {
 }
 
 /** Seperti browser: POST ke /exec, dijawab 302 ke script.googleusercontent.com, lalu GET hasilnya. */
-async function tanya(agen, aksi = "app.info") {
+async function tanya(agen, permintaan = { action: "app.info", token: "", payload: {} }) {
   const awal = performance.now();
-  const a = await minta(server, { metode: "POST", badan: JSON.stringify({ action: aksi, token: "", payload: {} }), agen });
+  const a = await minta(server, { metode: "POST", badan: JSON.stringify(permintaan), agen });
   if (a.status !== 302) throw new Error("HTTP " + a.status + " (bukan pengalihan seperti biasanya)");
   const b = await minta(a.lokasi, { agen });
   const j = JSON.parse(b.isi);
-  return { total: performance.now() - awal, jalan: a.total, ambil: b.total, versi: j.data && j.data.versi, olah: j.ms };
+  return { total: performance.now() - awal, jalan: a.total, ambil: b.total, versi: j.data && j.data.versi, olah: j.ms, ok: j.ok };
 }
+/** Tiga data dalam satu permintaan, seperti saat LMS dibuka (server 1.15 ke atas). */
+const GABUNGAN = { action: "banyak", token: "", payload: { daftar: [1, 2, 3].map(() => ({ action: "app.info", payload: {} })) } };
 
 if (/^https:\/\/script\.google\.com\/.+\/exec$/.test(server)) {
   const agen = new https.Agent({ keepAlive: true, maxSockets: 8 });
@@ -61,6 +63,9 @@ if (/^https:\/\/script\.google\.com\/.+\/exec$/.test(server)) {
     const awal = performance.now();
     await Promise.all([1, 2, 3, 4].map(() => tanya(agen)));
     const serentak = performance.now() - awal;
+    const gabung = [];
+    for (let i = 0; i < 5; i++) gabung.push(await tanya(agen, GABUNGAN));
+    const bisaGabung = gabung.every((x) => x.ok);
     const t = berikut.map((x) => x.total);
     const olah = berikut.map((x) => x.olah).filter((x) => typeof x === "number");
     anotasi(
@@ -69,6 +74,7 @@ if (/^https:\/\/script\.google\.com\/.+\/exec$/.test(server)) {
         `Panggilan pertama (sambungan baru): ${ms(pertama.total)}`,
         `Panggilan berikutnya: ${ms(tengah(t))} (tercepat ${ms(Math.min(...t))}, terlama ${ms(Math.max(...t))}); skrip berjalan ${ms(tengah(berikut.map((x) => x.jalan)))} + mengambil jawaban ${ms(tengah(berikut.map((x) => x.ambil)))}` + (olah.length ? `; olah data ${ms(tengah(olah))}` : ""),
         `3 panggilan berurutan: ±${ms(tengah(t) * 3)}; 4 panggilan bersamaan: ${ms(serentak)}`,
+        bisaGabung ? `3 data dalam satu permintaan gabungan: ${ms(tengah(gabung.map((x) => x.total)))}` : "Permintaan gabungan belum dikenal server ini",
       ].join("\n"),
     );
   } catch (e) {

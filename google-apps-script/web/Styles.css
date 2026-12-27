@@ -1,4 +1,3 @@
-<style>
   :root {
     --brand: #146d5e;
     --brand-dark: #0b3d35;
@@ -119,6 +118,11 @@
   .btn.sm { height: 30px; padding: 0 10px; font-size: 12px; }
   .btn.icon { width: 32px; padding: 0; }
   .btn svg { width: 16px; height: 16px; }
+  /* Ketukan langsung terasa: tanpa jeda ketuk-ganda, dan tombolnya berubah saat ditekan. */
+  a, button, label, input, select, textarea, summary { touch-action: manipulation; }
+  html { -webkit-tap-highlight-color: rgba(20, 109, 94, 0.14); }
+  .btn:active:not(:disabled), .linkbtn:active, .tabs button:active, .seg label:active { opacity: 0.72; }
+  .nav a:active { background: rgba(255, 255, 255, 0.2); color: #fff; }
   .linkbtn { background: none; border: 0; padding: 0; color: var(--brand); font-weight: 600; cursor: pointer; }
   .linkbtn.danger { color: var(--danger); }
   .linkbtn.judul-materi { color: var(--text); font-weight: 700; text-align: left; font-size: inherit; }
@@ -319,6 +323,29 @@
   .spinner { width: 22px; height: 22px; border: 3px solid var(--brand-soft); border-top-color: var(--brand); border-radius: 50%; animation: spin 0.8s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
   .loading { display: flex; align-items: center; justify-content: center; gap: 10px; padding: 60px 0; color: var(--muted); }
+
+  /* ---------- Menunggu data ---------- */
+  /* Kerangka halaman: tampil begitu menu diketuk, sampai isinya tiba. */
+  .loading.kerangka { display: block; padding: 0; animation: kedip 1.6s ease-in-out infinite; }
+  .kerangka i { display: block; height: 12px; border-radius: 6px; background: #dde5ea; }
+  .kerangka i + i { margin-top: 10px; }
+  .kerangka .k-judul { margin-bottom: 20px; }
+  .kerangka .k-judul i:first-child { height: 24px; }
+  .kerangka ul { list-style: none; margin: 0; padding: 0; }
+  .kerangka li { display: flex; align-items: center; padding: 18px; }
+  .kerangka li + li { border-top: 1px solid #f1f5f9; }
+  .kerangka li b { width: 42px; height: 42px; margin-right: 14px; border-radius: 10px; background: #e9eff2; flex-shrink: 0; }
+  .kerangka li span { flex: 1; }
+  /* Garis tipis di tepi atas selama ada jawaban server yang ditunggu; jawaban yang cepat tidak memunculkannya. */
+  body.memuat::before { content: ''; position: fixed; top: 0; left: 0; z-index: 300; width: 34%; height: 3px; border-radius: 0 3px 3px 0; background: var(--accent); opacity: 0; pointer-events: none; animation: luncur 1.3s 0.3s ease-in-out infinite; }
+  @keyframes luncur { 0% { opacity: 1; transform: translateX(-100%); } 100% { opacity: 1; transform: translateX(300%); } }
+  /* Layar pembuka: bagian dari index.html, terlihat sebelum aplikasinya selesai diunduh. */
+  .pembuka { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--muted); }
+  .pembuka-garis { position: relative; display: block; width: 132px; height: 4px; margin: 20px 0 12px; border-radius: 4px; background: #d5e8e4; overflow: hidden; }
+  .pembuka-garis::before { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 34%; border-radius: 4px; background: var(--brand); animation: luncur 1.3s ease-in-out infinite; }
+  .data-baru { position: fixed; top: 16px; left: 50%; left: calc(50% + 120px); z-index: 26; transform: translateX(-50%); border-radius: 999px; box-shadow: 0 6px 20px rgba(15, 23, 42, 0.25); }
+  @media (max-width: 900px) { .data-baru { top: 76px; left: 50%; } }
+  #info-luring { margin-bottom: 16px; }
 
   .login-wrap { min-height: 100vh; display: grid; grid-template-columns: 1fr 1fr; }
   .login-side { background: radial-gradient(circle at 70% 25%, rgba(251, 180, 36, 0.25), transparent 50%), radial-gradient(circle at 20% 85%, rgba(35, 168, 141, 0.35), transparent 50%), var(--brand-darker); color: #d1fae5; padding: 48px; display: flex; flex-direction: column; justify-content: space-between; }
@@ -588,7 +615,7 @@
     .opsi-edit.baris-bs > .seg-bs { margin-left: 26px; }
   }
 
-  /* ---------- Browser tanpa jarak (gap) pada flex: Chrome < 84, Safari < 14.1. Kelas tanpa-gap dipasang tandaiTanpaGap di App.html. ---------- */
+  /* ---------- Browser tanpa jarak (gap) pada flex: Chrome < 84, Safari < 14.1. Kelas tanpa-gap dipasang tandaiTanpaGap di App.js. ---------- */
   .tanpa-gap .brand > * + *, .tanpa-gap .side-foot > * + *, .tanpa-gap .topbar > * + *, .tanpa-gap .topbar-aksi > * + *, .tanpa-gap .card-head > * + *, .tanpa-gap .check > * + *, .tanpa-gap .list > li > * + *, .tanpa-gap .q-head > * + *, .tanpa-gap .bs-baris > * + *, .tanpa-gap .bs-tombol > * + *, .tanpa-gap .timer > * + *, .tanpa-gap .checklist label > * + *, .tanpa-gap .cbt-head > * + *, .tanpa-gap .cbt-alat > * + *, .tanpa-gap .cbt-kemajuan > * + *, .tanpa-gap .cbt-foot > * + *, .tanpa-gap .cbt-ragu > * + *, .tanpa-gap .cbt-coba > * + *, .tanpa-gap .opsi-edit > * + *, .tanpa-gap .impor-proses > * + *, .tanpa-gap .impor-kepala > * + *, .tanpa-gap .banner-notif > * + *, .tanpa-gap .tabs > * + *, .tanpa-gap .baris-token > * + * { margin-left: 8px; }
   .tanpa-gap .page-head > *, .tanpa-gap .actions > *, .tanpa-gap .toolbar > *, .tanpa-gap .modal-foot > *, .tanpa-gap .pill-list > *, .tanpa-gap .tambah-soal > *, .tanpa-gap .alat-teks > *, .tanpa-gap .q-alat > *, .tanpa-gap .cbt-soal-head > *, .tanpa-gap .cbt-legenda > *, .tanpa-gap .saring-bahas > *, .tanpa-gap .lamp > *, .tanpa-gap .item-gambar > *, .tanpa-gap .file-kini > *, .tanpa-gap .aksi-server > *, .tanpa-gap .notif-judul > *, .tanpa-gap .hp-cek li > *, .tanpa-gap .hp-coba > *, .tanpa-gap .banner-apk > *, .tanpa-gap .notif-izin > *, .tanpa-gap .bunyi-notif > *, .tanpa-gap .rumus-templat > *, .tanpa-gap .rumus-simbol > *, .tanpa-gap .halaman-alat > *, .tanpa-gap .opsi-bantu > *, .tanpa-gap .kartu-otomatis .card-body > *, .tanpa-gap .cek-impor > *, .tanpa-gap .pantau-token > * { margin-top: 3px; margin-right: 8px; margin-bottom: 3px; }
   .tanpa-gap .nav a > svg, .tanpa-gap .opt > .huruf, .tanpa-gap .opt:not(.tunggal) > input { margin-right: 10px; }
@@ -598,4 +625,3 @@
     .tanpa-gap .bs-baris > .bs-tombol { margin: 8px 0 0; }
     .tanpa-gap .opsi-edit.baris-bs > .seg-bs { margin: 6px 0 0 26px; }
   }
-</style>

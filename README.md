@@ -2,7 +2,7 @@
 
 > **Dua versi tersedia:**
 > - **Versi Next.js** (dokumen ini): aplikasi web penuh dengan PostgreSQL, untuk dipasang di server/VPS.
-> - **Versi Google Apps Script** ([`google-apps-script/`](google-apps-script/README.md)): tanpa server — memakai Google Apps Script sebagai server dan Google Sheets sebagai database, dengan jadwal & rotasi ruang otomatis.
+> - **Versi Google Apps Script** ([`google-apps-script/`](google-apps-script/README.md)): tanpa sewa server — tampilan di GitHub Pages, Google Apps Script sebagai server, dan Google Sheets sebagai database, dengan jadwal & rotasi ruang otomatis.
 
 Learning Management System (LMS) untuk **Bimbingan Belajar Nura Education** — platform belajar online untuk siswa, tutor, dan administrator. Antarmuka sepenuhnya berbahasa Indonesia.
 

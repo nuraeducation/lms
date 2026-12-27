@@ -1,16 +1,10 @@
-<script>
 /* ==========================================================================
  * IMPOR SOAL DARI FILE
- * PDF (BacaPdf.html), Word .docx & .doc (BacaDoc.html), Excel, CSV, dan teks dibaca langsung di peramban.
+ * PDF (BacaPdf.js), Word .docx & .doc (BacaDoc.js), Excel, CSV, dan teks dibaca langsung di peramban.
  * Hasil scan & foto soal dibaca dengan OCR Google Drive milik lembaga, satu halaman demi satu halaman; ODT, RTF,
  * dan file yang tidak mampu dibuka peramban dikonversi server lewat Google Drive menjadi .docx.
  * Hasil bacaan (baris teks + format + gambar) diurai uraiSoal() menjadi soal CBT.
  * ========================================================================== */
-
-var EKS_WORD = ['docx', 'docm', 'dotx', 'dotm'];
-var EKS_SOAL_DOKUMEN = EKS_WORD.concat(['doc', 'dot', 'pdf', 'odt', 'rtf', 'xlsx', 'xlsm', 'csv', 'txt', 'md', 'htm', 'html']);
-var EKS_SOAL_FOTO = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'heic', 'heif'];
-var TERIMA_IMPOR = '.pdf,.docx,.doc,.odt,.rtf,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.gif,.webp,.heic';
 
 function galatImpor(pesan, kode) {
   var e = new Error(pesan);
@@ -4417,19 +4411,6 @@ function parseTempelSoal(teks) {
 }
 
 /* ---------------------------------------------------------------- Membaca file apa pun */
-function eksFileImpor(nama) {
-  var i = String(nama || '').lastIndexOf('.');
-  return i > 0 ? nama.slice(i + 1).toLowerCase() : '';
-}
-/** Jenis file soal dari namanya: 'dokumen' (PDF/Word/Excel/teks), 'foto' (perlu OCR), atau '' (bukan file soal). */
-function jenisFileSoal(nama, mime) {
-  var eks = eksFileImpor(nama);
-  if (EKS_SOAL_DOKUMEN.indexOf(eks) >= 0) return 'dokumen';
-  if (EKS_SOAL_FOTO.indexOf(eks) >= 0) return 'foto';
-  if (eks) return '';
-  mime = String(mime || '').toLowerCase();
-  return /pdf|msword|wordprocessingml|opendocument\.text|rtf|spreadsheetml/.test(mime) ? 'dokumen' : /^image\/(?!svg)/.test(mime) ? 'foto' : '';
-}
 function bacaBufferImpor(f) {
   if (f.arrayBuffer) return f.arrayBuffer();
   return new Promise(function (ok, gagal) {
@@ -4894,4 +4875,3 @@ function unduhTemplatSoal() {
   setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
   return blob;
 }
-</script>

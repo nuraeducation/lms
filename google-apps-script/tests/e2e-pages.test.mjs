@@ -133,7 +133,15 @@ describe("Versi GitHub Pages (E2E lintas origin)", () => {
     assert.ok(html.includes(`window.NURA_CONFIG = {"apiUrl":"${api.url}","apkUrl":"","iosUrl":""}`));
     assert.match(html, /worker-src 'self'/);
     assert.ok(html.includes('<meta name="apple-mobile-web-app-capable" content="yes">'));
-    assert.ok(html.includes('navigator.serviceWorker.register("sw.js")'));
+    // Halaman kecil yang langsung tampil; kodenya di berkas bernama sidik isi, dan bagian staf tidak ikut diunduh siswa.
+    const { NURA_ASET, NURA_RILIS } = JSON.parse("{" + /window\.(NURA_ASET) = (\{.*?\}); window\.(NURA_RILIS) = ("[0-9a-f]{10}");/.exec(html).slice(1).map((x, i) => (i % 2 ? x + (i < 3 ? "," : "") : JSON.stringify(x) + ":")).join("") + "}");
+    assert.deepEqual(Object.keys(NURA_ASET), ["trainer", "admin", "soal"]);
+    const inti = /<script src="(aset\/inti\.[0-9a-f]{10}\.js)" onerror="NURA_GAGAL\(\)"><\/script>/.exec(html)[1];
+    const sw = fs.readFileSync(path.join(dirPages, "sw.js"), "utf8");
+    for (const f of [inti, ...Object.values(NURA_ASET)]) assert.ok(fs.existsSync(path.join(dirPages, f)) && sw.includes('"' + f + '"'), f);
+    assert.ok(sw.includes(`const RILIS = "${NURA_RILIS}";`));
+    assert.ok(html.length < 80000, "index.html " + html.length + " karakter");
+    assert.ok(!html.includes("function mulaiAplikasi("), "kode aplikasi tidak ditanam di halaman");
     assert.match(html, /Content-Security-Policy" content="[^"]*connect-src 'self' http:\/\/127\.0\.0\.1:(\d+) http:\/\/localhost:\1;/);
     assert.match(html, /script-src 'self' 'unsafe-inline';/);
     assert.ok(!html.includes('<base target="_top">'));
@@ -477,7 +485,7 @@ describe("Versi GitHub Pages (E2E lintas origin)", () => {
     await page.close();
   });
 
-  it("kode.html: Kode.gs & Index.html tersalin utuh dengan satu ketukan, dan tidak menjadi cadangan luring LMS", async () => {
+  it("kode.html: Kode.gs tersalin utuh dengan satu ketukan, dan tidak menjadi cadangan luring LMS", async () => {
     const ctx = await browser.newContext({ viewport: { width: 412, height: 839 }, permissions: ["clipboard-read", "clipboard-write"] });
     const page = await ctx.newPage();
     const galat = [];
@@ -487,13 +495,11 @@ describe("Versi GitHub Pages (E2E lintas origin)", () => {
     await page.evaluate(() => navigator.serviceWorker.ready);
     await page.reload();
     await page.goto(new URL("kode.html", web.url).href);
-    for (const [tombol, berkas] of [["Salin Kode.gs", "Kode.gs"], ["Salin Index.html", "Index.html"]]) {
-      if (berkas === "Index.html") await page.locator("summary").click();
-      await page.getByRole("button", { name: tombol }).click();
-      await page.getByText("✓ " + berkas + " tersalin").waitFor();
-      const isi = await page.evaluate(() => navigator.clipboard.readText());
-      assert.ok(isi === fs.readFileSync(path.join(ROOT, "dist", berkas), "utf8"), berkas + " utuh");
-    }
+    await page.getByRole("button", { name: "Salin Kode.gs" }).click();
+    await page.getByText("✓ Kode.gs tersalin").waitFor();
+    const isi = await page.evaluate(() => navigator.clipboard.readText());
+    assert.ok(isi === fs.readFileSync(path.join(ROOT, "dist/Kode.gs"), "utf8"), "Kode.gs utuh");
+    assert.equal(await page.getByRole("button", { name: /^Salin / }).count(), 1, "tampilan tidak lagi disalin ke Apps Script");
     const versi = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).version;
     assert.ok((await page.locator("main").innerText()).includes("Nura LMS v" + versi));
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "muat di layar HP");

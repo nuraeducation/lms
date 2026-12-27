@@ -1,99 +1,87 @@
 /**
- * Server pengembangan: menyajikan Index.html seperti HtmlService dan meneruskan
- * google.script.run.api(...) ke kode server Apps Script yang berjalan di atas Google tiruan.
+ * Server pengembangan: susunan yang sama dengan aslinya, dua bagian yang terpisah.
+ *   tampilan — hasil tools/build-pages.mjs (seperti GitHub Pages), disajikan sebagai berkas statis;
+ *   server   — dist/Kode.gs di atas Google tiruan, menjawab POST /exec lewat doPost() (seperti Apps Script).
  *   node tests/dev-server.mjs [port]
+ * Uji lintas origin, service worker, dan pengalihan 302 ada di tests/e2e-pages.test.mjs.
  */
 import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
 import { createGas } from "./harness.mjs";
 import { seedDemo } from "./demo-data.mjs";
 
-/** Pustaka pihak ketiga (pdf.js, KaTeX) yang di situs LMS berada di folder pustaka/. */
-const PUSTAKA = path.join(path.dirname(fileURLToPath(import.meta.url)), "../pages/pustaka");
-const JENIS = { ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".woff2": "font/woff2" };
+const ROOT = new URL("..", import.meta.url).pathname;
+const JENIS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css", ".json": "application/json", ".webmanifest": "application/manifest+json", ".png": "image/png", ".svg": "image/svg+xml", ".wasm": "application/wasm", ".woff2": "font/woff2" };
+/** Alamat sementara saat menyusun; diganti alamat server yang sebenarnya setiap kali halaman disajikan. */
+const ASAL_SEMENTARA = "http://127.0.0.1:1";
 
-const SHIM = `<script>
-window.NURA_PUSTAKA = '/pustaka/';
-(function () {
-  function runner(ok, fail) {
-    return new Proxy({}, {
-      get: function (_, name) {
-        if (name === 'withSuccessHandler') return function (f) { return runner(f, fail); };
-        if (name === 'withFailureHandler') return function (f) { return runner(ok, f); };
-        return function () {
-          var args = Array.prototype.slice.call(arguments);
-          fetch('/rpc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fn: name, args: args }) })
-            .then(function (r) { return r.json(); })
-            .then(function (r) { if (r.error) { if (fail) fail(new Error(r.error)); } else if (ok) ok(r.result); })
-            .catch(function (e) { if (fail) fail(e); });
-        };
-      },
-    });
+let situs = "";
+/** Folder tampilan; disusun sekali untuk setiap proses, dihapus saat proses selesai. */
+function folderSitus() {
+  if (situs) return situs;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nura-dev-"));
+  process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }));
+  execFileSync(process.execPath, ["tools/build-pages.mjs", dir], {
+    cwd: ROOT,
+    env: { ...process.env, NURA_API_URL: ASAL_SEMENTARA + "/exec", NURA_IZINKAN_LOKAL: "1", NURA_APK_URL: "", NURA_APK_VERSI: "", NURA_IOS_URL: "", NURA_BERKAS_ALAMAT: path.join(dir, "tidak-ada.txt") },
+    stdio: "pipe",
+  });
+  return (situs = dir);
+}
+
+/** Jalankan doPost() seperti pengunjung web app "Execute as me": tanpa identitas Google. */
+export function jalankanPost(g, isi, jenis = "text/plain;charset=utf-8") {
+  g.users.active = "";
+  try {
+    return g.ctx.doPost({ postData: { contents: isi, type: jenis } }).getContent();
+  } finally {
+    g.users.active = "pemilik@contoh.id";
   }
-  var handler = null;
-  window.google = { script: {
-    run: runner(null, null),
-    history: {
-      push: function (state, query, hash) { history.pushState(state, '', '#' + (hash || '')); },
-      replace: function (state, query, hash) { history.replaceState(state, '', '#' + (hash || '')); },
-      setChangeHandler: function (f) { handler = f; },
-    },
-    url: { getLocation: function (cb) { cb({ hash: location.hash.replace(/^#/, ''), parameter: {}, parameters: {} }); } },
-  } };
-  window.addEventListener('popstate', function () { if (handler) handler({ state: history.state, location: { hash: location.hash.replace(/^#/, '') } }); });
-})();
-</script>`;
+}
 
-export function startDevServer({ port = 0, seed = true } = {}) {
+/**
+ * opsi: segarMs = SEGAR_MS di web/Data.js; sw = pasang service worker beserta pembaruan rilisnya, seperti di GitHub Pages.
+ * Hasil (boleh diubah selama tes): situs = folder tampilan yang disajikan; api.catatan = permintaan ke server yang sudah
+ * diterima; api.jeda = lama menunggu sebelum menjawab (ms); api.ubah(req, jalankan) = pengganti jawaban server.
+ */
+export function startDevServer({ port = 0, seed = true, segarMs = 0, sw = false } = {}) {
   const g = createGas({ echoErrors: true });
-  const demo = seed ? seedDemo(g) : null;
-  const server = http.createServer((req, res) => {
-    if (req.method === "POST" && req.url === "/rpc") {
+  const srv = { g, demo: seed ? seedDemo(g) : null, situs: folderSitus(), api: { catatan: [], jeda: 0, ubah: null } };
+  srv.server = http.createServer((req, res) => {
+    const alamat = new URL(req.url, "http://x").pathname;
+    if (req.method === "POST" && alamat === "/exec") {
       let body = "";
+      req.setEncoding("utf8");
       req.on("data", (c) => (body += c));
-      req.on("end", () => {
-        try {
-          const { fn, args } = JSON.parse(body);
-          // Seperti google.script.run: hanya fungsi publik (tanpa akhiran _) yang dapat dipanggil.
-          if (typeof g.ctx[fn] !== "function" || fn.endsWith("_")) throw new Error("Script function not found: " + fn);
-          // Pengunjung web app "Execute as me" tidak membawa identitas Google.
-          g.users.active = "";
-          let result;
-          try {
-            result = fn === "api" ? g.call(args[0].action, args[0].token, args[0].payload) : g.ctx[fn](...args);
-          } finally {
-            g.users.active = "pemilik@contoh.id";
-          }
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ result: result === undefined ? null : result }));
-        } catch (e) {
-          res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: String(e && e.message ? e.message : e) }));
-        }
+      req.on("end", async () => {
+        const { api } = srv;
+        const jalankan = (isi) => jalankanPost(g, isi, req.headers["content-type"]);
+        const minta = JSON.parse(body);
+        api.catatan.push(minta);
+        const isi = api.ubah ? JSON.stringify(api.ubah(minta, (x) => JSON.parse(jalankan(JSON.stringify(x))))) : jalankan(body);
+        if (api.jeda) await new Promise((ok) => setTimeout(ok, api.jeda));
+        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+        res.end(isi);
       });
       return;
     }
-    if (req.method === "GET" && (req.url === "/" || req.url.startsWith("/?") || req.url.startsWith("/#"))) {
-      const out = g.ctx.doGet();
-      const html = out.getContent().replace("<head>", "<head>" + SHIM).replace("<title>", "<title>").replace("</head>", "<title>" + out.title + "</title></head>");
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-      res.end(html);
-      return;
+    const nama = decodeURIComponent(alamat).replace(/^\/+/, "") || "index.html";
+    const berkas = path.join(srv.situs, nama);
+    if (req.method !== "GET" || !berkas.startsWith(srv.situs) || !fs.existsSync(berkas) || !fs.statSync(berkas).isFile()) {
+      res.writeHead(404);
+      return res.end("Not found");
     }
-    const pustaka = req.method === "GET" && /^\/pustaka\/([A-Za-z0-9_./-]+)$/.exec(req.url);
-    const berkas = pustaka && !pustaka[1].includes("..") ? path.join(PUSTAKA, pustaka[1]) : "";
-    if (berkas && fs.existsSync(berkas) && fs.statSync(berkas).isFile()) {
-      // Seperti GitHub Pages: boleh dipakai dari situs lain (halaman Apps Script mengambil pustakanya dari sana).
-      res.writeHead(200, { "Content-Type": JENIS[path.extname(berkas)] || "application/octet-stream", "Access-Control-Allow-Origin": "*" });
-      res.end(fs.readFileSync(berkas));
-      return;
-    }
-    res.writeHead(404);
-    res.end("Not found");
+    res.writeHead(200, { "Content-Type": JENIS[path.extname(berkas)] || "application/octet-stream" });
+    if (nama !== "index.html") return res.end(fs.readFileSync(berkas));
+    // Tanpa NURA_RILIS service worker tidak dipasang: setiap tes memuat halaman langsung dari server ini.
+    // NURA_SEGAR_MS = 0: halaman dari simpanan selalu dicocokkan, karena tes berganti-ganti akun dalam hitungan detik.
+    const html = fs.readFileSync(berkas, "utf8").replaceAll(ASAL_SEMENTARA, "http://" + req.headers.host);
+    res.end(html.replace(/ window\.NURA_RILIS = "[0-9a-f]+";/, (x) => (sw ? x : "") + " window.NURA_SEGAR_MS = " + segarMs + ";"));
   });
-  return new Promise((resolve) => server.listen(port, () => resolve({ server, g, demo, url: "http://localhost:" + server.address().port })));
+  return new Promise((resolve) => srv.server.listen(port, () => resolve(Object.assign(srv, { url: "http://localhost:" + srv.server.address().port }))));
 }
 
 if (import.meta.url === "file://" + process.argv[1]) {

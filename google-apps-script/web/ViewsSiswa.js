@@ -1,4 +1,3 @@
-<script>
 /* =========================================================================
  * Tampilan SISWA
  * ========================================================================= */
@@ -69,6 +68,7 @@ function kartuMateriHtml(m, i) {
 }
 
 VIEWS['SISWA:beranda'] = {
+  baca: function () { return [['siswa.beranda']]; },
   render: function (el) {
     return rpc('siswa.beranda').then(function (d) {
       el.innerHTML = pageHead('Halo, ' + S.user.nama.split(' ')[0] + '!', d.kelas.length ? 'Kelas Anda: ' + d.kelas.map(esc).join(', ') : 'Anda belum terdaftar di kelas mana pun. Hubungi admin.') +
@@ -94,6 +94,7 @@ VIEWS['SISWA:beranda'] = {
 };
 
 VIEWS['SISWA:materi'] = {
+  baca: function () { return [['siswa.materi']]; },
   render: function (el, params) {
     return rpc('siswa.materi').then(function (list) {
       var kelas = [];
@@ -119,15 +120,16 @@ VIEWS['SISWA:materi'] = {
       };
       ['#cari', '#f-kelas', '#f-mapel'].forEach(function (s) { $(s, el).oninput = tampil; });
       tampil();
-      if (params.id) {
+      if (params.id && !S.route.dibuka) {
         var m = list.filter(function (x) { return x.id === params.id; })[0];
-        if (m) bukaMateri(m);
+        if (m) { S.route.dibuka = true; bukaMateri(m); }
       }
     });
   },
 };
 
 VIEWS['SISWA:evaluasi'] = {
+  baca: function () { return [['siswa.evaluasi']]; },
   render: function (el) {
     return rpc('siswa.evaluasi').then(function (list) {
       el.innerHTML = pageHead('Evaluasi', 'Kuis dan tugas dari trainer di kelas Anda.') +
@@ -327,6 +329,7 @@ function jawabanDanKunciHtml(q, a, isi) {
 
 VIEWS['SISWA:evaluasi-detail'] = {
   induk: 'evaluasi',
+  baca: function (params) { return [['siswa.evaluasi.detail', { id: params.id, perangkat: idPerangkat() }]]; },
   render: function (el, params) {
     hentikanTimer();
     return rpc('siswa.evaluasi.detail', { id: params.id, perangkat: idPerangkat() }).then(function (d) {
@@ -1202,6 +1205,7 @@ function pasangFormTugas(el, d) {
 }
 
 VIEWS['SISWA:nilai'] = {
+  baca: function () { return [['siswa.nilai']]; },
   render: function (el) {
     return rpc('siswa.nilai').then(function (d) {
       var r = d.ringkasan;
@@ -1234,6 +1238,7 @@ function kelompokkanPerTanggal(list) {
 }
 
 VIEWS['SISWA:jadwal'] = {
+  baca: function () { return [['siswa.jadwal']]; },
   render: function (el) {
     return rpc('siswa.jadwal').then(function (list) {
       var hari = hariIniLokal();
@@ -1273,6 +1278,7 @@ function dateboxHtml(tanggal) {
 }
 
 VIEWS['SISWA:pts'] = {
+  baca: function () { return [['siswa.pts']]; },
   render: function (el) {
     return rpc('siswa.pts').then(function (d) {
       var aktif = d.daftar.filter(function (x) { return x.status === 'MENUNGGU' || x.status === 'DIJADWALKAN'; });
@@ -1340,4 +1346,3 @@ function formAjukanPts(d) {
     ],
   });
 }
-</script>

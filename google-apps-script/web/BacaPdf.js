@@ -1,4 +1,3 @@
-<script>
 /* ==========================================================================
  * BACA PDF DI PERAMBAN (tanpa server, tanpa Drive API)
  * PDF hasil ketikan (Word, LibreOffice, InDesign, dsb.) dibaca langsung dengan pdf.js: posisi, ukuran, tebal,
@@ -1622,4 +1621,3 @@ function pemotongHalaman(kanvasHalaman) {
     return kerja;
   };
 }
-</script>

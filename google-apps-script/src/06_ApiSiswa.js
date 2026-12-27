@@ -14,7 +14,7 @@ function soalEvaluasi_(evaluasiId) {
   if (!DB.modeTulis && !DB.cache.Soal) {
     try {
       cache = CacheService.getScriptCache();
-      key = 'soal:' + evaluasiId + ':' + (cache.get('v:Soal') || '0');
+      key = 'soal:' + evaluasiId + ':' + (dbAmbilCache_('v:Soal') || '0');
       var hit = cache.get(key);
       if (hit) return JSON.parse(hit);
     } catch (e) {
@@ -31,6 +31,37 @@ function soalEvaluasi_(evaluasiId) {
     } catch (e) { /* terlalu besar untuk cache */ }
   }
   return list;
+}
+
+/**
+ * Jumlah soal tiap evaluasi: {evaluasiId: jumlah}. Halaman daftar hanya butuh jumlahnya, sedangkan tab Soal bisa sangat
+ * besar, jadi hitungannya disimpan tersendiri di cache per versi tab Soal.
+ */
+function jumlahSoal_() {
+  if (!DB.modeTulis && !DB.cache.Soal) {
+    var versi = dbAmbilCache_('v:Soal') || '0';
+    try {
+      var hit = dbAmbilCache_('soal:jumlah');
+      if (hit && hit.indexOf(versi + '|') === 0) return JSON.parse(hit.slice(versi.length + 1));
+    } catch (e) { /* dihitung ulang */ }
+    return jumlahSoalKeCache_(versi);
+  }
+  return hitungSoal_();
+}
+
+function hitungSoal_() {
+  var n = {};
+  dbMuat_('Soal').rows.forEach(function (q) { n[q.evaluasiId] = (n[q.evaluasiId] || 0) + 1; });
+  return n;
+}
+
+/** versi = nomor versi tab Soal sebelum tab itu dibaca. */
+function jumlahSoalKeCache_(versi) {
+  var n = hitungSoal_();
+  try {
+    CacheService.getScriptCache().put('soal:jumlah', versi + '|' + JSON.stringify(n), APP.CACHE_TABEL_DETIK);
+  } catch (e) { /* abaikan */ }
+  return n;
 }
 
 /**
@@ -305,8 +336,7 @@ function siswaEvaluasi_(ctx) {
   var kelasIds = kelasAktifSiswa_(user);
   var peta = petaData_();
   var milikSaya = indeksBy_(dbFilter_('Jawaban', function (j) { return j.siswaId === user.id; }), 'evaluasiId');
-  var jumlahSoal = {};
-  dbSemua_('Soal').forEach(function (q) { jumlahSoal[q.evaluasiId] = (jumlahSoal[q.evaluasiId] || 0) + 1; });
+  var jumlahSoal = jumlahSoal_();
   return dbFilter_('Evaluasi', function (e) { return e.terbit && kelasIds.indexOf(e.kelasId) >= 0; })
     .map(function (e) {
       var j = milikSaya[e.id] || null;

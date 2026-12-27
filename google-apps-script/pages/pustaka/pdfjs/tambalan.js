@@ -3,7 +3,7 @@
  * Tanpa ini pdf.js 6 hanya berjalan di Chrome 119+ dan Safari 17.4+; dengan ini juga di Chrome 94+ (termasuk Chrome 109,
  * versi terakhir untuk Windows 7/8) dan Safari 16.4+ (iPhone 8/X berhenti di iOS 16). Peramban yang lebih lama lagi tidak
  * mengenal sintaks pdf.js; LMS membaca PDF-nya lewat Google Drive.
- * Dimuat sebelum pdf.js: di halaman oleh src/BacaPdf.html, di pekerjanya oleh pekerja.js.
+ * Dimuat sebelum pdf.js: di halaman oleh web/BacaPdf.js, di pekerjanya oleh pekerja.js.
  */
 (function (g) {
   'use strict';

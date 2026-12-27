@@ -457,14 +457,16 @@ describe("Notifikasi push di GitHub Pages (E2E)", () => {
       localStorage.setItem("__uji_langganan", JSON.stringify(s));
     }, alamat3);
 
-    // Keluar akun: langganan perangkat ini dilepas sebelum token dihapus.
+    // Keluar akun: halaman masuk langsung tampil; di latar belakang langganan perangkat ini dilepas sebelum sesinya diakhiri.
+    const sebelumKeluar = api.aksi.length;
     await page.click("#btn-keluar");
     await page.locator(".modal-foot button", { hasText: "Keluar" }).click();
     await page.locator("#username").waitFor();
+    for (let i = 0; i < 50 && !api.aksi.slice(sebelumKeluar).includes("auth.logout"); i++) await tidur(100);
+    assert.deepEqual(api.aksi.slice(sebelumKeluar).filter((a) => /^(push|auth)\./.test(a)), ["push.hapus", "auth.logout"], "dilepas sebelum token dihapus");
     assert.equal(langganan().filter((l) => l.userId === ahmad.id).length, 0, "akun yang keluar tidak dikirimi push lagi");
     assert.deepEqual(await hitung(page), { subscribe: 2, unsubscribe: 2 });
     assert.equal((await isiIdb(page)).token, undefined);
-    assert.ok(api.aksi.lastIndexOf("push.hapus") < api.aksi.lastIndexOf("auth.logout"), "dilepas sebelum token dihapus");
 
     // Pengguna lain di perangkat yang sama mulai dari awal.
     await masuk(page, "rina", "trainer123");
@@ -755,12 +757,13 @@ describe("Notifikasi push di GitHub Pages (E2E)", () => {
 
     // Aplikasi Android punya notifikasi latar belakangnya sendiri: tanpa kartu push, tanpa langganan.
     const aplikasiAndroid = () => { window.NuraHP = { notifikasi: true, versi: "1.5.0", izin: true, bunyi: true, latar: true, otomatis: false }; };
+    const sebelumAndroid = api.aksi.length;
     ({ ctx, page } = await konteks({ userAgent: ANDROID + " NuraLMS-Android/1.5.0", init: [aplikasiAndroid] }));
     await masuk(page, "ahmad", "siswa123");
     await keNotifikasi(page);
     await page.locator(".notif-list, .empty").first().waitFor();
     assert.equal(await page.locator("#kartu-push").count(), 0);
-    assert.ok(!api.aksi.slice(-5).some((a) => /^push\./.test(a)));
+    assert.deepEqual(api.aksi.slice(sebelumAndroid).filter((a) => /^push\./.test(a)), []);
     await ctx.close();
 
     // Server Apps Script masih versi lama (belum mengenal push.*): admin diberi cara memperbarui, siswa diberi tahu.

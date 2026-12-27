@@ -162,7 +162,7 @@ final class PushAturan {
     }
 
     /**
-     * JavaScript yang menyerahkan pesan dari push ke halaman LMS yang sedang terbuka (notifTiba di App.html; tampilan
+     * JavaScript yang menyerahkan pesan dari push ke halaman LMS yang sedang terbuka (notifTiba di web/App.js; tampilan
      * yang lebih lama: memeriksa server saat itu juga). Hasilnya 1 bila halaman menampilkannya, 0 bila halaman belum
      * siap, terlambat menjawab, atau akunnya berbeda, sehingga pesan ditampilkan sebagai notifikasi HP.
      * @param item larik JSON pesan, "[]" bila push tidak berisi

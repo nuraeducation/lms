@@ -8,6 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import crypto from "node:crypto";
+import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { docxDariTeks } from "./docx-tulis.mjs";
 
@@ -72,7 +73,8 @@ export function createGas(options = {}) {
   // ---------------- Sheets ----------------
   let idSeq = 1;
   const spreadsheets = new Map();
-  const stats = { reads: 0, writes: 0 };
+  // reads/writes = panggilan ke Sheets; cache = panggilan ke CacheService; urutan = catatan flush & pelepasan kunci.
+  const stats = { reads: 0, writes: 0, cache: 0, urutan: [] };
 
   function sheetsConvert(v) {
     if (typeof v !== "string") return v instanceof Date ? new VmDate(v.getTime()) : v;
@@ -246,6 +248,7 @@ export function createGas(options = {}) {
     },
     getActiveSpreadsheet: () => bound,
     create: (name) => new FakeSpreadsheet(name),
+    flush: () => void stats.urutan.push("flush"),
     getUi: () => {
       if (!options.withUi) throw new Error("Cannot call SpreadsheetApp.getUi() from this context.");
       return {
@@ -266,29 +269,30 @@ export function createGas(options = {}) {
     }),
   };
   const cacheStore = new Map();
+  // Seperti aslinya: kunci paling panjang 250 aksara, isi paling besar 100 KB (dihitung dalam bita), paling lama 6 jam.
+  const ambilCache = (k) => {
+    if (String(k).length > 250) throw new Error("Argument too large: key");
+    const e = cacheStore.get(String(k));
+    return e && e.exp >= Date.now() ? e.v : null;
+  };
+  const taruhCache = (k, v, ttl = 600) => {
+    if (String(k).length > 250) throw new Error("Argument too large: key");
+    if (Buffer.byteLength(String(v)) > 100 * 1024) throw new Error("Argument too large: value");
+    if (ttl < 1 || ttl > 21600) throw new Error("Argument invalid: expirationInSeconds");
+    cacheStore.set(String(k), { v: String(v), exp: Date.now() + ttl * 1000 });
+    if (k.startsWith("v:")) stats.urutan.push("versi " + k.slice(2));
+  };
+  const hitungCache = (fn) => (...a) => (stats.cache++, fn(...a));
   const cache = {
-    get: (k) => {
-      const e = cacheStore.get(k);
-      if (!e || e.exp < Date.now()) return null;
-      return e.v;
-    },
-    put: (k, v, ttl = 600) => {
-      if (String(v).length > 100 * 1024) throw new Error("Argument too large: value");
-      cacheStore.set(k, { v: String(v), exp: Date.now() + ttl * 1000 });
-    },
-    remove: (k) => cacheStore.delete(k),
-    removeAll: (ks) => ks.forEach((k) => cacheStore.delete(k)),
-    getAll: (ks) => {
-      const o = {};
-      ks.forEach((k) => {
-        const v = cache.get(k);
-        if (v !== null) o[k] = v;
-      });
-      return o;
-    },
+    get: hitungCache(ambilCache),
+    put: hitungCache(taruhCache),
+    putAll: hitungCache((isi, ttl) => Object.keys(isi).forEach((k) => taruhCache(k, isi[k], ttl))),
+    remove: hitungCache((k) => void cacheStore.delete(k)),
+    removeAll: hitungCache((ks) => ks.forEach((k) => cacheStore.delete(k))),
+    getAll: hitungCache((ks) => Object.fromEntries(ks.map((k) => [k, ambilCache(k)]).filter(([, v]) => v !== null))),
   };
   const CacheService = { getScriptCache: () => cache };
-  const lock = { held: false, tryLock: () => true, waitLock() {}, releaseLock() {}, hasLock: () => true };
+  const lock = { held: false, tryLock: () => (stats.urutan.push("kunci"), true), waitLock() {}, releaseLock: () => void stats.urutan.push("lepas"), hasLock: () => true };
   const LockService = { getScriptLock: () => lock };
 
   // ---------------- Utilities, Session ----------------
@@ -296,7 +300,16 @@ export function createGas(options = {}) {
   // Teks (UTF-8) atau Byte[] Apps Script (bertanda -128..127) → Buffer.
   const keBuffer = (v) => (v !== null && typeof v === "object" && typeof v.length === "number" ? Buffer.from(Array.from(v, (x) => x & 255)) : Buffer.from(String(v), "utf8"));
   const buatBlob = (bytes, mime, name) => {
-    const b = { bytes, mime, name, getBytes: () => b.bytes, getContentType: () => b.mime, getName: () => b.name, setName: (n) => ((b.name = n), b) };
+    const b = {
+      bytes,
+      mime,
+      name,
+      getBytes: () => b.bytes,
+      getContentType: () => b.mime,
+      getName: () => b.name,
+      setName: (n) => ((b.name = n), b),
+      getDataAsString: () => keBuffer(b.bytes).toString("utf8"),
+    };
     return b;
   };
   const Utilities = {
@@ -311,6 +324,12 @@ export function createGas(options = {}) {
     newBlob: (bytes, mime, name) => {
       if (typeof bytes === "string") bytes = toSigned(Buffer.from(bytes, "utf8"));
       return buatBlob(bytes, mime, name);
+    },
+    gzip: (blob, nama) => buatBlob(toSigned(zlib.gzipSync(keBuffer(blob.getBytes()))), "application/x-gzip", nama),
+    // Seperti aslinya, blob tanpa jenis application/x-gzip ditolak.
+    ungzip: (blob) => {
+      if (blob.getContentType() !== "application/x-gzip") throw new Error("Invalid argument: blob");
+      return buatBlob(toSigned(zlib.gunzipSync(keBuffer(blob.getBytes()))), "application/octet-stream");
     },
     sleep: () => {},
   };
@@ -638,7 +657,7 @@ export function createGas(options = {}) {
     newTrigger: (fn) => {
       const spec = { fn };
       const create = () => {
-        const t = { ...spec, getHandlerFunction: () => fn, getEventType: () => "CLOCK" };
+        const t = { ...spec, getHandlerFunction: () => fn, getEventType: () => spec.peristiwa || "CLOCK" };
         triggers.push(t);
         return t;
       };
@@ -649,26 +668,20 @@ export function createGas(options = {}) {
           everyMinutes: (n) => ({ create: () => Object.assign(spec, { everyMinutes: n }) && create() }),
           at: (d) => ({ create: () => Object.assign(spec, { at: d.getTime() }) && create() }),
         }),
+        forSpreadsheet: (id) => {
+          if (!spreadsheets.has(id)) throw new Error("Spreadsheet tidak ditemukan");
+          return { onChange: () => ({ create: () => Object.assign(spec, { peristiwa: "ON_CHANGE", spreadsheet: id }) && create() }) };
+        },
       };
     },
     getService: () => ({ getUrl: () => "https://script.google.com/macros/s/UJI/exec" }),
   };
-  const readHtml = (name) => fs.readFileSync(path.join(asal, name + ".html"), "utf8");
+  // Proyek Apps Script tidak lagi memuat file HTML: hanya halaman petunjuk yang disusun oleh kode server.
   const HtmlService = {
-    createHtmlOutputFromFile: (name) => ({ getContent: () => readHtml(name) }),
-    createTemplateFromFile: (name) => ({
-      evaluate: () => {
-        const html = readHtml(name).replace(/<\?!=\s*include\('([A-Za-z]+)'\);?\s*\?>/g, (_, n) => vm.runInContext(`include(${JSON.stringify(n)})`, ctx));
-        const out = {
-          title: "",
-          getContent: () => html,
-          setTitle: (t) => ((out.title = t), out),
-          addMetaTag: () => out,
-          setXFrameOptionsMode: () => out,
-        };
-        return out;
-      },
-    }),
+    createHtmlOutput: (html) => {
+      const out = { title: "", getContent: () => html, setTitle: (t) => ((out.title = t), out), addMetaTag: () => out };
+      return out;
+    },
   };
 
   const ContentService = {
@@ -697,9 +710,9 @@ export function createGas(options = {}) {
   const fileNames = options.bundle ? ["Kode.gs"] : fs.readdirSync(SRC).filter((f) => f.endsWith(".js")).sort();
   for (const f of fileNames) vm.runInContext(fs.readFileSync(path.join(asal, f), "utf8"), ctx, { filename: f });
 
-  /** Panggil api() seperti google.script.run (hasil harus JSON murni). */
-  function call(action, token, payload) {
-    const res = ctx.api({ action, token, payload });
+  /** Panggil api() seperti doPost (hasil harus JSON murni). lalu = aksi baca yang menyertai penyimpanan. */
+  function call(action, token, payload, lalu) {
+    const res = ctx.api(lalu ? { action, token, payload, lalu } : { action, token, payload });
     const json = JSON.stringify(res);
     if (json === undefined) throw new Error("Respons tidak dapat diserialisasi");
     const clone = JSON.parse(json);
@@ -708,14 +721,22 @@ export function createGas(options = {}) {
   }
   function assertNoDate(v, where) {
     if (v && typeof v === "object") {
-      if (v instanceof VmDate || v instanceof Date) throw new Error("Objek Date dalam respons " + where + " (tidak didukung google.script.run)");
+      if (v instanceof VmDate || v instanceof Date) throw new Error("Objek Date dalam respons " + where + " (jawaban harus JSON murni)");
       Object.values(v).forEach((x) => assertNoDate(x, where));
     }
+  }
+
+  /** Beberapa aksi baca dalam satu permintaan: [[aksi, payload], …] → daftar hasil. */
+  function banyak(token, daftar) {
+    const r = call("banyak", token, { daftar: daftar.map(([action, payload]) => ({ action, payload })) });
+    if (!r.ok) throw new Error(r.error);
+    return r.data.hasil;
   }
 
   return {
     ctx,
     call,
+    banyak,
     logs,
     ui,
     users,

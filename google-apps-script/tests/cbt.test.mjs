@@ -420,7 +420,7 @@ describe("Ujian CBT", () => {
   });
 
   it("isian singkat: beda cara mengetik diterima, beda isi ditolak — server dan tampilan siswa sama persis", () => {
-    const vs = fs.readFileSync(new URL("../src/ViewsSiswa.html", import.meta.url), "utf8");
+    const vs = fs.readFileSync(new URL("../web/ViewsSiswa.js", import.meta.url), "utf8");
     const web = vm.createContext({});
     vm.runInContext(vs.slice(vs.indexOf("function normIsian"), vs.indexOf("/** Benar/Salah baru terhitung terjawab")), web);
     // [kunci, jawaban siswa]

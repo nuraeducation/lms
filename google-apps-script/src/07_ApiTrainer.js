@@ -233,21 +233,18 @@ function evaluasiStaf_(user, id) {
 function trainerEvaluasi_(ctx) {
   var ids = kelasAksesStaf_(ctx.user);
   var peta = petaData_();
-  var jawaban = dbSemua_('Jawaban');
-  var soal = dbSemua_('Soal');
-  var jumlahSiswa = {};
-  dbSemua_('Pengguna').forEach(function (u) {
-    if (u.peran !== PERAN.SISWA || !u.aktif) return;
-    (u.kelasIds || []).forEach(function (k) { jumlahSiswa[k] = (jumlahSiswa[k] || 0) + 1; });
-  });
+  var masuk = {}; // jawaban yang sudah dikumpulkan, per evaluasi
+  dbMuat_('Jawaban').rows.forEach(function (j) { if (j.status !== 'DIKERJAKAN') (masuk[j.evaluasiId] = masuk[j.evaluasiId] || []).push(j); });
+  var jumlahSoal = jumlahSoal_();
+  var jumlahSiswa = jumlahSiswaPerKelas_();
   return dbFilter_('Evaluasi', function (e) { return ids.indexOf(e.kelasId) >= 0; })
     .sort(function (a, b) { return String(b.dibuat).localeCompare(String(a.dibuat)); })
     .map(function (e) {
-      var js = jawaban.filter(function (j) { return j.evaluasiId === e.id && j.status !== 'DIKERJAKAN'; });
+      var js = masuk[e.id] || [];
       var dinilai = js.filter(function (j) { return j.status === 'DINILAI'; });
       return Object.assign(e, {
         kelasNama: namaDari_(peta.kelas, e.kelasId),
-        jumlahSoal: soal.filter(function (q) { return q.evaluasiId === e.id; }).length,
+        jumlahSoal: jumlahSoal[e.id] || 0,
         jumlahSiswa: jumlahSiswa[e.kelasId] || 0,
         dikumpulkan: js.length,
         perluDinilai: js.length - dinilai.length,
@@ -640,12 +637,13 @@ function trainerJawabanDetail_(ctx) {
   if (!j) gagal_('Jawaban tidak ditemukan.');
   var ev = evaluasiStaf_(ctx.user, j.evaluasiId);
   var siswa = dbCari_('Pengguna', j.siswaId);
+  var soal = ev.tipe === 'KUIS' ? soalEvaluasi_(ev.id) : [];
   return {
     jawaban: Object.assign(j, { fileUrl: j.fileId ? 'https://drive.google.com/file/d/' + j.fileId + '/view' : '' }),
     siswa: siswa ? { id: siswa.id, nama: siswa.nama, username: siswa.username } : { id: j.siswaId, nama: 'Pengguna terhapus' },
     evaluasi: ev,
-    soal: ev.tipe === 'KUIS' ? soalTerurut_(ev, soalEvaluasi_(ev.id)) : [],
-    skor: ev.tipe === 'KUIS' && j.status !== 'DIKERJAKAN' ? skorBagian_(ev, soalEvaluasi_(ev.id), j) : null,
+    soal: ev.tipe === 'KUIS' ? soalTerurut_(ev, soal) : [],
+    skor: ev.tipe === 'KUIS' && j.status !== 'DIKERJAKAN' ? skorBagian_(ev, soal, j) : null,
   };
 }
 

@@ -401,7 +401,7 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    /** Aksi dari tautan nurahp://… di halaman Notifikasi (lihat infoNotifHp di App.html). */
+    /** Aksi dari tautan nurahp://… di halaman Notifikasi (lihat infoNotifHp di web/App.js). */
     private void aksiHp(String aksi) {
         try {
             if ("laporan".equals(aksi)) {

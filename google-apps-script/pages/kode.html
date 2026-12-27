@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- Halaman bantu memperbarui server secara manual dari HP: menyalin Kode.gs / Index.html dengan satu ketukan.
+<!-- Halaman bantu memperbarui server secara manual dari HP: menyalin Kode.gs dengan satu ketukan.
      Disusun ke GitHub Pages (kode.html) oleh tools/build-pages.mjs; __VERSI__ dan __PENERAPAN__ diisi saat disusun. -->
 <html lang="id">
 <head>
@@ -21,18 +21,15 @@
   li > div { margin-top: 4px; }
   code { background: #eef2f2; border-radius: 5px; padding: 1px 5px; overflow-wrap: anywhere; }
   button { display: block; width: 100%; min-height: 50px; margin-top: 12px; padding: 12px; border: 0; border-radius: 10px; background: #146d5e; color: #fff; font: inherit; font-weight: 700; }
-  button.kedua { background: #e6f4f1; color: #0b3d35; }
   button:disabled { opacity: .55; }
   .hasil { margin-top: 8px; font-size: 14px; color: #065f46; }
   .hasil.galat { color: #991b1b; }
-  details { margin-top: 16px; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; }
-  summary { font-weight: 700; cursor: pointer; }
 </style>
 </head>
 <body>
 <main>
   <h1>Memperbarui server LMS dari HP</h1>
-  <p>Versi <b>__VERSI__</b>. Cukup <b>Kode.gs</b> yang diganti. Pakai Chrome.</p>
+  <p>Versi <b>__VERSI__</b>. Hanya <b>Kode.gs</b> yang diganti; tampilan LMS terbit sendiri dari GitHub. Pakai Chrome.</p>
   <ol>
     <li><b>Buka Apps Script di tab samaran</b>
       <div>Chrome → <b>⋮</b> → <b>Tab Samaran baru</b>. Ketik <code>script.google.com/home</code>, lalu masuk dengan akun Google pemasang LMS saja. Buka proyek LMS. Bila tampilannya sempit: <b>⋮</b> → <b>Situs desktop</b>.</div></li>
@@ -42,18 +39,12 @@
     <li><b>Tempel ke file baru</b>
       <div>Kembali ke tab samaran. Di samping <b>File</b>, ketuk <b>＋ → Skrip</b> dan beri nama <code>KodeBaru</code>. Hapus tiga baris contoh di dalamnya, lalu tekan lama → <b>Tempel</b>. Baris atasnya harus memuat <code>Nura LMS v__VERSI__</code>.</div></li>
     <li><b>Hapus file kode yang lama</b>
-      <div>Ketuk <b>⋮</b> di samping <code>Kode.gs</code> yang lama → <b>Hapus</b>. Biarkan <code>Index.html</code>. Lalu ketuk <b>Simpan</b> (ikon disket).</div></li>
+      <div>Ketuk <b>⋮</b> di samping <code>Kode.gs</code> yang lama → <b>Hapus</b>. Bila masih ada <code>Index.html</code>, boleh dihapus juga karena tidak dipakai lagi. Lalu ketuk <b>Simpan</b> (ikon disket).</div></li>
     <li><b>Terapkan versi baru</b>
       <div><b>Terapkan → Kelola penerapan</b> → pilih yang ID-nya berakhiran <code>__PENERAPAN__</code> → <b>✏️</b> → Versi: <b>Versi baru</b> → <b>Terapkan</b>. Jangan pilih <i>Penerapan baru</i>, karena alamatnya akan berubah.</div></li>
     <li><b>Periksa</b>
       <div>Tutup lalu buka lagi Nura LMS sebagai admin. Di <b>Pengaturan &amp; Otomasi → Versi</b>, server harus tertulis <code>__VERSI__</code>.</div></li>
   </ol>
-  <details>
-    <summary>Perlu Index.html juga?</summary>
-    <div>Hanya bila LMS dibuka lewat alamat <code>script.google.com/…/exec</code>. Aplikasi Android dan <code>nuraeducation.github.io/lms</code> tidak memakainya.</div>
-    <button type="button" class="kedua" data-berkas="kode/Index.txt" data-nama="Index.html" disabled>Memuat Index.html…</button>
-    <div class="hasil" role="status"></div>
-  </details>
 </main>
 <script>
 (function () {

@@ -165,7 +165,7 @@ public class PushAturanTest {
 
     @Test
     public void halamanLmsMengenalFungsiYangDipanggilAplikasi() throws IOException {
-        String halaman = new String(Files.readAllBytes(Paths.get("../../src/App.html")), StandardCharsets.UTF_8);
+        String halaman = new String(Files.readAllBytes(Paths.get("../../web/App.js")), StandardCharsets.UTF_8);
         for (String x : new String[] {"function notifTiba(item, uid, tampil)", "function cekNotif(paksa)", "'nura_lms_token'", "'nura_lms_habis'", "aksi: 'push'", "aksi: 'uji-push'"}) {
             assertTrue(x, halaman.contains(x));
         }

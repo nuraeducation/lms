@@ -335,7 +335,7 @@ describe("CBT otomatis dari file soal (E2E)", () => {
     await hp.context().close();
   });
 
-  describe("browser lama & pustaka dari situs lain", () => {
+  describe("browser lama", () => {
     /** Fungsi yang belum ada di Chrome 95 / Safari 16.4, dihapus sebelum skrip halaman berjalan. */
     const HAPUS = `(function (g) {
       delete Promise.withResolvers; delete Array.prototype.findLast; delete Array.prototype.toSpliced; delete ArrayBuffer.prototype.transferToFixedLength;
@@ -389,7 +389,7 @@ describe("CBT otomatis dari file soal (E2E)", () => {
       const lama = await peramban({ awal: HAPUS });
       const diunduh = [];
       lama.on("request", (r) => /\/pustaka\/pdfjs\//.test(r.url()) && diunduh.push(r.url()));
-      await lama.evaluate(() => { window.kenalSintaksPdfJs = () => false; });
+      await lama.evaluate(() => muatBagian("soal").then(() => { window.kenalSintaksPdfJs = () => false; }));
       assert.deepEqual(await lama.baca(berkas("ulangan-ipa.pdf")), [3, "AAA"]);
       assert.deepEqual(diunduh, []);
       assert.deepEqual(lama.errors, []);
@@ -397,23 +397,16 @@ describe("CBT otomatis dari file soal (E2E)", () => {
       srv.g.driveApi.ocr = null;
     });
 
-    it("tanpa pekerja berjenis modul (Firefox < 114) dan dengan pustaka dari situs lain (halaman Apps Script)", async () => {
+    it("tanpa pekerja berjenis modul (Firefox < 114): PDF tetap dibaca langsung", async () => {
       const sebelum = drive();
       const page = await peramban({ awal: "window.Worker = function () { throw new TypeError('module worker'); };" });
       assert.deepEqual(await page.baca(berkas("ulangan-ipa.pdf")), [7, "BCCBCB"]);
-      await page.context().close();
-
-      const lain = srv.url.replace("localhost", "127.0.0.1") + "/pustaka/";
-      const gas = await peramban({ awal: `Object.defineProperty(window, "NURA_PUSTAKA", { value: ${JSON.stringify(lain)}, writable: false });` });
-      const asal = new Set();
-      gas.on("request", (r) => /\/pustaka\//.test(r.url()) && asal.add(new URL(r.url()).hostname));
-      assert.deepEqual(await gas.baca(berkas("matematika-rumus.pdf")), [6, "AAAAA"]);
-      assert.equal(await soal(5, gas).locator("[data-tipe]").inputValue(), "BS", "\"A. Benar  B. Salah\" menjadi soal Benar/Salah");
-      await gas.locator("#daftar-soal .pratinjau-soal .katex").first().waitFor();
-      assert.deepEqual([...asal], ["127.0.0.1"]);
+      assert.deepEqual(await page.baca(berkas("matematika-rumus.pdf")), [6, "AAAAA"]);
+      assert.equal(await soal(5, page).locator("[data-tipe]").inputValue(), "BS", "\"A. Benar  B. Salah\" menjadi soal Benar/Salah");
+      await page.locator("#daftar-soal .pratinjau-soal .katex").first().waitFor();
       assert.equal(drive(), sebelum, "tanpa Google Drive");
-      assert.deepEqual(gas.errors, []);
-      await gas.context().close();
+      assert.deepEqual(page.errors, []);
+      await page.context().close();
     });
   });
 });

@@ -1,13 +1,12 @@
-<script>
 /* =========================================================================
- * Nura LMS — inti aplikasi di browser
- * Komunikasi ke server melalui google.script.run.api({action, token, payload}), atau, bila halaman
- * dihosting di luar Google (mis. GitHub Pages), lewat POST ke URL /exec aplikasi web Apps Script.
+ * Nura LMS — inti aplikasi di browser: keadaan, komponen, navigasi, akun, dan notifikasi.
+ * Tampilan ini berada di GitHub Pages; data dibaca & disimpan lewat server Apps Script (lihat Data.js).
  * ========================================================================= */
 var S = {
   token: '',
   user: null,
-  info: { nama: 'Nura Education', zonaWaktu: 'Asia/Jakarta', ekstensiDiblokir: [] },
+  info: { nama: 'Nura Education', zonaWaktu: 'Asia/Jakarta', ekstensiDiblokir: [], mapelReguler: [] },
+  selisihJam: 0, // jam server dikurangi jam perangkat (ms); 0 bila bedanya tidak berarti
   route: { name: '', params: {} },
 };
 var VIEWS = {};
@@ -16,74 +15,12 @@ var KUNCI_HABIS = 'nura_lms_habis'; // sesi login berakhir sendiri, bukan keluar
 
 try { S.token = localStorage.getItem(KUNCI_TOKEN) || ''; } catch (e) { S.token = ''; }
 
-/* ---------------------------------------------------------------- RPC */
-// true bila halaman disajikan Apps Script (HtmlService); false bila dihosting sendiri (GitHub Pages).
-var MODE_GAS = !!(window.google && google.script && google.script.run);
-var ALAMAT_API = (window.NURA_CONFIG && window.NURA_CONFIG.apiUrl) || '';
-
-/** Kirim satu permintaan api() ke server; menghasilkan respons {ok, data | error, kode}. */
-function kirimKeServer(req) {
-  if (MODE_GAS) {
-    return new Promise(function (resolve, reject) {
-      google.script.run
-        .withSuccessHandler(resolve)
-        .withFailureHandler(function (e) { reject(new Error('Gagal terhubung ke server: ' + (e && e.message ? e.message : e))); })
-        .api(req);
-    });
-  }
-  if (!ALAMAT_API) return Promise.reject(new Error('Alamat server (URL aplikasi web Apps Script) belum diatur'));
-  // text/plain = permintaan "sederhana" sehingga browser tidak mengirim preflight CORS yang tidak didukung Apps Script.
-  return fetch(ALAMAT_API, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(req), redirect: 'follow', credentials: 'omit' })
-    .then(
-      function (r) {
-        if (!r.ok) throw new Error('Server menjawab HTTP ' + r.status + '. Coba lagi sebentar lagi.');
-        return r.text();
-      },
-      function () {
-        throw new Error('Gagal terhubung ke server. Periksa koneksi internet. Bila masalah berlanjut, admin perlu memastikan aplikasi web Apps Script diterapkan dengan akses "Siapa saja"');
-      }
-    )
-    .then(function (teks) {
-      try {
-        return JSON.parse(teks);
-      } catch (e) {
-        throw new Error('Respons server tidak dikenali. Pastikan URL aplikasi web benar dan diterapkan dengan akses "Siapa saja"');
-      }
-    });
-}
-
-function rpc(action, payload) {
-  return kirimKeServer({ action: action, token: S.token, payload: payload || {} }).then(function (res) {
-    if (!res) throw new Error('Tidak ada respons dari server.');
-    if (res.ok) return res.data;
-    if (res.kode === 'AUTH') {
-      simpanToken('', true);
-      S.user = null;
-      renderLogin(res.error);
-    } else if (res.kode === 'GANTI_SANDI') {
-      renderGantiSandiWajib();
-    }
-    var err = new Error(res.error || 'Terjadi kesalahan.');
-    err.kode = res.kode;
-    if (/^Aksi tidak dikenal/.test(err.message)) {
-      // Tampilan (mis. GitHub Pages) lebih baru daripada kode Apps Script di server.
-      err.kode = 'VERSI';
-      err.message = 'Fitur ini memerlukan server LMS versi terbaru. Minta admin memperbarui kode Apps Script (Kode.gs & Index.html), lalu terapkan versi baru.';
-    } else if (/: tipe tidak valid\.$/.test(err.message) && serverSebelum('1.8.0')) {
-      // Server < 1.8 hanya mengenal tipe soal Pilihan ganda & Esai.
-      err.kode = 'VERSI';
-      err.message = err.message.replace(/: tipe tidak valid\.$/, '') + ': server LMS (versi ' + S.info.versi + ') belum mengenal tipe soal Isian singkat, PG kompleks, dan Benar/Salah. Perbarui kode Apps Script ke versi ' + VERSI_TAMPILAN + ', lalu terapkan versi baru.';
-    }
-    throw err;
-  });
-}
-
 /*
  * Versi tampilan ini. Tampilan GitHub Pages (dan aplikasi HP) selalu versi terbaru, sedangkan server
  * Apps Script baru ikut berubah setelah admin menempel kode baru DAN menerapkan versi baru.
  * Nilai ini harus sama dengan package.json & APP.VERSI (diperiksa tes bundel).
  */
-var VERSI_TAMPILAN = '1.14.0';
+var VERSI_TAMPILAN = '1.15.0';
 
 /** Bandingkan dua versi "1.8.0": hasil -1, 0, atau 1. */
 function bandingVersi(a, b) {
@@ -116,6 +53,7 @@ var FITUR_TAMBAHAN = [
   ['1.12.0', 'notifikasi yang langsung tiba di aplikasi Android dan iPhone beserta isi pesannya; pesan terjadwal dan pengingat les tepat waktu'],
   ['1.13.0', 'soal CBT dengan banyak gambar, tombol "Jadikan CBT" untuk file soal yang sudah diunggah, dan penyimpanan file asli soal khusus staf'],
   ['1.14.0', 'soal pernyataan dengan pilihan selain Benar/Salah (mis. Ya/Tidak atau Sesuai/Tidak sesuai)'],
+  ['1.15.0', 'membuka, menyimpan, dan berpindah menu dengan satu permintaan ke server (lebih cepat)'],
 ];
 /** Versi server terendah agar LMS berjalan normal dengan tampilan ini (perubahan tampilan saja tidak menuntut server baru). */
 var SERVER_MINIMAL = FITUR_VERSI[FITUR_VERSI.length - 1][0];
@@ -148,8 +86,8 @@ function langkahPerbaruiServer() {
     ? '<li>Klik <b>Terapkan → Kelola penerapan</b>. Pilih penerapan yang <b>ID penerapan</b>-nya berakhiran <code>…' + esc(id.slice(-8)) + '</code> (alamat server halaman ini, lihat di bawah), klik <b>✏️ (Edit)</b>, pada <b>Versi</b> pilih <b>Versi baru</b>, lalu <b>Terapkan</b>.</li>'
     : '<li>Klik <b>Terapkan → Kelola penerapan → ✏️ (Edit)</b>, pada <b>Versi</b> pilih <b>Versi baru</b>, lalu <b>Terapkan</b>. Alamat aplikasi web tidak berubah.</li>';
   return '<ol class="langkah-server">' +
-    '<li>Buka file <b>Kode.gs</b> dan <b>Index.html</b> versi ' + VERSI_TAMPILAN + ' di repositori GitHub, folder <code>google-apps-script/dist</code>.</li>' +
-    '<li>Di editor Apps Script, ganti seluruh isi <b>Kode.gs</b> dan <b>Index.html</b> dengan isi file tersebut, lalu klik <b>Simpan</b>.</li>' +
+    '<li>Buka file <b>Kode.gs</b> versi ' + VERSI_TAMPILAN + ' di repositori GitHub, folder <code>google-apps-script/dist</code>.</li>' +
+    '<li>Di editor Apps Script, ganti seluruh isi <b>Kode.gs</b> dengan isi file tersebut, lalu klik <b>Simpan</b>. Tampilan LMS tidak perlu disalin: terbit sendiri dari GitHub.</li>' +
     penerapan +
     '<li>Muat ulang halaman ini. Versi server yang baru tampil di <b>Pengaturan &amp; Otomasi → Versi</b> (admin).</li>' +
     '</ol>' +
@@ -168,11 +106,15 @@ function bannerServerLama() {
     (S.user.peran === 'ADMIN' ? '' : 'Minta admin (pengelola Apps Script) memperbarui server. ') +
     '<button type="button" class="linkbtn" data-cara-server>Cara memperbarui server</button>', 'warn');
 }
-/** Kartu versi di Pengaturan admin: keadaan server tanpa mengganggu halaman lain. */
+/** Kartu versi di Pengaturan admin: keadaan & kecepatan server tanpa mengganggu halaman lain. */
 function kartuVersiHtml() {
   var fitur = fiturMenungguServer();
+  var detik = function (ms) { return (ms / 1000).toFixed(1).replace('.', ',') + ' detik'; };
+  var w = DATA.waktu;
   return '<div class="card" id="kartu-versi"><div class="card-head"><h2>Versi</h2></div><div class="card-body stack small">' +
-    '<p>Server LMS: <b>' + esc(S.info.versi || 'tidak diketahui') + '</b> · tampilan: <b>' + VERSI_TAMPILAN + '</b></p>' +
+    '<p>Server LMS: <b>' + esc(S.info.versi || 'tidak diketahui') + '</b>' + (MODE_GAS ? '' : ' <span class="muted">· Kode.gs di Google Apps Script</span>') +
+    '<br>Tampilan: <b>' + VERSI_TAMPILAN + '</b>' + (MODE_GAS ? '' : ' <span class="muted">· GitHub Pages</span>') + '</p>' +
+    (w ? '<p>Jawaban server terakhir: <b>' + detik(w.total) + '</b>' + (w.server ? ' <span class="muted">(menjalankan Kode.gs ' + detik(w.server) + ', sisanya jaringan &amp; Google)</span>' : '') + '</p>' : '') +
     (fitur.length
       ? '<p>' + (serverSebelum(SERVER_MINIMAL) ? 'Belum dapat dipakai' : 'LMS berjalan normal. Yang belum tersedia') + ' sampai server diperbarui: ' + esc(fitur.join('; ')) + '.</p>' +
         '<div class="actions"><button type="button" class="btn sec sm" id="versi-perbarui">Cara memperbarui server</button></div>'
@@ -214,6 +156,7 @@ function infoServerLama(pesan) {
 /** habis = sesi berakhir sendiri: aplikasi Android tetap menerima notifikasi langsung, tidak seperti setelah "Keluar". */
 function simpanToken(t, habis) {
   S.token = t || '';
+  if (!t) hapusSimpanan();
   try {
     if (t) localStorage.setItem(KUNCI_TOKEN, t);
     else localStorage.removeItem(KUNCI_TOKEN);
@@ -252,7 +195,31 @@ function fmtWaktu(iso) {
     return iso;
   }
 }
-function hariIniLokal() { return S.info.hariIni || new Date().toISOString().slice(0, 10); }
+/** Tanggal (yyyy-MM-dd) suatu waktu di zona waktu lembaga. */
+function tanggalLokal(ms) {
+  try {
+    var b = {};
+    new Intl.DateTimeFormat('en-US', { timeZone: S.info.zonaWaktu, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(ms)).forEach(function (x) { b[x.type] = x.value; });
+    return b.year + '-' + b.month + '-' + b.day;
+  } catch (e) {
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+}
+function hariIniLokal() { return tanggalLokal(Date.now() + S.selisihJam); }
+/** Info LMS terbaru dari server. Jam HP yang tidak tepat dikoreksi dengan jam server. */
+function terimaInfo(info) {
+  S.info = info;
+  S.selisihJam = 0;
+  if (info.jam) {
+    var beda = info.jam - Date.now();
+    if (Math.abs(beda) > 60000) S.selisihJam = beda;
+  } else if (info.hariIni && info.hariIni !== hariIniLokal()) {
+    S.selisihJam = Date.parse(info.hariIni) - Date.parse(hariIniLokal()); // server < 1.15 hanya mengirim tanggalnya
+  }
+  $all('[data-nama-lms]').forEach(function (x) { x.textContent = info.nama; });
+  document.title = (NOTIF.baru ? '(' + NOTIF.baru + ') ' : '') + info.nama + ' — LMS';
+  jadwalkanSimpan();
+}
 function tambahHari(s, n) {
   var p = s.split('-').map(Number);
   return new Date(Date.UTC(p[0], p[1] - 1, p[2]) + n * 86400000).toISOString().slice(0, 10);
@@ -548,7 +515,7 @@ var IKON = {
 function ikon(nama) {
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (IKON[nama] || '') + '</svg>';
 }
-// Lambang Nura Education (LOGO_IKON & LOGO_PENUH dari Logo.html, dibuat oleh tools/buat-logo.mjs).
+// Lambang Nura Education (LOGO_IKON & LOGO_PENUH dari Logo.js, dibuat oleh tools/buat-logo.mjs).
 var LOGO = '<img src="' + LOGO_IKON + '" alt="" width="34" height="34">';
 
 /* ---------------------------------------------------------------- Komponen */
@@ -615,6 +582,19 @@ function modal(opts) {
   // Jangan merebut fokus bila pengguna sudah mengetuk/mengetik di kolom lain dalam modal.
   if (first) setTimeout(function () { if (!$('.modal-body', wrap).contains(document.activeElement)) first.focus(); }, 30);
   return m;
+}
+
+/** Jendela yang isinya masih diminta ke server: kerangkanya tampil saat itu juga. tampil(data) membuka jendela sebenarnya. */
+function modalMenunggu(judul, janji, tampil) {
+  var m = modal({ judul: judul, isi: loadingHtml(), lebar: true });
+  return janji.then(function (d) {
+    if (!m.el.parentNode) return; // ditutup sebelum isinya tiba
+    m.tutup();
+    tampil(d);
+  }).catch(function (e) {
+    m.tutup();
+    if (e.kode !== 'AUTH' && e.kode !== 'GANTI_SANDI') toast(e.message, 'err');
+  });
 }
 
 function konfirmasi(pesan, opts) {
@@ -755,16 +735,19 @@ window.addEventListener('beforeunload', function (e) {
 function go(name, params, gantiRiwayat) {
   if (S.jaga && S.jaga()) return tanyaTinggalkan(function () { go(name, params, gantiRiwayat); });
   S.jaga = null;
-  S.route = { name: name, params: params || {} };
   var h = hashDari(name, params);
+  var sama = !!$('#view') && h === hashDari(S.route.name, S.route.params); // menu yang sedang terbuka ditekan lagi
+  S.route = { name: name, params: params || {} };
   try {
     if (MODE_GAS) {
       if (google.script.history) google.script.history[gantiRiwayat ? 'replace' : 'push']({ h: h }, null, h);
     } else if (location.hash.replace(/^#/, '') !== h) {
+      if (!gantiRiwayat) history.replaceState({ y: window.pageYOffset }, ''); // posisi baca, untuk tombol kembali
       history[gantiRiwayat ? 'replaceState' : 'pushState'](null, '', '#' + h);
     } else kabariHp();
   } catch (e) { /* tidak tersedia */ }
-  renderView();
+  if (muatRilisBaru(true)) return;
+  gambarHalaman({ segar: sama });
 }
 /**
  * Aplikasi Android membaca sesi login setiap kali riwayat halaman berubah. Masuk lagi atau keluar dari akun tidak selalu
@@ -786,12 +769,12 @@ function renderShell() {
   document.getElementById('app').innerHTML =
     '<div class="shell">' +
     '<aside class="sidebar" id="sidebar">' +
-    '<div class="brand"><div class="brand-logo">' + LOGO + '</div><div><div class="brand-name">' + esc(S.info.nama) + '</div><div class="brand-sub">Learning System</div></div></div>' +
+    '<div class="brand"><div class="brand-logo">' + LOGO + '</div><div><div class="brand-name" data-nama-lms>' + esc(S.info.nama) + '</div><div class="brand-sub">Learning System</div></div></div>' +
     '<nav class="nav">' + nav + '<div class="nav-title">Akun</div><a data-r="profil">' + ikon('user') + '<span>Profil Saya</span></a></nav>' +
     '<div class="side-foot"><div class="who"><b>' + esc(u.nama) + '</b><span>' + PERAN_LABEL[u.peran] + '</span></div>' +
     '<button class="btn ghost icon" id="btn-keluar" title="Keluar" aria-label="Keluar" style="color:#cbeee5">' + ikon('logout') + '</button></div>' +
     '</aside><div class="backdrop" id="backdrop"></div>' +
-    '<div class="main"><div class="topbar"><div class="brand" style="padding:0"><div class="brand-logo">' + LOGO + '</div><div class="brand-name">' + esc(S.info.nama) + '</div></div>' +
+    '<div class="main"><div class="topbar"><div class="brand" style="padding:0"><div class="brand-logo">' + LOGO + '</div><div class="brand-name" data-nama-lms>' + esc(S.info.nama) + '</div></div>' +
     '<div class="topbar-aksi"><button class="btn ghost icon lonceng" id="btn-notif" aria-label="Notifikasi">' + ikon('bell') + lencanaHtml() + '</button>' +
     '<button class="btn ghost icon" id="btn-menu" aria-label="Menu">' + ikon('menu') + '</button></div></div>' +
     '<div class="content" id="view"></div></div></div>';
@@ -805,13 +788,27 @@ function renderShell() {
   $('#btn-keluar').onclick = function () {
     konfirmasi('Keluar dari aplikasi?', { ya: 'Keluar' }).then(function (ya) {
       if (!ya) return;
-      pushMatikan().then(function () { return rpc('auth.logout'); }).catch(function () {}).then(function () {
-        simpanToken('');
-        S.user = null;
-        renderLogin();
-      });
+      keluarAkun();
     });
   };
+}
+/** Halaman masuk tampil saat itu juga; sesi & langganan notifikasi di server diakhiri di latar belakang. */
+function keluarAkun() {
+  var token = S.token;
+  var akhiri = function () {
+    if (!token) return;
+    kirimKeServer({ action: 'auth.logout', token: token, payload: {} }, { tetap: true }).catch(function () { /* sesi berakhir sendiri */ });
+    token = '';
+  };
+  // Langganan notifikasi dilepas dulu selagi sesinya masih berlaku. LMS keburu ditutup? Sesinya diakhiri saat itu juga.
+  window.addEventListener('pagehide', akhiri);
+  var berlangganan = pushLs(PUSH_WEB.aktif);
+  var lepas = pushMatikan();
+  if (berlangganan) lepas.then(akhiri);
+  else akhiri();
+  simpanToken('');
+  S.user = null;
+  renderLogin();
 }
 function tutupMenu() {
   var sb = $('#sidebar');
@@ -820,7 +817,60 @@ function tutupMenu() {
   if (bd) bd.classList.remove('open');
 }
 
-function renderView() {
+/*
+ * Bagian aplikasi. Halaman masuk & semua halaman siswa ada di bagian inti; halaman staf diunduh setelah masuk sebagai
+ * trainer/admin, dan pembaca soal baru diunduh saat penyunting evaluasi dibuka (susunannya di tools/halaman.mjs).
+ * NURA_ASET = alamat tiap bagian; di simulasi satu berkas semuanya sudah ada di dalam halaman.
+ */
+var BAGIAN_DIMUAT = {};
+function bagianUntuk(peran, nama) {
+  var b = peran === 'ADMIN' ? ['trainer', 'admin'] : peran === 'TRAINER' ? ['trainer'] : [];
+  return nama === 'evaluasi-edit' && peran !== 'SISWA' ? b.concat('soal') : b;
+}
+function bagianSiap(nama) {
+  return !(window.NURA_ASET && window.NURA_ASET[nama]) || !!(BAGIAN_DIMUAT[nama] && BAGIAN_DIMUAT[nama].siap);
+}
+function muatBagian(nama) {
+  if (bagianSiap(nama)) return Promise.resolve();
+  if (BAGIAN_DIMUAT[nama]) return BAGIAN_DIMUAT[nama].janji;
+  var b = BAGIAN_DIMUAT[nama] = { siap: false, janji: null };
+  b.janji = new Promise(function (ok, gagal) {
+    var s = document.createElement('script');
+    s.src = window.NURA_ASET[nama];
+    s.async = false; // dijalankan sesuai urutan
+    s.onload = function () { b.siap = true; ok(); };
+    s.onerror = function () {
+      delete BAGIAN_DIMUAT[nama];
+      s.parentNode.removeChild(s);
+      var e = new Error('sebagian aplikasi belum terunduh. Periksa koneksi internet');
+      e.kode = 'BAGIAN';
+      gagal(e);
+    };
+    document.head.appendChild(s);
+  });
+  return b.janji;
+}
+
+/* ---------------------------------------------------------------- Menggambar halaman */
+/*
+ * Halaman yang datanya sudah ada di perangkat tampil seketika, lalu dicocokkan dengan server di latar belakang; halaman
+ * yang belum pernah dibuka menampilkan kerangkanya sampai jawaban server tiba. Setiap halaman di VIEWS menyatakan:
+ *   baca(params)          data yang dibutuhkannya: [[aksi, isi], …], persis seperti yang diminta render()
+ *   sesudah(params, aksi) data halaman yang tampil setelah `aksi` disimpan dari halaman ini (bawaan: baca(params))
+ *   penyunting            true (atau fungsi(params)) = formulir yang sedang diisi tidak pernah ditawari data baru
+ *   tanpaSiap             true = tidak diambil lebih dulu oleh siapkanMenu
+ *   render(el, params)    menggambar isi halaman
+ */
+var HALAMAN = { minta: [], teks: [], waktu: 0, token: 0, siap: false, cocok: false, disentuh: false, tunda: 0 };
+var JARI = { turun: false, diisi: false, pernah: false }; // sentuhan & isian pengguna di seluruh aplikasi
+
+function viewUntuk(nama) { return VIEWS[S.user.peran + ':' + nama] || VIEWS[nama]; }
+
+/** Gambar ulang halaman yang terbuka (setelah menyimpan, berganti saringan, dsb.). */
+function renderView() { gambarHalaman({}); }
+
+/** opsi: segar = cocokkan walaupun datanya baru saja diambil; diam = ganti isi tanpa mengubah posisi baca; gulir = posisi baca. */
+function gambarHalaman(opsi) {
   S.jaga = null;
   S.jagaPesan = null;
   // Halaman dapat memasang S.bersihkan (mis. layar ujian: hentikan timer, keluar dari mode layar ujian).
@@ -833,16 +883,22 @@ function renderView() {
   if (!$('#view')) renderShell();
   cekNotif(false);
   var name = S.route.name;
-  var view = VIEWS[S.user.peran + ':' + name] || VIEWS[name];
+  var kurang = bagianUntuk(S.user.peran, name).filter(function (x) { return !bagianSiap(x); });
+  if (kurang.length) return tungguBagian(kurang, opsi);
+  var view = viewUntuk(name);
   if (!view) {
     name = 'beranda';
-    view = VIEWS[S.user.peran + ':beranda'];
+    view = viewUntuk(name);
     S.route = { name: name, params: {} };
   }
   $all('.nav a').forEach(function (a) {
     var aktif = a.dataset.r === name || (!!view.induk && a.dataset.r === view.induk);
     a.classList.toggle('active', aktif);
   });
+  var params = S.route.params || {};
+  var minta = (view.baca && view.baca(params)) || [];
+  var sajian = siapkanSajian(minta);
+  var gulir = opsi.diam ? window.pageYOffset : opsi.gulir || 0;
   // Setiap render memakai wadah baru: bila pengguna berpindah halaman sebelum data selesai dimuat,
   // respons lama hanya mengisi wadah yang sudah dilepas dan tidak menimpa halaman baru.
   var wadah = $('#view');
@@ -854,25 +910,191 @@ function renderView() {
   if ($('[data-tutup-apk]', wadah)) {
     $('[data-tutup-apk]', wadah).onclick = function () {
       BANNER_APK.tutup = true;
-      var b = $('#banner-apk');
-      if (b) b.parentNode.removeChild(b);
+      var x = $('#banner-apk');
+      if (x) x.parentNode.removeChild(x);
     };
   }
   wadah.appendChild(el);
-  el.innerHTML = loadingHtml();
-  window.scrollTo(0, 0);
+  if (!sajian) el.innerHTML = kerangkaHtml();
+  if (!opsi.diam) window.scrollTo(0, 0);
+  JARI.diisi = false;
+  clearTimeout(HALAMAN.tunda);
   var token = Math.random();
   S.renderToken = token;
+  var h = HALAMAN = {
+    // Hanya halaman yang seluruh datanya boleh disimpan yang dicocokkan sendiri (bukan ujian atau pemantauan).
+    minta: minta.every(function (x) { return AKSI_BACA[x[0]]; }) ? minta : [],
+    teks: [], waktu: Date.now(), token: token, siap: false, cocok: false, disentuh: false, tunda: 0,
+    penyunting: typeof view.penyunting === 'function' ? view.penyunting(params) : !!view.penyunting,
+  };
   Promise.resolve()
-    .then(function () { return view.render(el, S.route.params || {}); })
-    .then(function () { if (S.renderToken === token) pasangBannerNotif(); })
+    .then(function () { return view.render(el, params); })
+    .then(function () {
+      lepasSajian(sajian);
+      if (S.renderToken !== token) return;
+      pasangBannerNotif();
+      if (gulir) window.scrollTo(0, gulir);
+      h.siap = true;
+      h.teks = h.minta.map(function (x) {
+        var k = kunciBaca(x[0], x[1]);
+        var ada = (sajian && sajian[k]) || DATA.isi[k];
+        if (ada) h.waktu = Math.min(h.waktu, ada.t);
+        return ada ? ada.s : null;
+      });
+      if (opsi.diam) return;
+      if (sajian) segarkanHalaman(opsi.segar ? 0 : SEGAR_MS);
+      jadwalkanMenu();
+    })
     .catch(function (e) {
+      lepasSajian(sajian);
       if (S.renderToken !== token) return;
       if (e && (e.kode === 'AUTH' || e.kode === 'GANTI_SANDI')) return;
       el.innerHTML = alertHtml('Gagal memuat halaman: ' + esc(e.message) + ' <button class="linkbtn" id="ulang">Coba lagi</button>', 'err');
       $('#ulang', el).onclick = renderView;
     });
 }
+/** Bentuk halaman selama datanya diambil: judul, kartu, dan daftar yang belum terisi. */
+function kerangkaHtml() {
+  var garis = function (lebar) { return '<i style="width:' + lebar + '%"></i>'; };
+  var baris = '<li><b></b><span>' + garis(62) + garis(38) + '</span></li>';
+  return '<div class="loading kerangka" role="status" aria-label="Memuat halaman">' +
+    '<div class="k-judul">' + garis(38) + garis(56) + '</div>' +
+    '<ul class="card">' + baris + baris + baris + baris + '</ul></div>';
+}
+
+/** Tanyakan isi halaman yang tampil ke server bila umurnya sudah `umur` milidetik; tampilan berubah hanya bila isinya berubah. */
+function segarkanHalaman(umur) {
+  var h = HALAMAN;
+  if (MODE_GAS || !S.user || !h.minta.length || !h.siap || h.cocok || h.token !== S.renderToken || Date.now() - h.waktu < umur) return;
+  h.cocok = true;
+  Promise.all(h.minta.map(function (x) { return mintaTeks(x[0], x[1]); })).then(function (teks) {
+    h.cocok = false;
+    h.waktu = Date.now();
+    if (h.token !== S.renderToken) return;
+    infoLuring(h, null);
+    if (teks.some(function (t, i) { return t !== h.teks[i]; })) perbaruiHalaman(h);
+  }, function (e) {
+    h.cocok = false;
+    if (h.token === S.renderToken && e.kode === 'JALUR') infoLuring(h, e);
+  });
+}
+/** Isi halaman ini berubah di server: langsung diganti bila halamannya belum disentuh, selain itu ditawarkan lewat tombol. */
+function perbaruiHalaman(h) {
+  clearTimeout(h.tunda);
+  if (h.token !== S.renderToken) return;
+  if (JARI.turun || $('.modal-wrap')) { // jangan mengganti isi di bawah jari atau di balik jendela yang terbuka
+    h.tunda = setTimeout(function () { perbaruiHalaman(h); }, 400);
+    return;
+  }
+  if (!h.disentuh && window.pageYOffset < 80) return gambarHalaman({ diam: true });
+  if (h.penyunting || $('#data-baru')) return;
+  var b = document.createElement('button');
+  b.type = 'button';
+  b.id = 'data-baru';
+  b.className = 'btn data-baru';
+  b.innerHTML = ikon('refresh') + 'Ada data baru';
+  b.onclick = renderView;
+  $('#view').appendChild(b);
+}
+/** Server tidak terjangkau: data terakhir tetap tampil dengan keterangan waktunya. */
+function infoLuring(h, galat) {
+  var lama = $('#info-luring');
+  if (lama) lama.parentNode.removeChild(lama);
+  if (!galat) return;
+  var d = document.createElement('div');
+  d.id = 'info-luring';
+  d.className = 'alert warn';
+  d.innerHTML = '<b>' + (navigator.onLine === false ? 'Tidak ada koneksi internet.' : 'Server belum dapat dihubungi.') + '</b> Yang tampil adalah data terakhir (' +
+    fmtWaktu(new Date(h.waktu).toISOString()) + '). <button type="button" class="linkbtn">Coba lagi</button>';
+  $('button', d).onclick = function () { infoLuring(h, null); segarkanHalaman(0); };
+  $('#view').insertBefore(d, $('#view').firstChild);
+}
+
+/** Halaman yang dibuka memakai bagian aplikasi yang belum diunduh: tampilkan kerangkanya, lalu lanjutkan. */
+function tungguBagian(kurang, opsi) {
+  var name = S.route.name;
+  $all('.nav a').forEach(function (a) { a.classList.toggle('active', a.dataset.r === name); });
+  var wadah = $('#view');
+  wadah.innerHTML = kerangkaHtml();
+  window.scrollTo(0, 0);
+  var token = Math.random();
+  S.renderToken = token;
+  Promise.all(kurang.map(muatBagian)).then(function () {
+    if (S.renderToken === token) gambarHalaman(opsi);
+  }, function (e) {
+    if (S.renderToken !== token) return;
+    RILIS.kurang = true; // mungkin sudah ada rilis baru dan berkas rilis ini tidak ada lagi: periksa
+    periksaRilis(0);
+    wadah.innerHTML = alertHtml('Gagal memuat halaman: ' + esc(e.message) + '. <button class="linkbtn" id="ulang">Coba lagi</button>', 'err');
+    $('#ulang', wadah).onclick = renderView;
+  });
+}
+/** Unduh bagian aplikasi yang mungkin segera dipakai ke simpanan browser, tanpa menjalankannya. */
+function siapkanBagian(nama) {
+  if (bagianSiap(nama) || BAGIAN_DIMUAT[nama] || BAGIAN_DIMUAT['siap:' + nama] || hematData()) return;
+  BAGIAN_DIMUAT['siap:' + nama] = true;
+  setTimeout(function () { fetch(window.NURA_ASET[nama]).catch(function () { delete BAGIAN_DIMUAT['siap:' + nama]; }); }, 1500);
+}
+
+function tandaiSentuhan(e) {
+  var v = $('#view');
+  JARI.pernah = true;
+  if (e.type === 'input' || e.type === 'change') JARI.diisi = true;
+  if (v && v.contains(e.target)) HALAMAN.disentuh = true;
+}
+['click', 'input', 'change', 'keydown'].forEach(function (j) { document.addEventListener(j, tandaiSentuhan, true); });
+['pointerdown', 'touchstart'].forEach(function (j) {
+  document.addEventListener(j, function () { JARI.turun = JARI.pernah = true; }, { capture: true, passive: true });
+});
+['pointerup', 'pointercancel', 'touchend', 'touchcancel'].forEach(function (j) {
+  document.addEventListener(j, function () { setTimeout(function () { JARI.turun = false; }, 350); }, { capture: true, passive: true });
+});
+
+/* ---------------------------------------------------------------- Rilis baru */
+/*
+ * Service worker (sw.js) menyimpan aplikasi di perangkat dan mengunduh rilis baru di latar belakang setiap kali LMS dibuka.
+ * Setelah rilis itu siap, halaman ini memuat ulang dirinya dari simpanan pada saat yang tidak mengganggu: ketika baru dibuka
+ * dan belum disentuh, ketika tidak sedang dilihat, atau ketika pengguna berpindah halaman.
+ */
+var RILIS = { baru: '', reg: null, periksa: 0, buka: Date.now(), kurang: false };
+function daftarkanRilis() {
+  if (MODE_GAS || !window.NURA_RILIS || !navigator.serviceWorker) return;
+  navigator.serviceWorker.register('sw.js').then(function (reg) {
+    RILIS.reg = reg;
+    RILIS.periksa = Date.now();
+    if (navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage({ nura: 'rilis?' });
+  }).catch(function () { /* mis. mode penyamaran: aplikasi tetap berjalan tanpa simpanan */ });
+}
+/** Tanyakan rilis baru bila pemeriksaan terakhir sudah `umur` milidetik yang lalu (aplikasi dapat terbuka berhari-hari). */
+function periksaRilis(umur) {
+  if (!RILIS.reg || Date.now() - RILIS.periksa < umur) return;
+  RILIS.periksa = Date.now();
+  RILIS.reg.update().catch(function () { /* sedang luring */ });
+}
+function rilisTiba(rilis) {
+  if (!window.NURA_RILIS || !rilis || rilis === window.NURA_RILIS) return;
+  RILIS.baru = rilis;
+  if (RILIS.kurang || document.hidden || (Date.now() - RILIS.buka < 10000 && !JARI.pernah)) muatRilisBaru(RILIS.kurang);
+}
+/** Muat ulang ke rilis baru bila aman. pindah = pengguna memang sedang berpindah halaman. Paling banyak sekali per rilis. */
+function muatRilisBaru(pindah) {
+  if (!RILIS.baru || DATA.tulis || S.fileImpor || (S.jaga && S.jaga()) || document.body.classList.contains('mode-ujian')) return false;
+  if (!pindah && (JARI.diisi || $('.modal-wrap'))) return false;
+  try {
+    if (sessionStorage.getItem('nura_rilis') === RILIS.baru) return false;
+    sessionStorage.setItem('nura_rilis', RILIS.baru);
+  } catch (e) {
+    return false;
+  }
+  location.reload();
+  return true;
+}
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden) return muatRilisBaru(false);
+  segarkanHalaman(60000);
+  periksaRilis(30 * 60000);
+});
+window.addEventListener('online', function () { segarkanHalaman($('#info-luring') ? 0 : 60000); });
 
 function pageHead(judul, deskripsi, aksiHtml) {
   return '<div class="page-head"><div><h1>' + esc(judul) + '</h1>' + (deskripsi ? '<p class="muted">' + deskripsi + '</p>' : '') + '</div>' +
@@ -932,11 +1154,14 @@ function panduanPasangIphone() {
   });
 }
 
+/** Dibawa pulang bersama jawaban login: "beranda" = data beranda sesuai peran yang baru diketahui server saat itu. */
+var DATA_BERANDA = [['beranda', {}], ['notif.ringkas', {}]];
+
 function renderLogin(pesan) {
   document.getElementById('app').innerHTML =
-    '<div class="login-wrap"><div class="login-side"><div class="brand" style="padding:0"><div class="brand-logo">' + LOGO + '</div><div><div class="brand-name">' + esc(S.info.nama) + '</div><div class="brand-sub">Learning System</div></div></div>' +
+    '<div class="login-wrap"><div class="login-side"><div class="brand" style="padding:0"><div class="brand-logo">' + LOGO + '</div><div><div class="brand-name" data-nama-lms>' + esc(S.info.nama) + '</div><div class="brand-sub">Learning System</div></div></div>' +
     '<div><h2>Belajar kapan saja, di mana saja.</h2><p style="margin-top:12px;color:#a7e3d3">Akses materi, kerjakan evaluasi, dan pantau jadwal pertemuan dalam satu aplikasi.</p></div>' +
-    '<p class="small" style="color:#7ddcc3">© ' + new Date().getFullYear() + ' ' + esc(S.info.nama) + '</p></div>' +
+    '<p class="small" style="color:#7ddcc3">© ' + new Date().getFullYear() + ' <span data-nama-lms>' + esc(S.info.nama) + '</span></p></div>' +
     '<div class="login-form"><div class="box">' + kepalaLogin('Masuk', 'Gunakan username dan kata sandi dari admin.') +
     '<div id="login-msg">' + (pesan ? alertHtml(esc(pesan), 'warn') : '') + '</div>' +
     '<form class="form" id="form-login" autocomplete="on">' +
@@ -950,9 +1175,9 @@ function renderLogin(pesan) {
     e.preventDefault();
     var btn = $('button[type=submit]', form);
     sibuk(btn, function () {
-      return rpc('auth.login', bacaForm(form)).then(function (res) {
+      return rpc('auth.login', bacaForm(form), { lalu: DATA_BERANDA }).then(function (res) {
         simpanToken(res.token);
-        S.user = res.user;
+        akunSiap(res.user);
         if (S.user.wajibGantiSandi) return renderGantiSandiWajib();
         $('#app').innerHTML = '';
         go('beranda', {});
@@ -972,12 +1197,12 @@ function formGantiSandiHtml() {
     '<label class="field"><span>Ulangi kata sandi baru</span><input class="input" type="password" name="konfirmasi" autocomplete="new-password" minlength="6" required></label>' +
     '<div><button class="btn" type="submit">Simpan kata sandi</button></div></form>';
 }
-function pasangFormSandi(form, selesai) {
+function pasangFormSandi(form, selesai, lalu) {
   form.onsubmit = function (e) {
     e.preventDefault();
     sibuk($('button[type=submit]', form), function () {
-      return rpc('auth.gantiSandi', bacaForm(form)).then(function (res) {
-        S.user = res.user;
+      return rpc('auth.gantiSandi', bacaForm(form), { lalu: lalu || [] }).then(function (res) {
+        akunSiap(res.user);
         toast('Kata sandi berhasil diubah.', 'ok');
         selesai();
       });
@@ -990,14 +1215,8 @@ function renderGantiSandiWajib() {
     '<div class="login-form" style="min-height:100vh"><div class="box">' +
     kepalaLogin('Buat kata sandi baru', 'Demi keamanan, ganti kata sandi awal dari admin sebelum melanjutkan.') +
     formGantiSandiHtml() + '<p class="login-kaki"><button class="linkbtn" id="keluar">Keluar</button></p></div></div>';
-  pasangFormSandi($('#form-sandi'), function () { $('#app').innerHTML = ''; go('beranda', {}); });
-  $('#keluar').onclick = function () {
-    var token = S.token;
-    pushMatikan().then(function () { return kirimKeServer({ action: 'auth.logout', token: token, payload: {} }); }).catch(function () {});
-    simpanToken('');
-    S.user = null;
-    renderLogin();
-  };
+  pasangFormSandi($('#form-sandi'), function () { $('#app').innerHTML = ''; go('beranda', {}); }, DATA_BERANDA);
+  $('#keluar').onclick = keluarAkun;
 }
 
 VIEWS.profil = {
@@ -1015,7 +1234,7 @@ VIEWS.profil = {
     fp.onsubmit = function (e) {
       e.preventDefault();
       sibuk($('button[type=submit]', fp), function () {
-        return rpc('profil.simpan', bacaForm(fp)).then(function (r) { S.user = r.user; toast('Profil disimpan.', 'ok'); });
+        return rpc('profil.simpan', bacaForm(fp)).then(function (r) { akunSiap(r.user); toast('Profil disimpan.', 'ok'); });
       });
     };
     var fs = $('#form-sandi', el);
@@ -1104,7 +1323,7 @@ function cekNotif(paksa) {
   NOTIF.waktuCek = Date.now();
   var uid = S.user.id;
   var pertama = !NOTIF.sudah;
-  rpc('notif.ringkas', NOTIF.terakhir ? { sejak: NOTIF.terakhir } : {}).then(function (r) {
+  rpc('notif.ringkas', NOTIF.terakhir ? { sejak: NOTIF.terakhir } : {}, { diam: true }).then(function (r) {
     if (!S.user || S.user.id !== uid || NOTIF.uid !== uid) return;
     NOTIF.sudah = true;
     if (r.terakhir && r.terakhir > NOTIF.terakhir) {
@@ -1116,7 +1335,11 @@ function cekNotif(paksa) {
     if (pertama || !r.item.length) return;
     // Yang sudah tiba lewat push tidak dibunyikan atau ditampilkan dua kali.
     munculkanNotif(r.item.filter(function (n) { return !PUSH_WEB.dariPush[n.id]; }));
-    if (S.route.name === 'notifikasi' && (!S.route.params.tab || S.route.params.tab === 'masuk')) renderView();
+    // Kabar baru biasanya berarti isi menu lain juga berubah (materi, jadwal, nilai, …).
+    DATA.usang = Date.now();
+    jadwalkanMenu();
+    if (S.route.name === 'notifikasi' && (!S.route.params.tab || S.route.params.tab === 'masuk')) perbaruiKotakMasuk();
+    else segarkanHalaman(0);
   }).catch(function (e) {
     if (serverTanpaNotif(e)) NOTIF.tidakAda = true; // jangan bertanya terus sampai halaman dimuat ulang
     /* galat lain: coba lagi pada pemeriksaan berikutnya */
@@ -1126,6 +1349,14 @@ function cekNotif(paksa) {
     NOTIF.ulang = false;
     cekNotif(true);
   });
+}
+
+/** Kotak masuk sedang dibuka: pesan baru langsung masuk ke daftarnya tanpa mengubah posisi baca. */
+function perbaruiKotakMasuk() {
+  var token = S.renderToken;
+  mintaTeks('notif.daftar', {}, 'diam').then(function () {
+    if (token === S.renderToken) gambarHalaman({ diam: true });
+  }).catch(function () { /* tampil saat halaman dibuka lagi */ });
 }
 
 /** Bunyikan & tampilkan notifikasi baru di halaman ini (atau sebagai notifikasi sistem bila halaman tidak terlihat). */
@@ -1202,6 +1433,7 @@ function tampilkanNotifPerangkat(n) {
 }
 if (!MODE_GAS && navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
   navigator.serviceWorker.addEventListener('message', function (e) {
+    if (e.data && e.data.nura === 'rilis') rilisTiba(e.data.rilis);
     if (e.data && e.data.nura === 'buka-notifikasi' && S.user) go('notifikasi', {});
     // Sudah dimunculkan service worker sebagai notifikasi perangkat. iPhone/iPad bisa tidak menampilkannya selama aplikasi
     // sedang dilihat, jadi di sana halaman ikut memunculkan kotak & bunyi.
@@ -1442,23 +1674,22 @@ function pushAktifkan(btn) {
 /** Lepas langganan perangkat ini (tombol Matikan, dan saat keluar dari akun). Selesai paling lama ±4 detik. */
 function pushMatikan() {
   var aktif = pushLs(PUSH_WEB.aktif);
+  var token = S.token; // tetap dipakai walaupun akunnya sudah keluar selagi langganan dilepas
   pushLs(PUSH_WEB.aktif, null);
   pushLs(PUSH_WEB.segar, null);
   pushLs(PUSH_WEB.tanda, null);
   pushLs(PUSH_WEB.belum, null);
   lencanaIkonAplikasi(0);
   if (pushDukungan() !== 'ok') return Promise.resolve();
-  var tugas = pushSubSaatIni().then(function (sub) {
+  // uid '-': push yang masih menyusul tidak boleh menampilkan isi pesan akun yang sudah keluar.
+  var tugas = pushSimpanIdb({ token: null, sejak: null, uid: '-', lencana: null, tampil: null }).catch(function () {}).then(pushSubSaatIni).then(function (sub) {
     if (!sub) return null;
     var alamat = sub.endpoint;
     return Promise.all([
       sub.unsubscribe().catch(function () {}),
-      aktif && S.token ? rpc('push.hapus', { endpoint: alamat }).catch(function () {}) : null,
+      aktif && token ? kirimKeServer({ action: 'push.hapus', token: token, payload: { endpoint: alamat } }, { tetap: true }).catch(function () {}) : null,
     ]);
-  }).catch(function () {}).then(function () {
-    // uid '-': push yang masih menyusul tidak boleh menampilkan isi pesan akun yang sudah keluar.
-    return pushSimpanIdb({ token: null, sejak: null, uid: '-', lencana: null, tampil: null }).catch(function () {});
-  });
+  }).catch(function () {});
   return Promise.race([tugas, new Promise(function (ok) { setTimeout(ok, 4000); })]);
 }
 /** Kirim notifikasi uji ke perangkat ini (server menunggu 5 detik agar sempat menutup LMS / mengunci layar). */
@@ -1899,11 +2130,19 @@ window.addEventListener('nurahp', function () {
   lama.parentNode.replaceChild(baru, lama);
 });
 
+/** Tab halaman Notifikasi yang boleh dibuka peran ini. */
+function tabNotif(params) {
+  var staf = S.user.peran !== 'SISWA';
+  return staf && (params.tab === 'kirim' || params.tab === 'terkirim') ? params.tab : S.user.peran === 'ADMIN' && params.tab === 'pengingat' ? 'pengingat' : 'masuk';
+}
 VIEWS.notifikasi = {
+  baca: function (params) { return [[{ masuk: 'notif.daftar', kirim: 'notif.opsi', terkirim: 'notif.terkirim', pengingat: 'notif.pengingat' }[tabNotif(params)]]]; },
+  sesudah: function (params, aksi) { return aksi === 'notif.kirim' ? [['notif.terkirim']] : this.baca(params); },
+  penyunting: function (params) { return tabNotif(params) === 'kirim'; },
   render: function (el, params) {
     var staf = S.user.peran !== 'SISWA';
     var admin = S.user.peran === 'ADMIN';
-    var tab = staf && (params.tab === 'kirim' || params.tab === 'terkirim') ? params.tab : admin && params.tab === 'pengingat' ? 'pengingat' : 'masuk';
+    var tab = tabNotif(params);
     var kepala = pageHead('Notifikasi', staf ? 'Pemberitahuan untuk Anda, serta pesan untuk siswa dan kelas.' : 'Pesan dari trainer dan admin, serta pemberitahuan jadwal.',
       staf && tab !== 'kirim' ? '<button class="btn" id="tulis-notif">' + ikon('kirim') + 'Kirim notifikasi</button>' : '') +
       (staf ? '<div class="tabs">' + [['masuk', 'Kotak masuk'], ['kirim', 'Kirim'], ['terkirim', 'Terkirim']].concat(admin ? [['pengingat', '⏰ Pengingat les']] : []).map(function (t) {
@@ -1917,7 +2156,7 @@ VIEWS.notifikasi = {
       if (!serverTanpaNotif(e)) throw e;
       NOTIF.tidakAda = true;
       el.innerHTML = kepala + alertHtml(S.user.peran === 'ADMIN'
-        ? 'Server LMS belum mendukung notifikasi. Perbarui kode Apps Script ke versi 1.6: tempel ulang <b>Kode.gs</b> dan <b>Index.html</b>, simpan, lalu <b>Terapkan → Kelola penerapan → Versi baru</b>.'
+        ? 'Server LMS belum mendukung notifikasi. Perbarui kode Apps Script ke versi 1.6: tempel ulang <b>Kode.gs</b>, simpan, lalu <b>Terapkan → Kelola penerapan → Versi baru</b>.'
         : 'Fitur notifikasi sedang disiapkan admin. Silakan coba lagi nanti.', 'warn');
       pasangKepala();
     };
@@ -1938,7 +2177,14 @@ VIEWS.notifikasi = {
       NOTIF.sudah = true;
       NOTIF.waktuCek = Date.now();
       if (!d.baru) return aturLencanaNotif(0);
-      rpc('notif.dibaca', { sampai: d.terakhir }).then(function () { aturLencanaNotif(0); }).catch(function () {});
+      rpc('notif.dibaca', { sampai: d.terakhir }).then(function () {
+        aturLencanaNotif(0);
+        ubahData('notif.daftar', {}, function (x) {
+          if (x.terakhir !== d.terakhir) return;
+          x.baru = 0;
+          x.item.forEach(function (n) { n.baru = false; });
+        });
+      }).catch(function () {});
     });
   },
 };
@@ -2149,7 +2395,7 @@ function renderNotifPengingat(el, kepala, pasangKepala) {
 }
 
 /* ---------------------------------------------------------------- Mulai */
-/** Browser lama (Chrome < 84, Safari < 14.1) belum mengenal gap pada flex: jaraknya diganti margin (lihat akhir Styles.html). */
+/** Browser lama (Chrome < 84, Safari < 14.1) belum mengenal gap pada flex: jaraknya diganti margin (lihat akhir Styles.css). */
 function tandaiTanpaGap() {
   var d = document.createElement('div');
   d.style.cssText = 'display:flex;flex-direction:column;row-gap:1px;position:absolute;visibility:hidden';
@@ -2159,39 +2405,86 @@ function tandaiTanpaGap() {
   if (d.scrollHeight !== 1) document.documentElement.classList.add('tanpa-gap');
   document.body.removeChild(d);
 }
+/** Akun yang sedang masuk (dari jawaban server). */
+function akunSiap(user) {
+  S.user = user;
+  jadwalkanSimpan();
+}
+/** Pesan bila server tidak dapat dihubungi saat aplikasi dibuka. */
+function galatAwalHtml(e) {
+  var ulang = '<button type="button" class="btn sm out" id="coba-lagi">Coba lagi</button>';
+  if (!MODE_GAS && navigator.onLine === false) return alertHtml('<b>Tidak ada koneksi internet.</b> Periksa data seluler atau Wi-Fi, lalu coba lagi. ' + ulang, 'warn');
+  return alertHtml('Aplikasi belum siap: ' + esc(e.message) + '. ' + (MODE_GAS ? 'Pastikan admin telah menjalankan fungsi <b>setup</b>.' : ulang), 'err');
+}
+/** Halaman masuk sudah tampil; nama lembaga & versi server menyusul. */
+function muatInfoMasuk() {
+  return rpc('app.info').then(function (info) {
+    terimaInfo(info);
+    if ($('#coba-lagi')) $('#login-msg').innerHTML = '';
+  }).catch(function (e) {
+    if (S.user || !$('#login-msg')) return; // pengguna sudah masuk lebih dulu
+    $('#login-msg').innerHTML = galatAwalHtml(e);
+    if ($('#coba-lagi')) $('#coba-lagi').onclick = function () { sibuk(this, muatInfoMasuk); };
+  });
+}
+/** Sesi ada, tetapi belum ada apa pun di perangkat: akun, info, dan beranda diminta sekaligus. */
+function muatPertama() {
+  var akun = Promise.all([rpc('app.info'), rpc('auth.saya')]);
+  if (S.route.name === 'beranda') DATA_BERANDA.forEach(function (x) { siapkanDulu(x[0], x[1]); });
+  return akun.then(function (r) {
+    terimaInfo(r[0]);
+    akunSiap(r[1].user);
+    if (S.user.wajibGantiSandi) return renderGantiSandiWajib();
+    renderView();
+  }).catch(function (e) {
+    if (e.kode === 'AUTH' || e.kode === 'GANTI_SANDI') return; // halaman masuk / ganti kata sandi sudah tampil
+    document.getElementById('app').innerHTML = '<div class="content">' + galatAwalHtml(e) + '</div>';
+    if ($('#coba-lagi')) $('#coba-lagi').onclick = function () { sibuk(this, muatPertama); };
+  });
+}
+/** Aplikasi sudah tampil dari simpanan: pastikan sesinya masih berlaku, dan perbarui akun & info di latar belakang. */
+function periksaAkun() {
+  rpc('app.info').then(terimaInfo).catch(function () { /* data terakhir tetap dipakai */ });
+  rpc('auth.saya').then(function (r) {
+    var lama = S.user;
+    akunSiap(r.user);
+    if (S.user.wajibGantiSandi) return renderGantiSandiWajib();
+    if (lama.id !== S.user.id || lama.peran !== S.user.peran) {
+      renderShell();
+      return renderView();
+    }
+    if ($('.side-foot .who b')) $('.side-foot .who b').textContent = S.user.nama;
+  }).catch(function () { /* sesi berakhir: halaman masuk sudah tampil; server tidak terjangkau: lihat infoLuring */ });
+}
 function mulaiAplikasi() {
+  try { sessionStorage.removeItem('nura_ulang'); } catch (e) { /* tidak tersedia */ } // aplikasi terunduh utuh (lihat NURA_GAGAL)
   tandaiTanpaGap();
+  muatDariPerangkat();
   var awal = function (hash) {
-    var r = parseHash(hash);
-    S.route = r;
-    rpc('app.info').then(function (info) {
-      S.info = info;
-      document.title = info.nama + ' — LMS';
-      if (!S.token) return renderLogin();
-      return rpc('auth.saya').then(function (res) {
-        S.user = res.user;
-        if (S.user.wajibGantiSandi) return renderGantiSandiWajib();
-        renderView();
-      }).catch(function (e) { if (e.kode !== 'AUTH') renderLogin(e.message); });
-    }).catch(function (e) {
-      var putus = !MODE_GAS && navigator.onLine === false; // HP tidak tersambung internet (mis. dibuka dari layar utama)
-      document.getElementById('app').innerHTML = '<div class="content">' + (putus
-        ? alertHtml('<b>Tidak ada koneksi internet.</b> Periksa data seluler atau Wi-Fi, lalu coba lagi. <button class="btn sm out" id="coba-lagi">Coba lagi</button>', 'warn')
-        : alertHtml('Aplikasi belum siap: ' + esc(e.message) + '. ' +
-          (MODE_GAS ? 'Pastikan admin telah menjalankan fungsi <b>setup</b>.' : 'Pastikan admin telah menjalankan fungsi <b>setup</b> dan mengatur alamat server (lihat README bagian GitHub Pages). <button class="btn sm out" id="coba-lagi">Coba lagi</button>'), 'err')) + '</div>';
-      if ($('#coba-lagi')) $('#coba-lagi').onclick = function () { location.reload(); };
-    });
+    S.route = parseHash(hash);
+    if (!S.token) {
+      renderLogin();
+      return muatInfoMasuk();
+    }
+    if (!S.user) return muatPertama();
+    document.title = S.info.nama + ' — LMS';
+    gambarHalaman({ segar: true });
+    periksaAkun();
   };
   if (!MODE_GAS) {
-    // Tombol kembali/maju browser & tautan langsung ke halaman tertentu.
-    window.addEventListener('popstate', function () {
+    // Tombol kembali/maju browser & tautan langsung ke halaman tertentu. Posisi baca dikembalikan sendiri (lihat go).
+    try { history.scrollRestoration = 'manual'; } catch (e) { /* tidak didukung */ }
+    window.addEventListener('popstate', function (e) {
       if (!S.user) return;
       var tujuan = location.hash.replace(/^#/, '');
       if (jagaRiwayat(tujuan, function (h) { history.pushState(null, '', '#' + h); }, function (h) { history.replaceState(null, '', '#' + h); })) return;
       S.route = parseHash(tujuan);
-      renderView();
+      gambarHalaman({ gulir: (e.state && e.state.y) || 0 });
     });
-    return awal(location.hash.replace(/^#/, ''));
+    awal(location.hash.replace(/^#/, ''));
+    if (document.readyState === 'complete') daftarkanRilis();
+    else window.addEventListener('load', daftarkanRilis);
+    return;
   }
   try {
     google.script.history.setChangeHandler(function (e) {
@@ -2207,4 +2500,3 @@ function mulaiAplikasi() {
   }
 }
 document.addEventListener('DOMContentLoaded', mulaiAplikasi);
-</script>

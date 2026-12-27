@@ -5,7 +5,7 @@ import { ambilToken, bacaAlamat, bacaBerkas, bacaIzin, idPenerapan, klienProyek,
 import { ALAMAT, ID_PENERAPAN, ID_PROYEK, MANIFES_LAMA, MANIFES_TANPA_DRIVE, berkasProyek, buatTiruan } from "./apps-script-tiruan.mjs";
 
 const IZIN = { scriptId: ID_PROYEK, clientId: "k", clientSecret: "s", refreshToken: "segar-1" };
-const BARU = { kode: "var VERSI = '2.0.0';", html: "<p>2.0.0</p>", versi: "2.0.0", manifes: { timeZone: "Asia/Jakarta", runtimeVersion: "V8", webapp: { executeAs: "USER_DEPLOYING", access: "ANYONE_ANONYMOUS" } } };
+const BARU = { kode: "var VERSI = '2.0.0';", versi: "2.0.0", manifes: { timeZone: "Asia/Jakarta", runtimeVersion: "V8", webapp: { executeAs: "USER_DEPLOYING", access: "ANYONE_ANONYMOUS" } } };
 async function jalan(t, izin = IZIN, tambahan = {}) {
   const { token } = await ambilToken(izin, t.ambil);
   const log = [];
@@ -15,13 +15,15 @@ async function jalan(t, izin = IZIN, tambahan = {}) {
 }
 const manifes = (files) => JSON.parse(files.find((f) => f.name === "appsscript").source);
 
-test("memperbarui: kode baru, versi baru, penerapan yang SAMA; layanan Drive & zona waktu tetap", async () => {
+test("memperbarui: kode baru, versi baru, penerapan yang SAMA; layanan Drive & zona waktu tetap; halaman lama dibuang", async () => {
   const t = buatTiruan({ lambat: 2 });
-  const { h } = await jalan(t);
+  const { h, log } = await jalan(t);
   assert.deepEqual(h, { status: "diperbarui", dari: "1.0.0", versi: "2.0.0", nomor: 8 });
   assert.equal(t.penerapan, 8);
   assert.deepEqual(t.tulis, ["PUT /content", "POST /versions", "PUT /deployments/" + ID_PENERAPAN]);
-  assert.deepEqual(t.isi.map((f) => f.name + ":" + f.type), ["appsscript:JSON", "Kode:SERVER_JS", "Index:HTML"]);
+  assert.deepEqual(t.isi.map((f) => f.name + ":" + f.type), ["appsscript:JSON", "Kode:SERVER_JS"]);
+  assert.match(log.join("\n"), /File lama yang tidak dipakai lagi: Index\./);
+  assert.ok(t.versi[7].some((f) => f.name === "Index"), "versi sebelumnya tetap utuh untuk dikembalikan");
   assert.deepEqual(manifes(t.isi).dependencies, MANIFES_LAMA.dependencies);
   assert.equal(manifes(t.isi).timeZone, "Asia/Makassar");
 });
@@ -43,7 +45,7 @@ test("isi editor yang belum pernah jadi versi (mis. Code.gs lama) dicadangkan du
   assert.match(t.ket[8], /Cadangan/);
   assert.ok(!t.isi.some((f) => f.name === "Code"));
   assert.equal(t.penerapan, 9);
-  assert.match(log.join("\n"), /File lama yang tidak dipakai lagi: Code/);
+  assert.match(log.join("\n"), /File lama yang tidak dipakai lagi: Index, Code/);
 });
 
 test("akses web app dikembalikan ke 'Siapa saja' bila manifes di editor lain", async () => {
@@ -187,7 +189,7 @@ test("alamat server & berkas dist di repositori siap dipasang", () => {
   assert.match(idPenerapan(bacaAlamat()), /^AKfyc/);
   const b = bacaBerkas();
   assert.ok(b.kode.includes(`VERSI: '${b.versi}'`));
-  assert.ok(b.html.includes(`VERSI_TAMPILAN = '${b.versi}'`));
+  assert.deepEqual(Object.keys(b).sort(), ["kode", "manifes", "versi"], "tampilan tidak ikut dipasang ke Apps Script");
   assert.equal(b.manifes.webapp.access, "ANYONE_ANONYMOUS");
   assert.throws(() => idPenerapan("https://docs.google.com/spreadsheets/d/abc"), /alamat-server/);
   assert.throws(() => bacaIzin('{"scriptId":"x"}'), /tidak lengkap/);

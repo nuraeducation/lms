@@ -2,19 +2,25 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
+import vm from "node:vm";
 import { createGas, DIST } from "./harness.mjs";
 import { seedDemo } from "./demo-data.mjs";
+import { BAGIAN, bacaWeb, ringkasJs, skripBagian } from "../tools/halaman.mjs";
 
-test("bundel salin-tempel (dist/Kode.gs + dist/Index.html) berfungsi utuh", () => {
+const WEB = new URL("../web/", import.meta.url);
+
+test("dist/Kode.gs berfungsi utuh sendirian: server & database saja, tanpa halaman LMS", () => {
   execFileSync(process.execPath, ["tools/build.mjs"], { cwd: new URL("..", import.meta.url) });
+  assert.deepEqual(fs.readdirSync(DIST).filter((f) => !f.startsWith(".")).sort(), ["Kode.gs", "appsscript.json"]);
   const g = createGas({ bundle: true });
   const demo = seedDemo(g);
   const t = g.call("auth.login", null, { username: demo.siswa[0], sandi: demo.siswa[1] });
   assert.equal(t.ok, true);
   assert.equal(g.call("siswa.materi", t.data.token, {}).data.length, 3);
+  // Alamat /exec yang dibuka di browser hanya mengantar ke halaman LMS di GitHub.
   const html = g.ctx.doGet().getContent();
-  assert.ok(!html.includes("<?"), "tanpa scriptlet");
-  for (const fn of ["function rpc(", "VIEWS['SISWA:beranda']", "VIEWS['ADMIN:jadwal']", "--brand:", "var LOGO_IKON = 'data:image/png;base64,", "var LOGO_PENUH = 'data:image/png;base64,"]) assert.ok(html.includes(fn), "memuat " + fn);
+  assert.ok(html.includes('href="https://nuraeducation.github.io/lms/"'));
+  assert.ok(html.length < 5000 && !/<script/.test(html), "tanpa skrip aplikasi");
   const manifest = JSON.parse(fs.readFileSync(DIST + "/appsscript.json", "utf8"));
   assert.equal(manifest.webapp.executeAs, "USER_DEPLOYING");
   assert.equal(manifest.timeZone, "Asia/Jakarta");
@@ -22,7 +28,7 @@ test("bundel salin-tempel (dist/Kode.gs + dist/Index.html) berfungsi utuh", () =
 
 test("versi tampilan = versi server = package.json (dipakai untuk mendeteksi server Apps Script yang belum diperbarui)", () => {
   const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  const app = fs.readFileSync(new URL("../src/App.html", import.meta.url), "utf8");
+  const app = bacaWeb("App.js");
   const cfg = fs.readFileSync(new URL("../src/00_Config.js", import.meta.url), "utf8");
   assert.equal(/var VERSI_TAMPILAN = '([\d.]+)';/.exec(app)[1], pkg.version);
   assert.equal(/VERSI: '([\d.]+)'/.exec(cfg)[1], pkg.version);
@@ -70,17 +76,44 @@ test("cekVersi: memeriksa versi yang DITERAPKAN di alamat server aplikasi, bukan
 
 test("gaya tampilan & skrip tetap dikenal browser lama (HP dan laptop yang tidak lagi menerima pembaruan)", () => {
   // Pemilih/properti berikut baru dikenal Chrome 87–105+: aturan yang memuatnya diabaikan utuh oleh browser lama.
-  const css = fs.readFileSync(new URL("../src/Styles.html", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const css = bacaWeb("Styles.css").replace(/\/\*[\s\S]*?\*\//g, "");
   assert.deepEqual(css.match(/:has\(|:is\(|:where\(|[;{\s]inset:|\d(?:dvh|svh|lvh)\b|@container|@layer|color-mix\(/g) || [], []);
   // Regex lookbehind membuat seluruh skrip gagal diurai di Safari < 16.4.
-  const app = fs.readFileSync(DIST + "/Index.html", "utf8");
-  assert.equal(/\(\?<[=!]/.test(app), false);
+  for (const f of fs.readdirSync(WEB).filter((x) => x.endsWith(".js"))) assert.equal(/\(\?<[=!]/.test(bacaWeb(f)), false, f);
+});
+
+test("setiap berkas di web/ masuk tepat satu bagian aplikasi, dan peringkasan tidak mengubah isi kode", () => {
+  const dipakai = Object.values(BAGIAN).flat();
+  assert.deepEqual([...dipakai].sort(), fs.readdirSync(WEB).filter((x) => x.endsWith(".js")).map((x) => x.slice(0, -3)).sort());
+  for (const b of Object.keys(BAGIAN)) new vm.Script(skripBagian(b), { filename: b });
+  assert.equal(
+    ringkasJs("/** keterangan\n * dua baris */\nvar a = 'http://x'; // tetap\n\n  // hilang\n  /* hilang */ var b = 1;\n"),
+    "var a = 'http://x'; // tetap\nvar b = 1;\n",
+  );
+  assert.throws(() => ringkasJs("var a = 'satu \\\ndua';\n", "x.js"), /x\.js: baris bersambung/);
+  assert.throws(() => ringkasJs("var a = 1; /* tidak ditutup di baris ini"), SyntaxError);
+});
+
+test("aksi baca di web/Data.js sama persis dengan aksi yang dapat digabung server (paket: true)", () => {
+  const isi = bacaWeb("Data.js");
+  const awal = isi.indexOf("var AKSI_BACA = {");
+  const { AKSI_BACA, AKSI_RINGAN, MAKS_PAKET } = vm.runInNewContext(
+    isi.slice(awal, isi.indexOf("};", awal) + 2) + /var AKSI_RINGAN = .+;/.exec(isi)[0] + /var MAKS_PAKET = \d+;/.exec(isi)[0] + "({ AKSI_BACA, AKSI_RINGAN, MAKS_PAKET })",
+  );
+  const g = createGas();
+  const rute = g.ctx.daftarRute_();
+  const paket = Object.keys(rute).filter((a) => rute[a].paket);
+  assert.deepEqual(Object.keys(AKSI_BACA).sort(), paket.sort());
+  assert.equal(MAKS_PAKET, g.ctx.MAKS_PAKET);
+  // Selain aksi baca dan yang "ringan", semua aksi mengubah data: simpanan di perangkat dianggap lama sesudahnya.
+  for (const a of ["trainer.materi.simpan", "profil.simpan", "siswa.evaluasi.kirim", "admin.kelas.simpan", "notif.kirim"]) assert.ok(rute[a] && !AKSI_RINGAN.test(a), a);
 });
 
 test("simulasi satu file tersusun utuh: halaman & kode server masing-masing tepat satu kali", () => {
   // Kode server boleh memuat tanda seperti $' yang diartikan khusus oleh String.replace().
   const sim = fs.readFileSync(new URL("../sim/dist/index.html", import.meta.url), "utf8");
-  for (const tanda of ["<!DOCTYPE html>", "</html>", 'id="kode-server"', "function logicShuffle_(", "function mulaiAplikasi("]) assert.equal(sim.split(tanda).length - 1, 1, tanda);
+  assert.ok(sim.startsWith("<!DOCTYPE html>") && sim.trimEnd().endsWith("</html>"));
+  for (const tanda of ['<div id="app">', 'id="kode-server"', "function logicShuffle_(", "function mulaiAplikasi("]) assert.equal(sim.split(tanda).length - 1, 1, tanda);
 });
 
 test("cekVersi: mendeteksi kode LMS lama di file lain yang menimpa kode baru", () => {
@@ -94,7 +127,7 @@ test("cekVersi: mendeteksi kode LMS lama di file lain yang menimpa kode baru", (
   const lama = g.ctx.cekVersi();
   assert.equal(lama.cocok, false);
   assert.equal(lama.versiBerjalan, "1.3.0");
-  assert.match(g.ui.alerts.at(-1).msg, /MASALAH DITEMUKAN: kode yang berjalan versi 1\.3\.0[\s\S]*sisakan hanya Kode\.gs dan Index\.html/);
+  assert.match(g.ui.alerts.at(-1).msg, /MASALAH DITEMUKAN: kode yang berjalan versi 1\.3\.0[\s\S]*sisakan hanya Kode\.gs\./);
   // Pengunjung anonim (google.script.run tanpa login Google) tidak dapat menjalankannya.
   g.users.active = "";
   assert.throws(() => g.ctx.cekVersi(), /pemilik\/editor/);

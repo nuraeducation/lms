@@ -1,8 +1,7 @@
-<script>
 /* ==========================================================================
  * EDITOR SOAL (halaman Buat/Ubah evaluasi)
  * Kartu soal beserta alat bantunya: gambar di dalam soal, rumus, pratinjau, melihat & memotong gambar dari file
- * aslinya, mengisi kunci sekaligus, dan "Tampilan siswa". Cara menulis isinya dijelaskan di TeksKaya.html.
+ * aslinya, mengisi kunci sekaligus, dan "Tampilan siswa". Cara menulis isinya dijelaskan di TeksKaya.js.
  * ========================================================================== */
 
 /* ---------------------------------------------------------------- Soal: server ↔ editor */
@@ -655,4 +654,3 @@ function bukaTampilanSiswa(d, mulai) {
   }
   return tutup;
 }
-</script>

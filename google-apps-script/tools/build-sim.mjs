@@ -1,15 +1,14 @@
 /**
  * Menyusun simulasi satu-file: sim/dist/index.html
- * Berisi UI asli (dist/Index.html) + server Apps Script asli (dist/Kode.gs) yang dijalankan
- * di Web Worker di atas tiruan Google Sheets/Drive, plus panel simulasi.
+ * Berisi tampilan asli (folder web/, semua bagian disatukan) + server Apps Script asli (dist/Kode.gs) yang
+ * dijalankan di Web Worker di atas tiruan Google Sheets/Drive, plus panel simulasi.
  * Jalankan: node tools/build-sim.mjs
  */
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { BAGIAN, logo, root, skripBagian, susunHalaman } from "./halaman.mjs";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 execFileSync(process.execPath, [path.join(root, "tools/build.mjs")], { stdio: "inherit" });
 const baca = (p) => fs.readFileSync(path.join(root, p), "utf8");
 
@@ -41,7 +40,7 @@ const gaya = `<style>
 
 // Fungsi sebagai pengganti: tanda seperti $' di dalam kode server disalin apa adanya, tidak diartikan khusus oleh replace().
 const kepala =
-  "<head>\n    <title>Simulasi Nura LMS</title>\n    " +
+  "<title>Simulasi Nura LMS</title>\n    " +
   gaya +
   '\n    <script type="text/plain" id="kode-server">' +
   worker +
@@ -49,7 +48,9 @@ const kepala =
   "</script>\n    <script>window.NURA_PUSTAKA = '';\n" +
   baca("sim/sim-client.js") +
   "</script>";
-const html = baca("dist/Index.html").replace("<head>", () => kepala);
+const skrip = Object.keys(BAGIAN).map((b) => skripBagian(b)).join("");
+if (/<\/script/i.test(skrip)) throw new Error("Kode tampilan mengandung </script");
+const html = susunHalaman({ kepala, skrip: `<script>\n${skrip}</script>`, ikon: "data:image/png;base64," + logo().LOGO_IKON.toString("base64") });
 if (!html.includes(worker)) throw new Error("Kode server tidak tersalin utuh ke simulasi");
 fs.mkdirSync(path.join(root, "sim/dist"), { recursive: true });
 fs.writeFileSync(path.join(root, "sim/dist/index.html"), html);

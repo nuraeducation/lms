@@ -18,10 +18,8 @@ import { NASKAH, PENOMORAN, TABEL, WORD } from "./naskah-bentuk.mjs";
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const SKRIP = fs
-  .readFileSync(path.join(root, "src/ImporSoal.html"), "utf8")
-  .replace(/^\s*<script>/, "")
-  .replace(/<\/script>\s*$/, "");
+const web = (f) => fs.readFileSync(path.join(root, "web", f), "utf8");
+const SKRIP = web("JenisFile.js") + web("ImporSoal.js");
 const polos = (x) => JSON.parse(JSON.stringify(x));
 /** Ringkasan satu soal seperti di TABEL dan WORD: [bentuk, jumlah pilihan/pernyataan, kunci, label?]. */
 const ringkas = (q) => [q.tipe, q.opsi.length, q.tipe === "PG" ? q.kunci : q.kunciJamak, ...(q.labelBs ? [q.labelBs] : [])];
@@ -605,12 +603,11 @@ describe("Membaca file Word & Excel di peramban", () => {
 });
 
 describe("Editor: mengganti bentuk soal dan mengisi kunci sekaligus", () => {
-  const isi = (f) => fs.readFileSync(path.join(root, "src", f), "utf8");
   const potong = (t, a, z) => t.slice(t.indexOf(a), t.indexOf(z, t.indexOf(a)));
-  const editor = isi("EditorSoal.html");
+  const editor = web("EditorSoal.js");
   const ctx = vm.createContext({ console, teksPolos: (t) => String(t) });
   vm.runInContext(SKRIP, ctx);
-  vm.runInContext(potong(isi("ViewsSiswa.html"), "function labelBsSoal", "/**"), ctx);
+  vm.runInContext(potong(web("ViewsSiswa.js"), "function labelBsSoal", "/**"), ctx);
   vm.runInContext(potong(editor, "/** Pilihan atau pernyataan yang masih tertulis", "/* ---------------------------------------------------------------- Kartu soal */"), ctx);
   vm.runInContext(potong(editor, "/** \"BCADE…\" (berurutan)", "/** Kotak \"Isi kunci sekaligus\""), ctx);
   const soal = (x) => ({ pertanyaan: "", opsi: [], kunci: null, kunciJamak: null, poinOpsi: null, pembahasan: "", ...x });

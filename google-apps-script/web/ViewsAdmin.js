@@ -1,4 +1,3 @@
-<script>
 /* =========================================================================
  * Tampilan ADMIN
  * ========================================================================= */
@@ -23,6 +22,7 @@ function isiDataAwalNura() {
 }
 
 VIEWS['ADMIN:beranda'] = {
+  baca: function () { return [['admin.beranda']]; },
   render: function (el) {
     return rpc('admin.beranda').then(function (d) {
       var j = d.jumlah;
@@ -70,6 +70,7 @@ function tampilkanSandi(judul, baris) {
 }
 
 VIEWS.pengguna = {
+  baca: function (params) { return [['admin.pengguna', { peran: params.peran || 'SISWA' }], ['admin.kelas']]; },
   render: function (el, params) {
     var peran = params.peran || 'SISWA';
     return Promise.all([rpc('admin.pengguna', { peran: peran }), rpc('admin.kelas')]).then(function (r) {
@@ -202,6 +203,7 @@ function formImpor(kelas) {
 
 /* ---------------------------------------------------------------- Kelas */
 VIEWS.kelas = {
+  baca: function () { return [['admin.kelas'], ['admin.pengguna', { peran: 'TRAINER' }], ['admin.ruang']]; },
   render: function (el) {
     return Promise.all([rpc('admin.kelas'), rpc('admin.pengguna', { peran: 'TRAINER' }), rpc('admin.ruang')]).then(function (r) {
       var list = r[0];
@@ -309,7 +311,7 @@ function formKelas(k, trainer, ruang) {
 }
 
 function formAnggota(k) {
-  rpc('admin.pengguna', { peran: 'SISWA' }).then(function (siswa) {
+  modalMenunggu('Anggota ' + k.nama, rpc('admin.pengguna', { peran: 'SISWA' }), function (siswa) {
     siswa = siswa.filter(function (s) { return s.aktif || s.kelasIds.indexOf(k.id) >= 0; });
     var m = modal({
       judul: 'Anggota ' + k.nama,
@@ -336,11 +338,12 @@ function formAnggota(k) {
       $all('.checklist label', m.el).forEach(function (l) { l.classList.toggle('hidden', q && l.dataset.nama.indexOf(q) < 0); });
     };
     hitung();
-  }).catch(function (e) { toast(e.message, 'err'); });
+  });
 }
 
 /* ---------------------------------------------------------------- Ruang */
 VIEWS.ruang = {
+  baca: function () { return [['admin.ruang']]; },
   render: function (el) {
     return rpc('admin.ruang').then(function (list) {
       el.innerHTML = pageHead('Ruang', 'Ruang utama dipakai bergiliran. Ruang cadangan hanya dipakai bila ruang utama tidak cukup untuk kelas yang belajar bersamaan.', '<button class="btn" id="tambah">' + ikon('plus') + 'Tambah ruang</button>') +
@@ -395,7 +398,19 @@ function ringkasSinkron(s) {
 }
 
 /* ---------------------------------------------------------------- Jadwal & rotasi */
+/** Permintaan data tab Pertemuan (dua pekan) dan tab Pola mingguan (daftar pilihan kelas, ruang & trainer). */
+function saringPertemuan(params) {
+  var senin = params.minggu || seninDari(hariIniLokal());
+  return { dari: senin, sampai: tambahHari(senin, 13), kelasId: params.kelas || '', ruangId: params.ruang || '', trainerId: params.trainer || '' };
+}
+function rentangPola() { return { dari: hariIniLokal(), sampai: hariIniLokal() }; }
+
 VIEWS['ADMIN:jadwal'] = {
+  baca: function (params) {
+    if (params.tab === 'pengampu') return [['admin.pengampu']];
+    if (params.tab === 'pola') return [['admin.pola'], ['admin.pertemuan', rentangPola()]];
+    return [['admin.pertemuan', saringPertemuan(params)]];
+  },
   render: function (el, params) {
     var tab = params.tab || 'pertemuan';
     el.innerHTML = pageHead('Jadwal & Rotasi Ruang', 'Pola mingguan diubah menjadi pertemuan nyata, lalu ruang dirotasi otomatis tanpa bentrok. Perubahan manual dikunci 🔒 agar tidak tertimpa otomasi.',
@@ -434,7 +449,7 @@ function renderPertemuan(el, params) {
   var senin = params.minggu || seninDari(hariIniLokal());
   var sampai = tambahHari(senin, 13);
   el.innerHTML = loadingHtml();
-  return rpc('admin.pertemuan', { dari: senin, sampai: sampai, kelasId: params.kelas || '', ruangId: params.ruang || '', trainerId: params.trainer || '' }).then(function (d) {
+  return rpc('admin.pertemuan', saringPertemuan(params)).then(function (d) {
     var o = d.opsi;
     var hari = hariIniLokal();
     var filter = function (k, v) {
@@ -492,7 +507,7 @@ function cekKabarWaHtml(wa, tanggal, teks, ket) {
 /** Kirim kabar yang baru diantrekan server, lalu laporkan hasilnya. */
 function kirimKabarWa(ids, teksOk) {
   if (!ids || !ids.length) return Promise.resolve();
-  return rpc('admin.wa.proses', { ids: ids }).then(function (r) {
+  return rpc('admin.wa.proses', { ids: ids }, { ringan: true }).then(function (r) {
     if (r.terkirim) toast(teksOk || 'Kabar terkirim ke grup WhatsApp.', 'ok');
     else toast('Kabar WhatsApp gagal: ' + ((r.rincian[0] || {}).alasan || 'periksa menu WhatsApp') + '. Akan dicoba ulang otomatis.', 'err');
   }).catch(function (e) { toast('Kabar WhatsApp: ' + e.message, 'err'); });
@@ -615,7 +630,7 @@ function kirimPengingatWa(m) {
 
 function renderPola(el) {
   el.innerHTML = loadingHtml();
-  return Promise.all([rpc('admin.pola'), rpc('admin.pertemuan', { dari: hariIniLokal(), sampai: hariIniLokal() })]).then(function (r) {
+  return Promise.all([rpc('admin.pola'), rpc('admin.pertemuan', rentangPola())]).then(function (r) {
     var list = r[0];
     var o = r[1].opsi;
     el.innerHTML = '<div class="toolbar"><span class="muted grow">Pola berulang setiap minggu. Setiap perubahan langsung memperbarui jadwal mendatang (bila sinkron otomatis aktif).</span><button class="btn" id="tambah">' + ikon('plus') + 'Tambah pola</button></div>' +
@@ -752,6 +767,7 @@ function pasangKartuDrive(wadah) {
 }
 
 VIEWS.pengaturan = {
+  baca: function () { return [['admin.pengaturan'], ['admin.log', { batas: 100 }]]; },
   render: function (el) {
     return Promise.all([rpc('admin.pengaturan'), rpc('admin.log', { batas: 100 })]).then(function (r) {
       var p = r[0].pengaturan;
@@ -862,6 +878,7 @@ function waToastHasil(r, okTeks) {
 }
 
 VIEWS.whatsapp = {
+  baca: function () { return [['admin.wa']]; },
   render: function (el) {
     return rpc('admin.wa').then(function (d) { gambarWhatsApp(el, d); });
   },
@@ -1108,6 +1125,7 @@ function gambarWhatsApp(el, d) {
 var PTS_TAB = { MENUNGGU: 'menunggu', DIJADWALKAN: 'terjadwal', DITOLAK: 'riwayat', DIBATALKAN: 'riwayat', SELESAI: 'riwayat' };
 
 VIEWS['ADMIN:pts'] = {
+  baca: function () { return [['admin.pts']]; },
   render: function (el, params) {
     return rpc('admin.pts').then(function (d) {
       var fokus = params.id ? d.daftar.filter(function (x) { return x.id === params.id; })[0] : null;
@@ -1232,4 +1250,3 @@ function formTolakPts(x, d) {
     ],
   });
 }
-</script>

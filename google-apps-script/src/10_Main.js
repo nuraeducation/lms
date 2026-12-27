@@ -1,29 +1,48 @@
 /**
- * Titik masuk: web app (doGet), penyiapan database (setup), menu & pemicu sederhana Spreadsheet.
+ * Titik masuk: API untuk tampilan (doPost), petunjuk alamat tampilan (doGet), penyiapan database (setup), menu & pemicu
+ * sederhana Spreadsheet. Kode.gs hanya berisi server & database; seluruh tampilan LMS berada di GitHub Pages.
  */
 
+/** Alamat tampilan LMS di GitHub Pages. Diisi tools/build.mjs dari pages/alamat-tampilan.txt. */
+var ALAMAT_TAMPILAN_ = '';
+
+/** Alamat Apps Script yang dibuka langsung di browser: tunjukkan alamat tampilan LMS. */
 function doGet() {
   var nama = APP.NAMA_DEFAULT;
   try {
     nama = pengaturanSemua_().namaLembaga;
   } catch (e) {
-    // database belum disiapkan; halaman tetap tampil dan memberi petunjuk
+    // database belum disiapkan
   } finally {
     dbReset_();
   }
-  return HtmlService.createTemplateFromFile('Index')
-    .evaluate()
+  var aman = function (s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+  var alamat = aman(ALAMAT_TAMPILAN_);
+  // Halaman Apps Script tidak boleh berpindah alamat sendiri: pengunjung yang mengetuk tautannya.
+  var isi = alamat
+    ? '<p>LMS kini dibuka dari alamat baru agar lebih cepat.</p>' +
+      '<p><a class="tombol" href="' + alamat + '" target="_top">Buka Nura LMS</a></p>' +
+      '<p>Username dan kata sandi tetap sama. Simpan alamat ini:<br><a href="' + alamat + '" target="_blank" rel="noopener">' + alamat + '</a></p>'
+    : '<p>Server LMS aktif. Tampilannya dibuka dari GitHub Pages.</p>';
+  return HtmlService.createHtmlOutput(
+    '<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><style>' +
+      'body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1d2b2a;background:#f3f7f6;text-align:center}' +
+      'main{max-width:420px;margin:12vh auto 0;padding:32px 24px;background:#fff;border-radius:16px}' +
+      'h1{font-size:22px;margin:0 0 8px}a{color:#0b6e63;word-break:break-word}small{color:#5b6b69}' +
+      '.tombol{display:inline-block;padding:14px 28px;border-radius:10px;background:#0b6e63;color:#fff;font-weight:600;text-decoration:none}' +
+      '</style></head><body><main><h1>' + aman(nama) + '</h1>' + isi + '<small>Server versi ' + aman(APP.VERSI) + '</small></main></body></html>'
+  )
     .setTitle(nama + ' — LMS')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1');
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
 /**
- * API untuk tampilan yang dihosting di luar Google (mis. GitHub Pages).
- * Browser mengirim POST berisi JSON {action, token, payload} dengan Content-Type text/plain
- * (permintaan "sederhana", tanpa preflight CORS). Permintaan hanya diteruskan ke api(), sehingga
- * pemeriksaan sesi, peran, dan kunci tulis sama persis dengan google.script.run.
+ * API untuk tampilan LMS (GitHub Pages & aplikasi HP).
+ * Browser mengirim POST berisi JSON {action, token, payload, lalu?} dengan Content-Type text/plain (permintaan
+ * "sederhana", tanpa preflight CORS). Sesi, peran, dan kunci tulis diperiksa oleh api(). ms = lama pengerjaannya di server.
  */
 function doPost(e) {
+  var mulai = Date.now();
   var hasil;
   var req = null;
   try {
@@ -34,19 +53,19 @@ function doPost(e) {
   if (!req || typeof req !== 'object' || Array.isArray(req) || typeof req.action !== 'string') {
     hasil = { ok: false, error: 'Permintaan tidak valid.' };
   } else {
-    hasil = api({ action: req.action, token: typeof req.token === 'string' ? req.token : '', payload: req.payload && typeof req.payload === 'object' ? req.payload : {} });
+    hasil = api({
+      action: req.action,
+      token: typeof req.token === 'string' ? req.token : '',
+      payload: req.payload && typeof req.payload === 'object' ? req.payload : {},
+      lalu: Array.isArray(req.lalu) ? req.lalu : null,
+    });
   }
+  hasil.ms = Date.now() - mulai;
   return ContentService.createTextOutput(JSON.stringify(hasil)).setMimeType(ContentService.MimeType.JSON);
 }
 
-/** Dipakai di Index.html: <?!= include('Styles'); ?> */
-function include(nama) {
-  if (['Styles', 'Logo', 'App', 'TeksKaya', 'ViewsSiswa', 'ImporSoal', 'BacaPdf', 'BacaDoc', 'EditorSoal', 'ViewsTrainer', 'ViewsAdmin'].indexOf(nama) < 0) throw new Error('File tidak dikenal.');
-  return HtmlService.createHtmlOutputFromFile(nama).getContent();
-}
-
 /**
- * Fungsi publik di Apps Script dapat dipanggil dari browser lewat google.script.run.
+ * Fungsi publik di Apps Script dapat dipanggil dari halaman doGet lewat google.script.run.
  * Penjaga ini memastikan setup & menu hanya dijalankan oleh pemilik/editor Spreadsheet
  * (dari editor Apps Script atau menu Google Sheets), bukan oleh pengunjung web app.
  */
@@ -223,14 +242,22 @@ function onOpen() {
   }
 }
 
-/** Saat data diubah langsung di Spreadsheet, cache tabel tersebut dibuang agar aplikasi langsung memakai data baru. */
+/** Saat sel diubah langsung di Spreadsheet, cache tabel tersebut dibuang agar aplikasi langsung memakai data baru. */
 function onEdit(e) {
   try {
     var nama = e.range.getSheet().getName();
     if (SKEMA[nama]) dbBumpVersi_(nama);
   } catch (err) {
-    // cache tetap kedaluwarsa sendiri dalam 2 menit
+    // cache tetap disegarkan sendiri dalam 10 menit
   }
+}
+
+/**
+ * Pemicu "saat Spreadsheet berubah" (dipasang pastikanPemicuUbah_): menghapus, menyisipkan, atau mengurutkan baris secara
+ * manual tidak dilaporkan onEdit, dan tidak diketahui tab mana yang berubah, jadi cache semua tabel dibuang.
+ */
+function otomasiPerubahan() {
+  dbBumpVersi_(Object.keys(SKEMA));
 }
 
 function menuJalankan_(judul, fn) {
@@ -297,7 +324,7 @@ function menuWhatsApp() {
  * Versi kode di file ini. Sengaja ditulis terpisah dari APP.VERSI: bila proyek Apps Script masih berisi
  * kode LMS lama di file lain (mis. Code.gs), APP.VERSI ikut tertimpa versi lama, tetapi nilai ini tidak.
  */
-var VERSI_KODE_INI_ = '1.14.0';
+var VERSI_KODE_INI_ = '1.15.0';
 
 /** Alamat server (…/exec) yang dipakai GitHub Pages & aplikasi HP. Diisi tools/build.mjs dari pages/alamat-server.txt. */
 var ALAMAT_SERVER_APLIKASI_ = '';
@@ -339,7 +366,7 @@ function cekVersi() {
   if (berjalan !== VERSI_KODE_INI_) {
     baris.push('⚠️ MASALAH DITEMUKAN: kode yang berjalan versi ' + berjalan + ', padahal kode terbaru di proyek ini versi ' + VERSI_KODE_INI_ + '.');
     baris.push('Artinya masih ada kode LMS LAMA di file lain dalam proyek ini yang menimpa kode baru.');
-    baris.push('Perbaikan: di daftar File (kiri), sisakan hanya Kode.gs dan Index.html. Hapus file .gs/.html lain (mis. Code.gs, Kode lama.gs). Simpan, lalu terapkan versi baru.');
+    baris.push('Perbaikan: di daftar File (kiri), sisakan hanya Kode.gs. Hapus file .gs/.html lain (mis. Code.gs, Kode lama.gs, Index.html). Simpan, lalu terapkan versi baru.');
   } else {
     baris.push('1. Kode TERSIMPAN di proyek ini: versi ' + VERSI_KODE_INI_ + ' ✅ (tidak tertimpa kode lama).');
   }
@@ -386,13 +413,9 @@ function cekVersi() {
 
 function menuTautan() {
   pastikanPengelola_();
-  var url = '';
-  try {
-    url = ScriptApp.getService().getUrl();
-  } catch (e) {
-    url = '';
-  }
-  var teks = url ? 'Tautan aplikasi: ' + url : 'Aplikasi belum di-deploy. Buka Apps Script → Deploy → New deployment → Web app.';
+  var teks = ALAMAT_TAMPILAN_
+    ? 'Tautan LMS untuk siswa, trainer, dan admin: ' + ALAMAT_TAMPILAN_
+    : 'Tampilan LMS dibuka dari GitHub Pages. Alamatnya belum diisi di file pages/alamat-tampilan.txt.';
   try {
     SpreadsheetApp.getUi().alert('Nura LMS', teks, SpreadsheetApp.getUi().ButtonSet.OK);
   } catch (e) {

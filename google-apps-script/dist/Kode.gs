@@ -1,7 +1,7 @@
 /**
- * Nura LMS v1.14.0 — Google Apps Script
+ * Nura LMS v1.15.0 — Google Apps Script (server & database)
  * File gabungan dari src/*.js (dibuat oleh tools/build.mjs). Jangan diedit langsung;
- * ubah file di src/ lalu jalankan ulang build.
+ * ubah file di src/ lalu jalankan ulang build. Tampilannya ada di GitHub Pages, tidak di sini.
  */
 
 // ===== 00_Config.js =====
@@ -12,10 +12,10 @@
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.14.0',
+  VERSI: '1.15.0',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
-  CACHE_TABEL_DETIK: 120,
+  CACHE_TABEL_DETIK: 1500, // 25 menit; disegarkan tiap 10 menit (dbHangatkanCache_), langsung dibuang saat datanya berubah
   PUTARAN_HASH: 200,
   MAKS_GAGAL_LOGIN: 6,
   JENDELA_GAGAL_LOGIN_DETIK: 600,
@@ -1344,17 +1344,26 @@ function logicNormalWaTujuan_(v) {
 /**
  * Lapisan akses data di atas Google Sheets.
  * - Baris 1 setiap tab berisi nama kolom; urutan kolom boleh diubah atau ditambah kolom lain secara manual.
- * - Pembacaan di-cache per eksekusi dan (untuk permintaan baca) di CacheService selama 2 menit.
+ * - Pembacaan di-cache per eksekusi dan (untuk permintaan baca) di CacheService. Salinan di CacheService bernomor versi:
+ *   penulisan oleh aplikasi serta suntingan manual di Spreadsheet (onEdit & otomasiPerubahan) langsung membuatnya tidak
+ *   berlaku. Tiap 10 menit salinan itu dibaca ulang dari Sheets (dbHangatkanCache_), jadi tidak pernah lama tertinggal.
  * - Penulisan selalu membaca ulang dari sheet dan memverifikasi baris sebelum mengubahnya.
  */
 
-var DB = { ss: null, cache: {}, modeTulis: false, terkunci: false, tpBaru: [], tpBuang: [] };
+/**
+ * cache = tabel yang sudah dimuat di eksekusi ini; pra = isi CacheService yang sudah diambil sekaligus (dbPraBaca_);
+ * kotor = tabel yang ditulis selama kunci dipegang; tertulis = tabel yang ditulis di eksekusi ini.
+ */
+var DB = { ss: null, cache: {}, pra: {}, modeTulis: false, terkunci: false, kotor: {}, tertulis: {}, tpBaru: [], tpBuang: [] };
 
 function dbReset_() {
   DB.ss = null;
   DB.cache = {};
+  DB.pra = {};
   DB.modeTulis = false;
   DB.terkunci = false;
+  DB.kotor = {};
+  DB.tertulis = {};
   DB.tpBaru = [];
   DB.tpBuang = [];
 }
@@ -1461,18 +1470,155 @@ function dbDeserialisasi_(tabel, kolom, raw) {
 // Baca
 // ---------------------------------------------------------------------------
 
-function dbCacheKey_(tabel) {
-  var cache = CacheService.getScriptCache();
-  var versi = cache.get('v:' + tabel) || '0';
-  return 'tbl:' + tabel + ':' + versi;
+/*
+ * Salinan tabel di CacheService. Kunci 'v:<tabel>' = nomor versi yang berlaku; 'tbl:<tabel>' = 'versi|cara|jumlah|isi'.
+ * Salinan hanya dipakai bila versinya sama dengan versi yang berlaku. cara J = JSON apa adanya, G = dimampatkan (gzip);
+ * tabel besar dilanjutkan di 'tbl:<tabel>:1', 'tbl:<tabel>:2', dst.
+ */
+var CACHE_TABEL = {
+  MAKS_AKSARA: 90000, // per kunci (batas Google: 100 KB)
+  MAKS_POTONG: 8,
+  // Tabel besar yang baru saja berubah belum disimpan: biasanya segera berubah lagi (mis. Jawaban saat ujian).
+  JEDA_BESAR_MS: 20000,
+};
+
+/** Tabel yang dipakai halaman-halaman utama; salinannya dijaga tetap siap oleh dbHangatkanCache_. */
+var TABEL_HANGAT = ['Pengguna', 'Kelas', 'Ruang', 'PolaJadwal', 'Pertemuan', 'Presensi', 'Materi', 'Evaluasi', 'Soal', 'Jawaban', 'Pengaturan', 'Pengampu', 'PTS', 'Notifikasi', 'NotifDibaca'];
+
+/**
+ * Ambil salinan beberapa tabel dari CacheService dalam SATU panggilan (jauh lebih cepat daripada satu per satu).
+ * daftar: nama tabel, atau kunci cache lain apa adanya (mengandung titik dua), mis. 'sesi:…'.
+ */
+function dbPraBaca_(daftar) {
+  if (DB.modeTulis) return;
+  var kunci = [];
+  daftar.forEach(function (x) {
+    if (x.indexOf(':') >= 0) kunci.push(x);
+    else if (!DB.cache[x]) kunci.push('v:' + x, 'tbl:' + x);
+  });
+  kunci = unik_(kunci).filter(function (k) { return DB.pra[k] === undefined; });
+  if (!kunci.length) return;
+  try {
+    var ada = CacheService.getScriptCache().getAll(kunci) || {};
+    kunci.forEach(function (k) { DB.pra[k] = ada[k] || null; });
+  } catch (e) {
+    // cache tidak tersedia: dibaca satu per satu atau langsung dari Sheets
+  }
 }
 
-function dbBumpVersi_(tabel) {
+/** Isi satu kunci CacheService; memakai hasil dbPraBaca_ bila sudah diambil. */
+function dbAmbilCache_(kunci) {
+  if (DB.pra[kunci] !== undefined) return DB.pra[kunci];
   try {
-    CacheService.getScriptCache().put('v:' + tabel, String(Date.now()) + Math.random().toString(36).slice(2, 6), 21600);
+    return CacheService.getScriptCache().get(kunci);
+  } catch (e) {
+    return null;
+  }
+}
+
+/** Nyatakan salinan tabel (satu nama atau daftar nama) tidak berlaku lagi. */
+function dbBumpVersi_(tabel) {
+  var daftar = Array.isArray(tabel) ? tabel : [tabel];
+  try {
+    var versi = {};
+    daftar.forEach(function (t) { versi['v:' + t] = String(Date.now()) + Math.random().toString(36).slice(2, 6); });
+    var cache = CacheService.getScriptCache();
+    cache.putAll(versi, 21600);
+    // Salinan lamanya ikut dibuang: tetap aman walaupun Google membuang nomor versi lebih cepat.
+    cache.removeAll(daftar.map(function (t) { return 'tbl:' + t; }));
   } catch (e) {
     // abaikan
   }
+}
+
+/** Tabel dari CacheService, atau null bila tidak ada / sudah tidak berlaku. */
+function dbDariCache_(tabel) {
+  try {
+    dbPraBaca_([tabel]);
+    var isi = dbAmbilCache_('tbl:' + tabel);
+    if (!isi) return null;
+    var versi = dbAmbilCache_('v:' + tabel) || '0';
+    var kepala = /^([^|]*)\|([JG])\|(\d+)\|/.exec(isi.slice(0, 60));
+    if (!kepala || kepala[1] !== versi) return null;
+    var badan = isi.slice(kepala[0].length);
+    if (kepala[2] === 'G') {
+      var kunci = [];
+      for (var i = 1; i < Number(kepala[3]); i++) kunci.push('tbl:' + tabel + ':' + i);
+      var lanjut = kunci.length ? CacheService.getScriptCache().getAll(kunci) : {};
+      for (i = 0; i < kunci.length; i++) {
+        var potong = lanjut[kunci[i]];
+        if (!potong || potong.indexOf(versi + '|') !== 0) return null;
+        badan += potong.slice(versi.length + 1);
+      }
+      badan = Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(badan), 'application/x-gzip')).getDataAsString('UTF-8');
+    }
+    var d = JSON.parse(badan);
+    var kolom = SKEMA[tabel].kolom;
+    if (d.k.join() !== kolom.join()) return null; // disimpan oleh versi kode dengan kolom berbeda
+    return {
+      header: d.h,
+      rows: d.r.map(function (nilai) {
+        var o = { _row: nilai[0] };
+        for (var c = 0; c < kolom.length; c++) o[kolom[c]] = nilai[c + 1];
+        return o;
+      }),
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+/** Simpan tabel yang baru dibaca dari Sheets. versi = nomor versi SEBELUM tabel dibaca. */
+function dbKeCache_(tabel, data, versi) {
+  try {
+    var kolom = SKEMA[tabel].kolom;
+    var json = JSON.stringify({
+      k: kolom,
+      h: data.header,
+      r: data.rows.map(function (o) { return [o._row].concat(kolom.map(function (c) { return o[c]; })); }),
+    });
+    var cache = CacheService.getScriptCache();
+    if (json.length <= CACHE_TABEL.MAKS_AKSARA) {
+      try {
+        cache.put('tbl:' + tabel, versi + '|J|1|' + json, APP.CACHE_TABEL_DETIK);
+        return;
+      } catch (e) {
+        // banyak huruf non-Latin/emoji sehingga melebihi 100 KB: dimampatkan di bawah ini
+      }
+    }
+    if (Date.now() - Number(versi.slice(0, 13)) < CACHE_TABEL.JEDA_BESAR_MS) return;
+    var mampat = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(json, 'text/plain')).getBytes());
+    var n = Math.ceil(mampat.length / CACHE_TABEL.MAKS_AKSARA);
+    if (n > CACHE_TABEL.MAKS_POTONG) return;
+    var isi = {};
+    for (var i = 0; i < n; i++) {
+      isi['tbl:' + tabel + (i ? ':' + i : '')] = versi + (i ? '|' : '|G|' + n + '|') + mampat.substr(i * CACHE_TABEL.MAKS_AKSARA, CACHE_TABEL.MAKS_AKSARA);
+    }
+    cache.putAll(isi, APP.CACHE_TABEL_DETIK);
+  } catch (e) {
+    // tidak tersimpan di cache: permintaan berikutnya membaca dari Sheets lagi
+  }
+}
+
+/**
+ * Baca ulang tabel-tabel utama dari Sheets ke CacheService, agar orang berikutnya yang membuka LMS tidak menunggu Sheets
+ * dibaca. Dijalankan pemicu 10 menit (lihat otomasiPengingat); sekaligus membatasi umur salinan yang tertinggal.
+ */
+function dbHangatkanCache_() {
+  DB.modeTulis = false;
+  DB.cache = {};
+  DB.pra = {};
+  dbPraBaca_(TABEL_HANGAT.map(function (t) { return 'v:' + t; }));
+  TABEL_HANGAT.forEach(function (t) {
+    try {
+      var versi = dbAmbilCache_('v:' + t) || '0';
+      DB.cache[t] = dbBacaSheet_(t);
+      dbKeCache_(t, DB.cache[t], versi);
+    } catch (e) {
+      console.warn('Cache tab ' + t + ' belum disegarkan: ' + (e && e.message ? e.message : e));
+    }
+  });
+  jumlahSoalKeCache_(dbAmbilCache_('v:Soal') || '0');
 }
 
 function dbBacaSheet_(tabel) {
@@ -1499,27 +1645,12 @@ function dbBacaSheet_(tabel) {
 
 function dbMuat_(tabel) {
   if (DB.cache[tabel]) return DB.cache[tabel];
-  var data = null;
-  var key = null;
-  if (!DB.modeTulis) {
-    try {
-      key = dbCacheKey_(tabel);
-      var hit = CacheService.getScriptCache().get(key);
-      if (hit) data = JSON.parse(hit);
-    } catch (e) {
-      data = null;
-    }
-  }
+  var data = DB.modeTulis ? null : dbDariCache_(tabel);
   if (!data) {
+    // Nomor versi diambil sebelum Sheets dibaca: bila tabel berubah di tengah jalan, salinannya tidak akan terpakai.
+    var versi = DB.modeTulis ? '' : dbAmbilCache_('v:' + tabel) || '0';
     data = dbBacaSheet_(tabel);
-    if (!DB.modeTulis && key) {
-      try {
-        var json = JSON.stringify(data);
-        if (json.length < 95000) CacheService.getScriptCache().put(key, json, APP.CACHE_TABEL_DETIK);
-      } catch (e) {
-        // tabel terlalu besar untuk cache — tidak masalah
-      }
-    }
+    if (!DB.modeTulis) dbKeCache_(tabel, data, versi);
   }
   DB.cache[tabel] = data;
   return data;
@@ -1585,13 +1716,52 @@ function dbPastikanModeTulis_() {
   if (!DB.modeTulis) {
     DB.modeTulis = true;
     DB.cache = {};
+    DB.pra = {};
   }
 }
 
-/** Setelah menulis: naikkan versi cache lintas-eksekusi; cache eksekusi dibuang bila perlu. */
+/** Setelah menulis: salinan tabel di CacheService tidak berlaku lagi; cache eksekusi dibuang bila perlu. */
 function dbSelesaiTulis_(tabel, buangCache) {
   if (buangCache) delete DB.cache[tabel];
+  DB.tertulis[tabel] = true;
+  if (DB.terkunci) {
+    // Selama kunci dipegang cukup sekali; dbTuntaskanTulis_ mengulanginya setelah semua tulisan sampai di Sheets.
+    if (!DB.kotor[tabel]) dbBumpVersi_(tabel);
+    DB.kotor[tabel] = true;
+    return;
+  }
+  SpreadsheetApp.flush();
   dbBumpVersi_(tabel);
+}
+
+/**
+ * Sebelum kunci tulis dilepas: pastikan semua tulisan sudah sampai di Sheets, baru nyatakan salinan cache lama tidak
+ * berlaku. Tanpa ini, permintaan lain bisa membaca Sheets sesaat sebelum tulisannya sampai lalu menyimpan data lama.
+ * berhasil = fungsi penulisnya selesai tanpa galat; kegagalan Sheets menyimpan data tidak boleh dianggap sukses.
+ */
+function dbTuntaskanTulis_(berhasil) {
+  var tabel = Object.keys(DB.kotor);
+  if (!tabel.length) return;
+  DB.kotor = {};
+  var galat = null;
+  try {
+    SpreadsheetApp.flush();
+  } catch (e) {
+    galat = e;
+  }
+  dbBumpVersi_(tabel);
+  if (galat && berhasil) throw galat;
+}
+
+/**
+ * Kembali ke mode baca sesudah menulis di eksekusi yang sama: tabel yang ditulis dibaca ulang dari Sheets, sedangkan tabel
+ * lain yang sudah dimuat tetap dipakai.
+ */
+function dbKembaliBaca_() {
+  Object.keys(DB.tertulis).forEach(function (t) { delete DB.cache[t]; });
+  DB.tertulis = {};
+  DB.pra = {};
+  DB.modeTulis = false;
 }
 
 function dbBarisDariObjek_(tabel, header, obj, lama) {
@@ -1919,13 +2089,12 @@ function authLogin_(payload) {
 /** Kembalikan pengguna aktif pemilik token, atau null. */
 function authPengguna_(token) {
   if (!token || typeof token !== 'string' || token.length < 32) return null;
-  var cache = CacheService.getScriptCache();
-  var userId = cache.get('sesi:' + token);
+  var userId = dbAmbilCache_('sesi:' + token);
   if (!userId) {
     var sesi = dbCari_('Sesi', token);
     if (!sesi || !sesi.kedaluwarsa || new Date(sesi.kedaluwarsa).getTime() < Date.now()) return null;
     userId = sesi.userId;
-    cache.put('sesi:' + token, userId, APP.CACHE_SESI_DETIK);
+    CacheService.getScriptCache().put('sesi:' + token, userId, APP.CACHE_SESI_DETIK);
   }
   var u = dbCari_('Pengguna', userId);
   if (!u || !u.aktif) return null;
@@ -1976,9 +2145,15 @@ function aturSandiPengguna_(user, sandi) {
 
 // ===== 05_Api.js =====
 /**
- * Pintu masuk tunggal dari browser: google.script.run.api({action, token, payload}).
+ * Pintu masuk tunggal dari tampilan (GitHub Pages & aplikasi HP): doPost → api({action, token, payload}).
  * Setiap aksi memiliki daftar peran yang diizinkan. Aksi penulisan dijalankan dengan LockService
  * agar aman ketika banyak pengguna menyimpan data bersamaan.
+ *
+ * Satu panggilan ke Apps Script butuh 1–2 detik walaupun pekerjaannya ringan, jadi beberapa pembacaan dapat digabung:
+ *   {action: 'banyak', token, payload: {daftar: [{action, payload}, …]}} → {ok, data: {hasil: [{ok, data}, …]}}
+ *   {action: 'trainer.materi.simpan', token, payload, lalu: [{action, payload}, …]} → {ok, data, lalu: [{ok, data}, …]}
+ * `lalu` = data yang dibaca segera setelah penyimpanan berhasil; nilai payload '$id' diganti id data yang baru disimpan.
+ * Hanya aksi bertanda `paket` yang dapat digabung. Daftarnya di sisi tampilan: AKSI_BACA di web/Data.js (dijaga tes).
  */
 
 // Ditulis sebagai teks agar tidak bergantung pada urutan pemuatan file.
@@ -1988,28 +2163,39 @@ var HANYA_ADMIN = ['ADMIN'];
 
 var RUTE_CACHE = null;
 
+/** Paling banyak aksi baca dalam satu permintaan gabungan. */
+var MAKS_PAKET = 15;
+
+/** Nama aksi "beranda" dalam permintaan gabungan: beranda sesuai peran pemilik sesi (dipakai saat login). */
+var BERANDA_PERAN = { ADMIN: 'admin.beranda', TRAINER: 'trainer.beranda', SISWA: 'siswa.beranda' };
+
+/**
+ * publik: tanpa login. peran: peran yang boleh. tulis: dijalankan di dalam kunci tulis dengan data segar.
+ * paket: membaca data untuk ditampilkan, boleh digabung (lihat di atas). tabel: yang dibaca aksi ini, diambil dari cache
+ * sekaligus (dbPraBaca_); bila ada yang terlewat, tabel itu tetap terbaca, hanya lebih lambat.
+ */
 function daftarRute_() {
   if (RUTE_CACHE) return RUTE_CACHE;
   RUTE_CACHE = {
     // Umum
-    'app.info': { publik: true, fn: apiInfo_ },
+    'app.info': { publik: true, paket: true, tabel: ['Pengaturan'], fn: apiInfo_ },
     'auth.login': { publik: true, tulis: true, fn: function (ctx) { return authLogin_(ctx.payload); } },
     'auth.logout': { peran: SEMUA, tulis: true, bolehWajibGanti: true, fn: function (ctx) { authLogout_(ctx.token); return true; } },
-    'auth.saya': { peran: SEMUA, bolehWajibGanti: true, fn: function (ctx) { return { user: penggunaPublik_(ctx.user) }; } },
+    'auth.saya': { peran: SEMUA, paket: true, tabel: [], bolehWajibGanti: true, fn: function (ctx) { return { user: penggunaPublik_(ctx.user) }; } },
     'auth.gantiSandi': { peran: SEMUA, tulis: true, bolehWajibGanti: true, fn: authGantiSandi_ },
     'profil.simpan': { peran: SEMUA, tulis: true, fn: profilSimpan_ },
-    'kelas.daftar': { peran: SEMUA, fn: kelasDaftarRingkas_ },
+    'kelas.daftar': { peran: SEMUA, paket: true, tabel: ['Kelas', 'PolaJadwal'], fn: kelasDaftarRingkas_ },
     // Notifikasi (kotak masuk semua peran; kirim untuk trainer & admin)
-    'notif.ringkas': { peran: SEMUA, fn: notifRingkas_ },
-    'notif.daftar': { peran: SEMUA, fn: notifDaftar_ },
+    'notif.ringkas': { peran: SEMUA, paket: true, tabel: ['Notifikasi', 'NotifDibaca', 'Kelas', 'PolaJadwal'], fn: notifRingkas_ },
+    'notif.daftar': { peran: SEMUA, paket: true, tabel: ['Notifikasi', 'NotifDibaca', 'Kelas', 'PolaJadwal', 'Ruang', 'Pengaturan'], fn: notifDaftar_ },
     'notif.dibaca': { peran: SEMUA, tulis: true, fn: notifTandaiDibaca_ },
-    'notif.opsi': { peran: STAF, fn: notifOpsi_ },
-    'notif.templatJadwal': { peran: STAF, fn: notifTemplatJadwal_ },
+    'notif.opsi': { peran: STAF, paket: true, tabel: ['Pengaturan', 'Kelas', 'PolaJadwal'], fn: notifOpsi_ },
+    'notif.templatJadwal': { peran: STAF, paket: true, tabel: ['Kelas', 'PolaJadwal', 'Ruang', 'Pertemuan', 'Pengaturan'], fn: notifTemplatJadwal_ },
     // Tanpa `tulis`: menulis di dalam kunci sendiri, lalu mengirim WhatsApp di luar kunci.
     'notif.kirim': { peran: STAF, fn: notifKirim_ },
-    'notif.terkirim': { peran: STAF, fn: notifTerkirim_ },
+    'notif.terkirim': { peran: STAF, paket: true, tabel: ['Notifikasi', 'NotifDibaca', 'Kelas', 'PolaJadwal', 'Ruang', 'PesanWA'], fn: notifTerkirim_ },
     'notif.hapus': { peran: STAF, tulis: true, fn: notifHapus_ },
-    'notif.pengingat': { peran: HANYA_ADMIN, fn: notifPengingat_ },
+    'notif.pengingat': { peran: HANYA_ADMIN, paket: true, tabel: ['Pengaturan', 'Kelas', 'Ruang', 'Notifikasi', 'NotifDibaca', 'Pertemuan'], fn: notifPengingat_ },
     'notif.pengingat.simpan': { peran: HANYA_ADMIN, tulis: true, fn: notifPengingatSimpan_ },
     'notif.pengingat.jalankan': { peran: HANYA_ADMIN, fn: notifPengingatJalankan_ },
     // Notifikasi push untuk aplikasi Android, iPhone/iPad dari Layar Utama, Chrome, Edge, Firefox. Lihat 18_Push.js.
@@ -2024,88 +2210,89 @@ function daftarRute_() {
     'file.bertahap.kirim': { peran: SEMUA, fn: fileBertahapKirim_ },
 
     // Siswa
-    'siswa.beranda': { peran: [PERAN.SISWA], fn: siswaBeranda_ },
-    'siswa.materi': { peran: [PERAN.SISWA], fn: siswaMateri_ },
-    'siswa.evaluasi': { peran: [PERAN.SISWA], fn: siswaEvaluasi_ },
-    'siswa.evaluasi.detail': { peran: [PERAN.SISWA], fn: siswaEvaluasiDetail_ },
+    'siswa.beranda': { peran: [PERAN.SISWA], paket: true, tabel: ['Kelas', 'Ruang', 'Pertemuan', 'Jawaban', 'Evaluasi', 'Materi', 'v:Soal', 'soal:jumlah'], fn: siswaBeranda_ },
+    'siswa.materi': { peran: [PERAN.SISWA], paket: true, tabel: ['Kelas', 'Ruang', 'Materi'], fn: siswaMateri_ },
+    'siswa.evaluasi': { peran: [PERAN.SISWA], paket: true, tabel: ['Kelas', 'Ruang', 'Jawaban', 'Evaluasi', 'v:Soal', 'soal:jumlah'], fn: siswaEvaluasi_ },
+    // Menulis hanya bila waktu mengerjakan sudah habis atau ujian dibuka di perangkat ini, dengan kuncinya sendiri (cbtTulis_).
+    'siswa.evaluasi.detail': { peran: [PERAN.SISWA], paket: true, tabel: ['Kelas', 'Jawaban', 'Evaluasi', 'v:Soal'], fn: siswaEvaluasiDetail_ },
     'siswa.evaluasi.mulai': { peran: [PERAN.SISWA], tulis: true, fn: siswaEvaluasiMulai_ },
     'siswa.evaluasi.kirim': { peran: [PERAN.SISWA], tulis: true, fn: siswaEvaluasiKirim_ },
     // Ujian CBT: simpan otomatis (cepat, tanpa antre kunci) & pindah bagian berwaktu.
-    'siswa.cbt.simpan': { peran: [PERAN.SISWA], fn: siswaCbtSimpan_ },
+    'siswa.cbt.simpan': { peran: [PERAN.SISWA], tabel: ['Evaluasi', 'v:Soal'], fn: siswaCbtSimpan_ },
     'siswa.cbt.bagian': { peran: [PERAN.SISWA], tulis: true, fn: siswaCbtBagian_ },
-    'siswa.nilai': { peran: [PERAN.SISWA], fn: siswaNilai_ },
-    'siswa.jadwal': { peran: [PERAN.SISWA], fn: siswaJadwal_ },
-    'siswa.pts': { peran: [PERAN.SISWA], fn: siswaPts_ },
+    'siswa.nilai': { peran: [PERAN.SISWA], paket: true, tabel: ['Kelas', 'Ruang', 'Jawaban', 'Evaluasi', 'v:Soal', 'soal:jumlah'], fn: siswaNilai_ },
+    'siswa.jadwal': { peran: [PERAN.SISWA], paket: true, tabel: ['Kelas', 'Ruang', 'Presensi', 'Pertemuan'], fn: siswaJadwal_ },
+    'siswa.pts': { peran: [PERAN.SISWA], paket: true, tabel: ['Pengaturan', 'Kelas', 'Ruang', 'Pertemuan', 'Pengampu', 'PTS'], fn: siswaPts_ },
     'siswa.pts.ajukan': { peran: [PERAN.SISWA], tulis: true, fn: siswaPtsAjukan_ },
     'siswa.pts.batal': { peran: [PERAN.SISWA], tulis: true, fn: siswaPtsBatal_ },
 
     // Trainer (admin juga boleh, untuk semua kelas)
-    'trainer.beranda': { peran: STAF, fn: trainerBeranda_ },
-    'trainer.kelas': { peran: STAF, fn: trainerKelas_ },
-    'trainer.materi': { peran: STAF, fn: trainerMateri_ },
+    'trainer.beranda': { peran: STAF, paket: true, tabel: ['Kelas', 'Ruang', 'PolaJadwal', 'Pertemuan', 'Evaluasi', 'Jawaban', 'Materi'], fn: trainerBeranda_ },
+    'trainer.kelas': { peran: STAF, paket: true, tabel: ['Kelas', 'PolaJadwal'], fn: trainerKelas_ },
+    'trainer.materi': { peran: STAF, paket: true, tabel: ['Kelas', 'PolaJadwal', 'Ruang', 'Materi'], fn: trainerMateri_ },
     'trainer.materi.simpan': { peran: STAF, tulis: true, fn: trainerMateriSimpan_ },
     'trainer.materi.hapus': { peran: STAF, tulis: true, fn: trainerMateriHapus_ },
     'trainer.materi.terbit': { peran: STAF, tulis: true, fn: trainerMateriTerbit_ },
     'trainer.materi.salin': { peran: STAF, tulis: true, fn: trainerMateriSalin_ },
-    'trainer.evaluasi': { peran: STAF, fn: trainerEvaluasi_ },
-    'trainer.evaluasi.detail': { peran: STAF, fn: trainerEvaluasiDetail_ },
+    'trainer.evaluasi': { peran: STAF, paket: true, tabel: ['Kelas', 'PolaJadwal', 'Ruang', 'Jawaban', 'Evaluasi', 'v:Soal', 'soal:jumlah'], fn: trainerEvaluasi_ },
+    'trainer.evaluasi.detail': { peran: STAF, paket: true, tabel: ['Kelas', 'PolaJadwal', 'Jawaban', 'Evaluasi', 'v:Soal'], fn: trainerEvaluasiDetail_ },
     'trainer.evaluasi.simpan': { peran: STAF, tulis: true, fn: trainerEvaluasiSimpan_ },
     'trainer.evaluasi.hapus': { peran: STAF, tulis: true, fn: trainerEvaluasiHapus_ },
-    'trainer.evaluasi.hasil': { peran: STAF, fn: trainerEvaluasiHasil_ },
+    'trainer.evaluasi.hasil': { peran: STAF, paket: true, tabel: ['Kelas', 'PolaJadwal', 'Jawaban', 'Evaluasi', 'v:Soal'], fn: trainerEvaluasiHasil_ },
     'trainer.evaluasi.ekspor': { peran: STAF, tulis: true, fn: trainerEvaluasiEkspor_ },
     'trainer.evaluasi.umumkan': { peran: STAF, tulis: true, fn: trainerEvaluasiUmumkan_ },
     'trainer.evaluasi.berkas': { peran: STAF, fn: trainerEvaluasiBerkas_ },
     'trainer.soal.konversi': { peran: STAF, fn: trainerSoalKonversi_ },
     'trainer.soal.gambar': { peran: STAF, fn: trainerSoalGambar_ },
     'trainer.soal.layanan': { peran: STAF, fn: trainerSoalLayanan_ },
-    'trainer.cbt.pantau': { peran: STAF, fn: trainerCbtPantau_ },
+    'trainer.cbt.pantau': { peran: STAF, paket: true, tabel: ['Kelas', 'PolaJadwal', 'Jawaban', 'Evaluasi', 'v:Soal'], fn: trainerCbtPantau_ },
     'trainer.cbt.aksi': { peran: STAF, tulis: true, fn: trainerCbtAksi_ },
     'trainer.cbt.akhiriSemua': { peran: STAF, tulis: true, fn: trainerCbtAkhiriSemua_ },
     'trainer.cbt.token': { peran: STAF, tulis: true, fn: trainerCbtToken_ },
-    'trainer.jawaban.detail': { peran: STAF, fn: trainerJawabanDetail_ },
+    'trainer.jawaban.detail': { peran: STAF, paket: true, tabel: ['Kelas', 'PolaJadwal', 'Jawaban', 'Evaluasi', 'v:Soal'], fn: trainerJawabanDetail_ },
     'trainer.jawaban.nilai': { peran: STAF, tulis: true, fn: trainerJawabanNilai_ },
     'trainer.jawaban.reset': { peran: STAF, tulis: true, fn: trainerJawabanReset_ },
-    'trainer.jadwal': { peran: STAF, fn: trainerJadwal_ },
-    'trainer.presensi': { peran: STAF, fn: trainerPresensi_ },
+    'trainer.jadwal': { peran: STAF, paket: true, tabel: ['Kelas', 'PolaJadwal', 'Ruang', 'Presensi', 'Pertemuan'], fn: trainerJadwal_ },
+    'trainer.presensi': { peran: STAF, paket: true, tabel: ['Kelas', 'PolaJadwal', 'Ruang', 'Presensi', 'Pertemuan'], fn: trainerPresensi_ },
     'trainer.presensi.simpan': { peran: STAF, tulis: true, fn: trainerPresensiSimpan_ },
-    'trainer.rekap': { peran: STAF, fn: trainerRekap_ },
+    'trainer.rekap': { peran: STAF, paket: true, tabel: ['Kelas', 'PolaJadwal', 'Evaluasi', 'Jawaban', 'Pertemuan', 'Presensi'], fn: trainerRekap_ },
     'trainer.rekap.ekspor': { peran: STAF, tulis: true, fn: trainerRekapEkspor_ },
 
     // Admin
-    'admin.beranda': { peran: HANYA_ADMIN, fn: adminBeranda_ },
-    'admin.pengguna': { peran: HANYA_ADMIN, fn: adminPengguna_ },
+    'admin.beranda': { peran: HANYA_ADMIN, paket: true, tabel: ['Pengaturan', 'Kelas', 'Ruang', 'Pertemuan', 'PTS', 'Log'], fn: adminBeranda_ },
+    'admin.pengguna': { peran: HANYA_ADMIN, paket: true, tabel: ['Kelas'], fn: adminPengguna_ },
     'admin.pengguna.simpan': { peran: HANYA_ADMIN, tulis: true, fn: adminPenggunaSimpan_ },
     'admin.pengguna.resetSandi': { peran: HANYA_ADMIN, tulis: true, fn: adminPenggunaResetSandi_ },
     'admin.pengguna.hapus': { peran: HANYA_ADMIN, tulis: true, fn: adminPenggunaHapus_ },
     'admin.pengguna.impor': { peran: HANYA_ADMIN, tulis: true, fn: adminPenggunaImpor_ },
-    'admin.kelas': { peran: HANYA_ADMIN, fn: adminKelas_ },
+    'admin.kelas': { peran: HANYA_ADMIN, paket: true, tabel: ['Kelas', 'Ruang', 'PolaJadwal'], fn: adminKelas_ },
     'admin.kelas.simpan': { peran: HANYA_ADMIN, tulis: true, fn: adminKelasSimpan_ },
     'admin.kelas.anggota': { peran: HANYA_ADMIN, tulis: true, fn: adminKelasAnggota_ },
     'admin.kelas.hapus': { peran: HANYA_ADMIN, tulis: true, fn: adminKelasHapus_ },
-    'admin.ruang': { peran: HANYA_ADMIN, fn: adminRuang_ },
+    'admin.ruang': { peran: HANYA_ADMIN, paket: true, tabel: ['Ruang', 'Pertemuan'], fn: adminRuang_ },
     'admin.ruang.simpan': { peran: HANYA_ADMIN, tulis: true, fn: adminRuangSimpan_ },
     'admin.ruang.hapus': { peran: HANYA_ADMIN, tulis: true, fn: adminRuangHapus_ },
     'admin.dataAwal.nura': { peran: HANYA_ADMIN, tulis: true, fn: function (ctx) { return ctx.payload.pratinjau ? DATA_AWAL_NURA : adminDataAwalNura_(ctx); } },
-    'admin.pengampu': { peran: HANYA_ADMIN, fn: adminPengampu_ },
+    'admin.pengampu': { peran: HANYA_ADMIN, paket: true, tabel: ['Kelas', 'Ruang', 'Pengampu'], fn: adminPengampu_ },
     'admin.pengampu.simpan': { peran: HANYA_ADMIN, tulis: true, fn: adminPengampuSimpan_ },
     'admin.pengampu.hapus': { peran: HANYA_ADMIN, tulis: true, fn: adminPengampuHapus_ },
-    'admin.pts': { peran: HANYA_ADMIN, fn: adminPts_ },
+    'admin.pts': { peran: HANYA_ADMIN, paket: true, tabel: ['Kelas', 'Ruang', 'Pertemuan', 'Pengampu', 'Pengaturan', 'PTS'], fn: adminPts_ },
     'admin.pts.jadwalkan': { peran: HANYA_ADMIN, tulis: true, fn: adminPtsJadwalkan_ },
     'admin.pts.tolak': { peran: HANYA_ADMIN, tulis: true, fn: adminPtsTolak_ },
-    'admin.pola': { peran: HANYA_ADMIN, fn: adminPola_ },
+    'admin.pola': { peran: HANYA_ADMIN, paket: true, tabel: ['Kelas', 'Ruang', 'PolaJadwal'], fn: adminPola_ },
     'admin.pola.simpan': { peran: HANYA_ADMIN, tulis: true, fn: adminPolaSimpan_ },
     'admin.pola.hapus': { peran: HANYA_ADMIN, tulis: true, fn: adminPolaHapus_ },
-    'admin.pertemuan': { peran: HANYA_ADMIN, fn: adminPertemuan_ },
+    'admin.pertemuan': { peran: HANYA_ADMIN, paket: true, tabel: ['Kelas', 'Ruang', 'Pertemuan', 'Pengaturan'], fn: adminPertemuan_ },
     'admin.pertemuan.simpan': { peran: HANYA_ADMIN, tulis: true, fn: adminPertemuanSimpan_ },
     'admin.pertemuan.status': { peran: HANYA_ADMIN, tulis: true, fn: adminPertemuanStatus_ },
     'admin.pertemuan.hapus': { peran: HANYA_ADMIN, tulis: true, fn: adminPertemuanHapus_ },
     'admin.jadwal.buat': { peran: HANYA_ADMIN, tulis: true, fn: adminJadwalBuat_ },
-    'admin.pengaturan': { peran: HANYA_ADMIN, fn: adminPengaturan_ },
+    'admin.pengaturan': { peran: HANYA_ADMIN, paket: true, tabel: ['Pengaturan'], fn: adminPengaturan_ },
     'admin.pengaturan.simpan': { peran: HANYA_ADMIN, tulis: true, fn: adminPengaturanSimpan_ },
     'admin.otomasi.atur': { peran: HANYA_ADMIN, tulis: true, fn: adminOtomasiAtur_ },
     'admin.otomasi.jalankan': { peran: HANYA_ADMIN, tulis: true, fn: adminOtomasiJalankan_ },
-    'admin.log': { peran: HANYA_ADMIN, fn: adminLog_ },
-    'admin.wa': { peran: HANYA_ADMIN, fn: adminWa_ },
+    'admin.log': { peran: HANYA_ADMIN, paket: true, tabel: ['Log'], fn: adminLog_ },
+    'admin.wa': { peran: HANYA_ADMIN, paket: true, tabel: ['Pengaturan', 'Kelas', 'Ruang', 'PesanWA'], fn: adminWa_ },
     'admin.wa.simpan': { peran: HANYA_ADMIN, tulis: true, fn: adminWaSimpan_ },
     'admin.wa.kelas': { peran: HANYA_ADMIN, tulis: true, fn: adminWaKelas_ },
     'admin.wa.grup': { peran: HANYA_ADMIN, fn: adminWaGrup_ },
@@ -2119,6 +2306,13 @@ function daftarRute_() {
   return RUTE_CACHE;
 }
 
+/** Rute sebuah aksi, atau null bila tidak dikenal. */
+function ruteAksi_(aksi) {
+  var semua = daftarRute_();
+  aksi = String(aksi || '');
+  return Object.prototype.hasOwnProperty.call(semua, aksi) ? semua[aksi] : null;
+}
+
 /** Fungsi yang dipanggil dari browser. Selalu mengembalikan {ok, data} atau {ok:false, error}. */
 function api(req) {
   dbReset_();
@@ -2126,11 +2320,31 @@ function api(req) {
   PUSH.konfirmasi = [];
   try {
     req = req || {};
-    var rute = daftarRute_()[String(req.action || '')];
+    if (req.action === 'banyak') return apiBanyak_(req);
+    var hasil = apiJalankan_(req);
+    if (hasil.ok && Array.isArray(req.lalu) && req.lalu.length) hasil.lalu = apiLalu_(req, hasil.data);
+    return hasil;
+  } catch (e) {
+    return apiGalat_(e);
+  } finally {
+    PUSH.antre = [];
+    PUSH.konfirmasi = [];
+    dbReset_();
+  }
+}
+
+/**
+ * Jalankan satu aksi dan bungkus hasilnya; tidak pernah melempar galat. user = hasil authPengguna_ bila sesi sudah
+ * diperiksa (permintaan gabungan), undefined bila belum.
+ */
+function apiJalankan_(req, user) {
+  try {
+    var rute = ruteAksi_(req.action);
     if (!rute) gagal_('Aksi tidak dikenal.');
     var ctx = { token: req.token || '', payload: req.payload || {}, user: null };
+    if (user === undefined) dbPraBaca_((rute.publik ? [] : ['sesi:' + ctx.token, 'Pengguna']).concat(rute.tabel || []));
     if (!rute.publik) {
-      ctx.user = authPengguna_(ctx.token);
+      ctx.user = user === undefined ? authPengguna_(ctx.token) : user && dbSalin_(user);
       if (!ctx.user) return { ok: false, kode: 'AUTH', error: 'Sesi Anda telah berakhir. Silakan masuk kembali.' };
       if (rute.peran.indexOf(ctx.user.peran) < 0) gagal_('Anda tidak memiliki akses ke fitur ini.');
       if (ctx.user.wajibGantiSandi && !rute.bolehWajibGanti) {
@@ -2142,19 +2356,76 @@ function api(req) {
     if (PUSH.antre.length || PUSH.konfirmasi.length) pushKirimAntrean_();
     return { ok: true, data: jsonAman_(data === undefined ? null : data) };
   } catch (e) {
-    if (e instanceof AppError_ || (e && e.name === 'AppError')) {
-      var r = { ok: false, error: e.message };
-      if (e.kode === 'BENTROK') r.kode = e.kode; // klien dapat menawarkan "muat ulang"
-      return r;
-    }
-    var ref = Utilities.getUuid().slice(0, 8);
-    console.error('[' + ref + '] ' + (e && e.stack ? e.stack : e));
-    return { ok: false, error: 'Terjadi kesalahan pada server (kode ' + ref + '). Coba lagi atau hubungi admin.' };
-  } finally {
-    PUSH.antre = [];
-    PUSH.konfirmasi = [];
-    dbReset_();
+    return apiGalat_(e);
   }
+}
+
+/** Galat → jawaban untuk klien. Pesan galat tak terduga tidak ditampilkan, hanya kode rujukannya di log. */
+function apiGalat_(e) {
+  if (e instanceof AppError_ || (e && e.name === 'AppError')) {
+    var r = { ok: false, error: e.message };
+    if (e.kode === 'BENTROK') r.kode = e.kode; // klien dapat menawarkan "muat ulang"
+    return r;
+  }
+  var ref = Utilities.getUuid().slice(0, 8);
+  console.error('[' + ref + '] ' + (e && e.stack ? e.stack : e));
+  return { ok: false, error: 'Terjadi kesalahan pada server (kode ' + ref + '). Coba lagi atau hubungi admin.' };
+}
+
+/** Aksi "banyak": beberapa pembacaan dalam satu permintaan. */
+function apiBanyak_(req) {
+  var daftar = req.payload && req.payload.daftar;
+  if (!Array.isArray(daftar) || !daftar.length || daftar.length > MAKS_PAKET) gagal_('Permintaan gabungan tidak valid.');
+  return { ok: true, data: { hasil: apiBaca_(daftar, req.token) } };
+}
+
+/**
+ * Pembacaan yang diminta bersama penyimpanan (`lalu`), agar halaman langsung menampilkan data terbaru tanpa permintaan
+ * kedua. Penyimpanannya sudah berhasil, jadi kegagalan di sini tidak pernah membuatnya tampak gagal.
+ */
+function apiLalu_(req, data) {
+  try {
+    dbKembaliBaca_();
+    var lalu = req.lalu.map(function (x) {
+      var isi = x && x.payload && typeof x.payload === 'object' ? Object.assign({}, x.payload) : {};
+      Object.keys(isi).forEach(function (k) { if (isi[k] === '$id') isi[k] = (data && data.id) || ''; });
+      return { action: x && x.action, payload: isi };
+    });
+    return apiBaca_(lalu, req.action === 'auth.login' ? data.token : req.token);
+  } catch (e) {
+    console.warn('Data sesudah ' + req.action + ' tidak terbaca: ' + (e && e.message ? e.message : e));
+    return null;
+  }
+}
+
+/** Jalankan beberapa aksi baca: sesi diperiksa sekali, tiap tabel dimuat sekali, dan hasilnya terpisah per aksi. */
+function apiBaca_(daftar, token) {
+  daftar = daftar.slice(0, MAKS_PAKET).map(function (x) {
+    x = x && typeof x === 'object' ? x : {};
+    return { action: String(x.action || ''), payload: x.payload && typeof x.payload === 'object' ? x.payload : {} };
+  });
+  token = typeof token === 'string' ? token : '';
+  var user; // undefined = sesi belum diperiksa
+  var aksi = daftar.map(function (x) { return x.action; });
+  if (aksi.indexOf('beranda') >= 0) {
+    user = authPengguna_(token);
+    aksi = aksi.map(function (a) { return a === 'beranda' ? (user && BERANDA_PERAN[user.peran]) || 'auth.saya' : a; });
+  }
+  var rute = aksi.map(function (a) {
+    var r = ruteAksi_(a);
+    return r && r.paket ? r : null;
+  });
+  var tabel = [];
+  rute.forEach(function (r) { if (r) tabel = tabel.concat(r.publik ? [] : ['sesi:' + token, 'Pengguna'], r.tabel || []); });
+  dbPraBaca_(tabel);
+  if (user === undefined && rute.some(function (r) { return r && !r.publik; })) user = authPengguna_(token);
+  return aksi.map(function (a, i) {
+    var h = rute[i]
+      ? apiJalankan_({ action: a, token: token, payload: daftar[i].payload }, user || null)
+      : { ok: false, kode: 'PAKET', error: 'Aksi ini tidak dapat digabung.' };
+    if (a !== daftar[i].action) h.action = a; // nama aksi sebenarnya untuk "beranda"
+    return h;
+  });
 }
 
 /** Jalankan fn dengan kunci tulis (aman dipanggil bertingkat: bila kunci sudah dipegang, langsung jalan). */
@@ -2163,15 +2434,22 @@ function denganKunci_(fn) {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(20000)) gagal_('Server sedang sibuk. Silakan coba lagi sebentar lagi.');
   DB.terkunci = true;
+  var berhasil = false;
   try {
-    return fn();
+    var hasil = fn();
+    berhasil = true;
+    return hasil;
   } finally {
-    DB.terkunci = false;
-    lock.releaseLock();
+    try {
+      dbTuntaskanTulis_(berhasil);
+    } finally {
+      DB.terkunci = false;
+      lock.releaseLock();
+    }
   }
 }
 
-/** google.script.run tidak dapat mengirim objek Date — pastikan semuanya JSON murni. */
+/** Pastikan jawaban berupa JSON murni (tanpa objek Date) dan tanpa kolom internal. */
 function jsonAman_(data) {
   return JSON.parse(JSON.stringify(data, function (k, v) { return k === '_row' ? undefined : v; }));
 }
@@ -2183,6 +2461,7 @@ function apiInfo_(ctx) {
     nama: p.namaLembaga,
     zonaWaktu: zonaWaktu_(),
     hariIni: hariIni_(),
+    jam: Date.now(), // tanggal di tampilan tetap benar walaupun jam HP salah setel
     versi: APP.VERSI,
     ekstensiDiblokir: p.ekstensiDiblokir,
     mapelReguler: MAPEL_REGULER,
@@ -2457,7 +2736,7 @@ function soalEvaluasi_(evaluasiId) {
   if (!DB.modeTulis && !DB.cache.Soal) {
     try {
       cache = CacheService.getScriptCache();
-      key = 'soal:' + evaluasiId + ':' + (cache.get('v:Soal') || '0');
+      key = 'soal:' + evaluasiId + ':' + (dbAmbilCache_('v:Soal') || '0');
       var hit = cache.get(key);
       if (hit) return JSON.parse(hit);
     } catch (e) {
@@ -2474,6 +2753,37 @@ function soalEvaluasi_(evaluasiId) {
     } catch (e) { /* terlalu besar untuk cache */ }
   }
   return list;
+}
+
+/**
+ * Jumlah soal tiap evaluasi: {evaluasiId: jumlah}. Halaman daftar hanya butuh jumlahnya, sedangkan tab Soal bisa sangat
+ * besar, jadi hitungannya disimpan tersendiri di cache per versi tab Soal.
+ */
+function jumlahSoal_() {
+  if (!DB.modeTulis && !DB.cache.Soal) {
+    var versi = dbAmbilCache_('v:Soal') || '0';
+    try {
+      var hit = dbAmbilCache_('soal:jumlah');
+      if (hit && hit.indexOf(versi + '|') === 0) return JSON.parse(hit.slice(versi.length + 1));
+    } catch (e) { /* dihitung ulang */ }
+    return jumlahSoalKeCache_(versi);
+  }
+  return hitungSoal_();
+}
+
+function hitungSoal_() {
+  var n = {};
+  dbMuat_('Soal').rows.forEach(function (q) { n[q.evaluasiId] = (n[q.evaluasiId] || 0) + 1; });
+  return n;
+}
+
+/** versi = nomor versi tab Soal sebelum tab itu dibaca. */
+function jumlahSoalKeCache_(versi) {
+  var n = hitungSoal_();
+  try {
+    CacheService.getScriptCache().put('soal:jumlah', versi + '|' + JSON.stringify(n), APP.CACHE_TABEL_DETIK);
+  } catch (e) { /* abaikan */ }
+  return n;
 }
 
 /**
@@ -2748,8 +3058,7 @@ function siswaEvaluasi_(ctx) {
   var kelasIds = kelasAktifSiswa_(user);
   var peta = petaData_();
   var milikSaya = indeksBy_(dbFilter_('Jawaban', function (j) { return j.siswaId === user.id; }), 'evaluasiId');
-  var jumlahSoal = {};
-  dbSemua_('Soal').forEach(function (q) { jumlahSoal[q.evaluasiId] = (jumlahSoal[q.evaluasiId] || 0) + 1; });
+  var jumlahSoal = jumlahSoal_();
   return dbFilter_('Evaluasi', function (e) { return e.terbit && kelasIds.indexOf(e.kelasId) >= 0; })
     .map(function (e) {
       var j = milikSaya[e.id] || null;
@@ -3211,21 +3520,18 @@ function evaluasiStaf_(user, id) {
 function trainerEvaluasi_(ctx) {
   var ids = kelasAksesStaf_(ctx.user);
   var peta = petaData_();
-  var jawaban = dbSemua_('Jawaban');
-  var soal = dbSemua_('Soal');
-  var jumlahSiswa = {};
-  dbSemua_('Pengguna').forEach(function (u) {
-    if (u.peran !== PERAN.SISWA || !u.aktif) return;
-    (u.kelasIds || []).forEach(function (k) { jumlahSiswa[k] = (jumlahSiswa[k] || 0) + 1; });
-  });
+  var masuk = {}; // jawaban yang sudah dikumpulkan, per evaluasi
+  dbMuat_('Jawaban').rows.forEach(function (j) { if (j.status !== 'DIKERJAKAN') (masuk[j.evaluasiId] = masuk[j.evaluasiId] || []).push(j); });
+  var jumlahSoal = jumlahSoal_();
+  var jumlahSiswa = jumlahSiswaPerKelas_();
   return dbFilter_('Evaluasi', function (e) { return ids.indexOf(e.kelasId) >= 0; })
     .sort(function (a, b) { return String(b.dibuat).localeCompare(String(a.dibuat)); })
     .map(function (e) {
-      var js = jawaban.filter(function (j) { return j.evaluasiId === e.id && j.status !== 'DIKERJAKAN'; });
+      var js = masuk[e.id] || [];
       var dinilai = js.filter(function (j) { return j.status === 'DINILAI'; });
       return Object.assign(e, {
         kelasNama: namaDari_(peta.kelas, e.kelasId),
-        jumlahSoal: soal.filter(function (q) { return q.evaluasiId === e.id; }).length,
+        jumlahSoal: jumlahSoal[e.id] || 0,
         jumlahSiswa: jumlahSiswa[e.kelasId] || 0,
         dikumpulkan: js.length,
         perluDinilai: js.length - dinilai.length,
@@ -3618,12 +3924,13 @@ function trainerJawabanDetail_(ctx) {
   if (!j) gagal_('Jawaban tidak ditemukan.');
   var ev = evaluasiStaf_(ctx.user, j.evaluasiId);
   var siswa = dbCari_('Pengguna', j.siswaId);
+  var soal = ev.tipe === 'KUIS' ? soalEvaluasi_(ev.id) : [];
   return {
     jawaban: Object.assign(j, { fileUrl: j.fileId ? 'https://drive.google.com/file/d/' + j.fileId + '/view' : '' }),
     siswa: siswa ? { id: siswa.id, nama: siswa.nama, username: siswa.username } : { id: j.siswaId, nama: 'Pengguna terhapus' },
     evaluasi: ev,
-    soal: ev.tipe === 'KUIS' ? soalTerurut_(ev, soalEvaluasi_(ev.id)) : [],
-    skor: ev.tipe === 'KUIS' && j.status !== 'DIKERJAKAN' ? skorBagian_(ev, soalEvaluasi_(ev.id), j) : null,
+    soal: ev.tipe === 'KUIS' ? soalTerurut_(ev, soal) : [],
+    skor: ev.tipe === 'KUIS' && j.status !== 'DIKERJAKAN' ? skorBagian_(ev, soal, j) : null,
   };
 }
 
@@ -4540,7 +4847,7 @@ function adminJadwalBuat_(ctx) {
 // ---------------------------------------------------------------------------
 
 function adminPengaturan_() {
-  var info = { spreadsheetUrl: '', folderUrl: '', appUrl: '' };
+  var info = { spreadsheetUrl: '', folderUrl: '', appUrl: ALAMAT_TAMPILAN_ };
   try {
     info.spreadsheetUrl = dbSpreadsheet_().getUrl();
   } catch (e) {
@@ -4548,11 +4855,6 @@ function adminPengaturan_() {
   }
   try {
     info.folderUrl = folderAplikasi_().getUrl();
-  } catch (e) {
-    // abaikan
-  }
-  try {
-    info.appUrl = ScriptApp.getService().getUrl() || '';
   } catch (e) {
     // abaikan
   }
@@ -4631,6 +4933,12 @@ var PEMICU_BERKALA = { fungsi: 'otomasiPengingat', lama: 'otomasiWhatsApp', meni
  * Lebih hemat daripada pemicu setiap menit (kuota waktu pemicu akun gratis 90 menit per hari).
  */
 var PEMICU_TEPAT = { fungsi: 'otomasiTepatWaktu', prop: 'PEMICU_TEPAT', jendela: 25 * 60000, awal: 60000 };
+
+/** Pemicu saat Spreadsheet diubah langsung (lihat otomasiPerubahan). */
+var PEMICU_UBAH = 'otomasiPerubahan';
+
+/** Jam (waktu lembaga) cache tabel dijaga siap pakai; di luar itu hampir tidak ada yang membuka LMS (hemat kuota pemicu). */
+var JAM_HANGAT = { mulai: 5, selesai: 23 };
 
 function jumlahSiswaPerKelas_() {
   var out = {};
@@ -4769,7 +5077,10 @@ function bersihkanSesi_() {
 function pangkasLog_() {
   var sh = dbSheet_('Log');
   var lebih = sh.getLastRow() - 1 - APP.MAKS_BARIS_LOG;
-  if (lebih > 0) sh.deleteRows(2, lebih);
+  if (lebih > 0) {
+    sh.deleteRows(2, lebih);
+    dbSelesaiTulis_('Log', true);
+  }
   return Math.max(0, lebih);
 }
 
@@ -4863,6 +5174,8 @@ function otomasiPengingat() {
   try {
     var hasil = jalankanBerkala_(null);
     aturPemicuTepat_(Date.now());
+    var jam = Number(Utilities.formatDate(new Date(), zonaWaktu_(), 'HH'));
+    if (jam >= JAM_HANGAT.mulai && jam < JAM_HANGAT.selesai) dbHangatkanCache_();
     return hasil;
   } finally {
     dbReset_();
@@ -4938,6 +5251,7 @@ function pastikanPemicuBerkala_(paksa) {
     if (!paksa && cache.get(PEMICU_BERKALA.cache)) return true;
     var ada = pemicuBerkala_();
     if (ada === null) return false;
+    pastikanPemicuUbah_();
     var perlu = perluPemicuBerkala_();
     var rapi = ada.length === 1 && ada[0].getHandlerFunction() === PEMICU_BERKALA.fungsi;
     if (perlu && !rapi) aturPemicuBerkala_(true);
@@ -4945,6 +5259,21 @@ function pastikanPemicuBerkala_(paksa) {
     return perlu;
   } catch (e) {
     console.warn('Pemicu pengingat belum dapat dipasang: ' + (e && e.message ? e.message : e));
+    return false;
+  }
+}
+
+/**
+ * Pemicu saat Spreadsheet berubah: perubahan manual (termasuk menghapus baris) langsung terbaca aplikasi. Bila tidak dapat
+ * dipasang, perubahan seperti itu terbaca paling lambat 10 menit kemudian. Tidak pernah melempar galat.
+ */
+function pastikanPemicuUbah_() {
+  try {
+    var ada = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === PEMICU_UBAH; });
+    if (!ada) ScriptApp.newTrigger(PEMICU_UBAH).forSpreadsheet(dbSpreadsheet_().getId()).onChange().create();
+    return true;
+  } catch (e) {
+    console.warn('Pemicu perubahan Spreadsheet belum dapat dipasang: ' + (e && e.message ? e.message : e));
     return false;
   }
 }
@@ -5033,31 +5362,50 @@ function aturPemicu_(jenis, aktif, hari, jam) {
 
 // ===== 10_Main.js =====
 /**
- * Titik masuk: web app (doGet), penyiapan database (setup), menu & pemicu sederhana Spreadsheet.
+ * Titik masuk: API untuk tampilan (doPost), petunjuk alamat tampilan (doGet), penyiapan database (setup), menu & pemicu
+ * sederhana Spreadsheet. Kode.gs hanya berisi server & database; seluruh tampilan LMS berada di GitHub Pages.
  */
 
+/** Alamat tampilan LMS di GitHub Pages. Diisi tools/build.mjs dari pages/alamat-tampilan.txt. */
+var ALAMAT_TAMPILAN_ = 'https://nuraeducation.github.io/lms/';
+
+/** Alamat Apps Script yang dibuka langsung di browser: tunjukkan alamat tampilan LMS. */
 function doGet() {
   var nama = APP.NAMA_DEFAULT;
   try {
     nama = pengaturanSemua_().namaLembaga;
   } catch (e) {
-    // database belum disiapkan; halaman tetap tampil dan memberi petunjuk
+    // database belum disiapkan
   } finally {
     dbReset_();
   }
-  return HtmlService.createTemplateFromFile('Index')
-    .evaluate()
+  var aman = function (s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+  var alamat = aman(ALAMAT_TAMPILAN_);
+  // Halaman Apps Script tidak boleh berpindah alamat sendiri: pengunjung yang mengetuk tautannya.
+  var isi = alamat
+    ? '<p>LMS kini dibuka dari alamat baru agar lebih cepat.</p>' +
+      '<p><a class="tombol" href="' + alamat + '" target="_top">Buka Nura LMS</a></p>' +
+      '<p>Username dan kata sandi tetap sama. Simpan alamat ini:<br><a href="' + alamat + '" target="_blank" rel="noopener">' + alamat + '</a></p>'
+    : '<p>Server LMS aktif. Tampilannya dibuka dari GitHub Pages.</p>';
+  return HtmlService.createHtmlOutput(
+    '<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><style>' +
+      'body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1d2b2a;background:#f3f7f6;text-align:center}' +
+      'main{max-width:420px;margin:12vh auto 0;padding:32px 24px;background:#fff;border-radius:16px}' +
+      'h1{font-size:22px;margin:0 0 8px}a{color:#0b6e63;word-break:break-word}small{color:#5b6b69}' +
+      '.tombol{display:inline-block;padding:14px 28px;border-radius:10px;background:#0b6e63;color:#fff;font-weight:600;text-decoration:none}' +
+      '</style></head><body><main><h1>' + aman(nama) + '</h1>' + isi + '<small>Server versi ' + aman(APP.VERSI) + '</small></main></body></html>'
+  )
     .setTitle(nama + ' — LMS')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1');
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 
 /**
- * API untuk tampilan yang dihosting di luar Google (mis. GitHub Pages).
- * Browser mengirim POST berisi JSON {action, token, payload} dengan Content-Type text/plain
- * (permintaan "sederhana", tanpa preflight CORS). Permintaan hanya diteruskan ke api(), sehingga
- * pemeriksaan sesi, peran, dan kunci tulis sama persis dengan google.script.run.
+ * API untuk tampilan LMS (GitHub Pages & aplikasi HP).
+ * Browser mengirim POST berisi JSON {action, token, payload, lalu?} dengan Content-Type text/plain (permintaan
+ * "sederhana", tanpa preflight CORS). Sesi, peran, dan kunci tulis diperiksa oleh api(). ms = lama pengerjaannya di server.
  */
 function doPost(e) {
+  var mulai = Date.now();
   var hasil;
   var req = null;
   try {
@@ -5068,19 +5416,19 @@ function doPost(e) {
   if (!req || typeof req !== 'object' || Array.isArray(req) || typeof req.action !== 'string') {
     hasil = { ok: false, error: 'Permintaan tidak valid.' };
   } else {
-    hasil = api({ action: req.action, token: typeof req.token === 'string' ? req.token : '', payload: req.payload && typeof req.payload === 'object' ? req.payload : {} });
+    hasil = api({
+      action: req.action,
+      token: typeof req.token === 'string' ? req.token : '',
+      payload: req.payload && typeof req.payload === 'object' ? req.payload : {},
+      lalu: Array.isArray(req.lalu) ? req.lalu : null,
+    });
   }
+  hasil.ms = Date.now() - mulai;
   return ContentService.createTextOutput(JSON.stringify(hasil)).setMimeType(ContentService.MimeType.JSON);
 }
 
-/** Dipakai di Index.html: <?!= include('Styles'); ?> */
-function include(nama) {
-  if (['Styles', 'Logo', 'App', 'TeksKaya', 'ViewsSiswa', 'ImporSoal', 'BacaPdf', 'BacaDoc', 'EditorSoal', 'ViewsTrainer', 'ViewsAdmin'].indexOf(nama) < 0) throw new Error('File tidak dikenal.');
-  return HtmlService.createHtmlOutputFromFile(nama).getContent();
-}
-
 /**
- * Fungsi publik di Apps Script dapat dipanggil dari browser lewat google.script.run.
+ * Fungsi publik di Apps Script dapat dipanggil dari halaman doGet lewat google.script.run.
  * Penjaga ini memastikan setup & menu hanya dijalankan oleh pemilik/editor Spreadsheet
  * (dari editor Apps Script atau menu Google Sheets), bukan oleh pengunjung web app.
  */
@@ -5257,14 +5605,22 @@ function onOpen() {
   }
 }
 
-/** Saat data diubah langsung di Spreadsheet, cache tabel tersebut dibuang agar aplikasi langsung memakai data baru. */
+/** Saat sel diubah langsung di Spreadsheet, cache tabel tersebut dibuang agar aplikasi langsung memakai data baru. */
 function onEdit(e) {
   try {
     var nama = e.range.getSheet().getName();
     if (SKEMA[nama]) dbBumpVersi_(nama);
   } catch (err) {
-    // cache tetap kedaluwarsa sendiri dalam 2 menit
+    // cache tetap disegarkan sendiri dalam 10 menit
   }
+}
+
+/**
+ * Pemicu "saat Spreadsheet berubah" (dipasang pastikanPemicuUbah_): menghapus, menyisipkan, atau mengurutkan baris secara
+ * manual tidak dilaporkan onEdit, dan tidak diketahui tab mana yang berubah, jadi cache semua tabel dibuang.
+ */
+function otomasiPerubahan() {
+  dbBumpVersi_(Object.keys(SKEMA));
 }
 
 function menuJalankan_(judul, fn) {
@@ -5331,7 +5687,7 @@ function menuWhatsApp() {
  * Versi kode di file ini. Sengaja ditulis terpisah dari APP.VERSI: bila proyek Apps Script masih berisi
  * kode LMS lama di file lain (mis. Code.gs), APP.VERSI ikut tertimpa versi lama, tetapi nilai ini tidak.
  */
-var VERSI_KODE_INI_ = '1.14.0';
+var VERSI_KODE_INI_ = '1.15.0';
 
 /** Alamat server (…/exec) yang dipakai GitHub Pages & aplikasi HP. Diisi tools/build.mjs dari pages/alamat-server.txt. */
 var ALAMAT_SERVER_APLIKASI_ = 'https://script.google.com/macros/s/AKfycbwornzHI-1EanLkQzGuSaDnJfz1t64wJ98fh1HHd7uVCzyWTPNdjCQJ167vpGYmdHpl_w/exec';
@@ -5373,7 +5729,7 @@ function cekVersi() {
   if (berjalan !== VERSI_KODE_INI_) {
     baris.push('⚠️ MASALAH DITEMUKAN: kode yang berjalan versi ' + berjalan + ', padahal kode terbaru di proyek ini versi ' + VERSI_KODE_INI_ + '.');
     baris.push('Artinya masih ada kode LMS LAMA di file lain dalam proyek ini yang menimpa kode baru.');
-    baris.push('Perbaikan: di daftar File (kiri), sisakan hanya Kode.gs dan Index.html. Hapus file .gs/.html lain (mis. Code.gs, Kode lama.gs). Simpan, lalu terapkan versi baru.');
+    baris.push('Perbaikan: di daftar File (kiri), sisakan hanya Kode.gs. Hapus file .gs/.html lain (mis. Code.gs, Kode lama.gs, Index.html). Simpan, lalu terapkan versi baru.');
   } else {
     baris.push('1. Kode TERSIMPAN di proyek ini: versi ' + VERSI_KODE_INI_ + ' ✅ (tidak tertimpa kode lama).');
   }
@@ -5420,13 +5776,9 @@ function cekVersi() {
 
 function menuTautan() {
   pastikanPengelola_();
-  var url = '';
-  try {
-    url = ScriptApp.getService().getUrl();
-  } catch (e) {
-    url = '';
-  }
-  var teks = url ? 'Tautan aplikasi: ' + url : 'Aplikasi belum di-deploy. Buka Apps Script → Deploy → New deployment → Web app.';
+  var teks = ALAMAT_TAMPILAN_
+    ? 'Tautan LMS untuk siswa, trainer, dan admin: ' + ALAMAT_TAMPILAN_
+    : 'Tampilan LMS dibuka dari GitHub Pages. Alamatnya belum diisi di file pages/alamat-tampilan.txt.';
   try {
     SpreadsheetApp.getUi().alert('Nura LMS', teks, SpreadsheetApp.getUi().ButtonSet.OK);
   } catch (e) {
@@ -7738,7 +8090,7 @@ var MIME_KONVERSI_SOAL = {
   gif: 'image/gif',
 };
 var MIME_DOCX_SOAL = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-// "Drive API" di pesan ini dikenali tampilan (App.html & ImporSoal.html) untuk memilih jalan lain; jangan dihilangkan.
+// "Drive API" di pesan ini dikenali tampilan (web/App.js & web/ImporSoal.js) untuk memilih jalan lain; jangan dihilangkan.
 var PESAN_DRIVE_API =
   'Layanan Google Drive (Drive API) belum aktif di server. Layanan ini dipakai untuk membaca hasil scan dan foto soal (OCR), ' +
   'file ODT/RTF, serta mengunggah file besar (di atas 10 MB). Admin dapat menyalakannya lewat menu Pengaturan & Otomasi → "Pembaca Google Drive". ' +

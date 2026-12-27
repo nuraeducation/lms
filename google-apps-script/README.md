@@ -2,13 +2,20 @@
 
 # Nura LMS — versi Google Apps Script
 
-LMS untuk **Nura Education** yang berjalan sepenuhnya di akun Google Anda: **Google Apps Script** sebagai server dan **Google Sheets** sebagai database. Tidak perlu sewa server, domain, atau hosting. Siswa cukup membuka satu tautan dari HP/laptop, kapan saja dan di mana saja.
+LMS untuk **Nura Education** yang terdiri atas dua bagian terpisah:
+
+| Bagian | Tempat | Isi |
+|---|---|---|
+| **Tampilan** (frontend) | **GitHub Pages**: `https://nuraeducation.github.io/lms/` | halaman yang dibuka siswa, trainer, dan admin (folder [`web/`](web)) |
+| **Server** (backend) & database | akun Google Anda: **Apps Script** + **Google Sheets** & Drive | satu file, [`Kode.gs`](dist/Kode.gs) (folder [`src/`](src)) |
+
+Keduanya gratis: tidak perlu sewa server, domain, atau hosting. Siswa cukup membuka satu tautan dari HP/laptop, kapan saja dan di mana saja.
 
 > Folder ini berdiri sendiri dan terpisah dari aplikasi Next.js di root repositori.
 
 > **Ingin mencoba dulu tanpa memasang?** Buka `sim/dist/index.html` — simulasi satu file yang menjalankan kode server asli di browser dengan data Nura Education (trainer, ruang, kelas reguler bergiliran, contoh PTS; nama siswa hanya contoh). Akun admin, trainer, dan siswa bisa dipilih dengan satu klik. Data simulasi kembali ke awal setiap halaman dimuat ulang.
 
-> **Ingin alamat di GitHub?** Tampilan yang sama dapat diterbitkan di GitHub Pages (mis. `https://nuraeducation.github.io/lms/`), sementara server & database tetap di Google. Lihat [Menjalankan tampilan dari GitHub Pages](#menjalankan-tampilan-dari-github-pages-opsional).
+> **Bagaimana keduanya terhubung?** Halaman di GitHub meminta dan menyimpan data ke alamat `/exec` Apps Script. Lihat [Tampilan di GitHub Pages](#tampilan-di-github-pages) dan [Agar cepat menanggapi](#agar-cepat-menanggapi).
 
 > **Aplikasi Android.** Aplikasi **Nura LMS** (±0,2 MB, Android 6 ke atas) membuka tampilan GitHub Pages di dalam aplikasi sendiri dan diterbitkan otomatis di GitHub Releases. Lihat [Aplikasi Android](#aplikasi-android).
 
@@ -472,7 +479,7 @@ Sejak versi 1.10.1, notifikasi baru **berbunyi**:
 
 ## Cara memasang (tanpa coding)
 
-Waktu: sekitar 15 menit. Gunakan akun Google lembaga (bukan akun pribadi siswa).
+Waktu: sekitar 20 menit. Gunakan akun Google lembaga (bukan akun pribadi siswa). Langkah 1–4 memasang server di Google; langkah 5 menghubungkan tampilannya di GitHub.
 
 ### 1. Buat Spreadsheet & proyek Apps Script
 
@@ -481,12 +488,11 @@ Waktu: sekitar 15 menit. Gunakan akun Google lembaga (bukan akun pribadi siswa).
 
 ### 2. Salin kode
 
-Ambil 3 file dari folder [`google-apps-script/dist/`](dist) (selalu versi terbaru setelah `npm run build`). Buka tautannya, lalu klik tombol **Copy raw file** (ikon salin ⧉ di kanan atas isi file) untuk menyalin seluruh isinya sekaligus:
+Ambil 2 file dari folder [`google-apps-script/dist/`](dist) (selalu versi terbaru setelah `npm run build`). Buka tautannya, lalu klik tombol **Copy raw file** (ikon salin ⧉ di kanan atas isi file) untuk menyalin seluruh isinya sekaligus:
 
 | File di repositori | Lakukan di editor Apps Script |
 |---|---|
 | [`google-apps-script/dist/Kode.gs`](dist/Kode.gs) | Buka file `Code.gs` bawaan, hapus isinya, tempel seluruh isi `Kode.gs`. |
-| [`google-apps-script/dist/Index.html`](dist/Index.html) | Klik **＋ → HTML**, beri nama `Index` (tanpa .html), tempel isinya. |
 | [`google-apps-script/dist/appsscript.json`](dist/appsscript.json) | **Setelan proyek ⚙️** → centang *Tampilkan file manifes "appsscript.json"* → buka file itu dan ganti isinya. |
 
 > File ini ada di dalam folder `google-apps-script`, bukan di folder `dist` paling luar. Alamat lengkapnya di GitHub: `https://github.com/nuraeducation/lms/blob/claude/compassionate-newton-pobt32/google-apps-script/dist/Kode.gs`.
@@ -506,11 +512,15 @@ Spreadsheet kini berisi tab: Pengguna, Kelas, Ruang, Pengampu, PolaJadwal, Perte
 
 1. **Terapkan (Deploy) → Penerapan baru (New deployment)** → jenis **Aplikasi web**.
 2. *Jalankan sebagai*: **Saya (akun lembaga)**. *Siapa yang memiliki akses*: **Siapa saja (Anyone)**.
-3. Klik **Terapkan**, lalu salin **URL aplikasi web**. Tautan inilah yang dibagikan ke siswa & trainer (bisa dipendekkan dengan s.id/bit.ly).
+3. Klik **Terapkan**, lalu salin **URL aplikasi web** yang berakhiran `/exec`. Ini alamat **server**, bukan alamat yang dibagikan ke siswa.
 
-### 5. Mulai gunakan
+### 5. Hubungkan tampilan di GitHub
 
-1. Buka URL, login sebagai `admin` dengan sandi dari langkah 3, lalu buat kata sandi baru.
+Tulis alamat `/exec` tadi di file [`google-apps-script/pages/alamat-server.txt`](pages/alamat-server.txt) (klik ✏️ di GitHub, ganti alamatnya, **Commit changes**). GitHub menerbitkan tampilannya dalam beberapa menit. Bila GitHub Pages belum pernah dinyalakan di repositori ini, ikuti [Langkah penerbitan](#langkah-penerbitan).
+
+### 6. Mulai gunakan
+
+1. Buka `https://nuraeducation.github.io/lms/`, login sebagai `admin` dengan sandi dari langkah 3, lalu buat kata sandi baru. Alamat inilah yang dibagikan ke siswa & trainer.
 2. **Beranda → Isi data awal Nura**: ruang (Ruang 1, Ruang 4, Teras Cafe, Ruang 2 cadangan), 7 akun trainer, dan pengampu mapel dibuat sekaligus. Catat kata sandi awal trainer yang ditampilkan. Ruang & trainer lain dapat ditambah dari menu **Ruang** dan **Pengguna**.
 3. **Pengguna** → tambahkan siswa (satu per satu atau **Impor siswa**).
 4. **Kelas** → buat kelas (mis. *X Reguler*, jenjang *Kelas X*), lalu atur **Anggota**. Untuk kelas reguler, klik **Isi 6 mapel reguler** pada *Mata pelajaran bergiliran*.
@@ -542,7 +552,7 @@ Bila halaman bertombol tidak terbuka, langkah yang sama dapat dijawab langsung d
 **Yang terjadi pada setiap pembaruan:**
 - Kode dites dulu. Bila tes gagal, server tidak disentuh.
 - Proyek yang tidak memuat penerapan di [`pages/alamat-server.txt`](pages/alamat-server.txt) ditolak sebelum ada yang diubah.
-- Isi proyek dibuat sama dengan GitHub: `Kode` dan `Index`. File lain (mis. `Code.gs` lama) dan perubahan yang diketik langsung di editor akan **diganti**. Isi editor yang belum tersimpan sebagai versi dicadangkan dulu; lihat ikon jam **Riwayat proyek** di editor Apps Script.
+- Isi proyek dibuat sama dengan GitHub: hanya `Kode`. File lain (mis. `Code.gs` lama atau `Index.html`, yang tidak dipakai lagi) dan perubahan yang diketik langsung di editor akan **diganti**. Isi editor yang belum tersimpan sebagai versi dicadangkan dulu; lihat ikon jam **Riwayat proyek** di editor Apps Script.
 - Layanan yang sudah terpasang, zona waktu, database, pengaturan, dan *Properti skrip* tidak diubah.
 - Setelah kode baru terbukti jalan, layanan **Drive API** ditambahkan bila [pembaca Google Drive](#pembaca-google-drive-ocr) belum aktif. Bila server menolaknya, proyek dikembalikan ke keadaan sebelumnya dan hasil alur kerja memuat cara manualnya. Langkah ini dicoba paling banyak dua kali.
 - Bila server tidak menjawab dengan benar setelah diperbarui, penerapannya dikembalikan ke versi sebelumnya dan alur kerja ditandai gagal.
@@ -555,11 +565,15 @@ Bila halaman bertombol tidak terbuka, langkah yang sama dapat dijawab langsung d
 
 Tidak perlu dilakukan bila [pembaruan otomatis](#pembaruan-otomatis-sekali-atur-bisa-dari-hp) sudah aktif.
 
-**Dari HP:** buka [`nuraeducation.github.io/lms/kode.html`](https://nuraeducation.github.io/lms/kode.html). Halaman itu menyalin `Kode.gs` dengan satu ketukan dan memuat langkahnya. Untuk aplikasi Android dan GitHub Pages cukup `Kode.gs`; `Index.html` hanya dipakai bila LMS dibuka lewat alamat `script.google.com/…/exec`.
+**Dari HP:** buka [`nuraeducation.github.io/lms/kode.html`](https://nuraeducation.github.io/lms/kode.html). Halaman itu menyalin `Kode.gs` dengan satu ketukan dan memuat langkahnya.
 
 **Muncul "Maaf, saat ini tidak dapat membuka file" di script.google.com?** Biasanya karena beberapa akun Google masuk di browser yang sama. Buka `script.google.com/home` di tab samaran dan masuk dengan akun pemasang LMS saja.
 
-Tempel ulang [`google-apps-script/dist/Kode.gs`](dist/Kode.gs) dan [`google-apps-script/dist/Index.html`](dist/Index.html) (klik **Copy raw file** untuk menyalin semuanya), simpan, lalu **Terapkan → Kelola penerapan → ✏️ → Versi: Versi baru → Terapkan**. URL tetap sama. Data lama aman: tab dan kolom baru ditambahkan otomatis.
+**Dari laptop:** tempel ulang [`google-apps-script/dist/Kode.gs`](dist/Kode.gs) (klik **Copy raw file** untuk menyalin semuanya), simpan, lalu **Terapkan → Kelola penerapan → ✏️ → Versi: Versi baru → Terapkan**. Hanya satu file ini yang perlu disalin; tampilannya diterbitkan GitHub sendiri. URL tetap sama. Data lama aman: tab dan kolom baru ditambahkan otomatis.
+
+### Riwayat versi
+
+> Catatan versi 1.14 ke bawah ditulis saat `Index.html` masih ditempel ke Apps Script. Sejak versi 1.15 cukup `Kode.gs`.
 
 **Dari versi 1.0 ke 1.1** (lampiran & WhatsApp): setelah menempel kode, jalankan fungsi **`setup`** sekali dari editor dan **berikan izin baru** *"Terhubung ke layanan eksternal"*. Izin ini dibutuhkan untuk mengirim WhatsApp. Tanpa langkah ini, pengiriman WhatsApp akan gagal karena izin belum diberikan.
 
@@ -567,6 +581,16 @@ Tempel ulang [`google-apps-script/dist/Kode.gs`](dist/Kode.gs) dan [`google-apps
 1. Klik **Isi data awal Nura**. Bila ruang/trainer Nura sudah dibuat manual, data itu dipakai, tidak digandakan, dan Ruang 2 ditandai cadangan.
 2. Pada kelas reguler, isi **Mata pelajaran bergiliran**, lalu kosongkan mapel & pilih trainer *Otomatis* pada pola mingguannya.
 3. Bila ingin ruang langsung disusun ulang, klik **Buat / perbarui jadwal → Rotasi ulang ruang**.
+
+**Versi 1.15.0**: [tampilan dan server terpisah sepenuhnya](#tampilan-di-github-pages), dan aplikasi [jauh lebih cepat menanggapi](#agar-cepat-menanggapi).
+- **Server hanya `Kode.gs`.** `Index.html` tidak lagi ada di Apps Script. Alamat `script.google.com/…/exec` yang dibuka di browser kini menampilkan tombol menuju LMS di GitHub; pengguna yang selama ini membuka LMS lewat alamat itu perlu login sekali lagi di sana.
+- **Menu terbuka seketika.** Isi menu utama disiapkan lebih dulu di latar belakang dan disimpan sementara di perangkat, lalu dicocokkan dengan server setiap kali dibuka.
+- **Masuk, membuka LMS, dan menyimpan cukup satu permintaan ke server.** Sebelumnya tiga permintaan atau lebih yang saling menunggu.
+- **Unduhan pertama siswa ±120 KB**, sebelumnya ±340 KB. Bagian trainer, admin, dan pembaca file soal hanya diunduh oleh yang memakainya.
+- **Tanpa koneksi**, halaman yang pernah dibuka tetap tampil dengan data terakhir beserta waktunya. Mengerjakan evaluasi dan menyimpan tetap membutuhkan koneksi.
+- **Pembaruan tampilan dipasang di latar belakang** dan dipakai pada saat yang tidak mengganggu: tidak pernah di tengah ujian atau pengisian formulir.
+
+Server dan tampilan diperbarui otomatis bila [pembaruan otomatis](#pembaruan-otomatis-sekali-atur-bisa-dari-hp) sudah diatur. Bila belum, tempel ulang `Kode.gs`; sampai saat itu LMS tetap berjalan, hanya belum secepat seharusnya. Tidak ada izin baru dan tidak ada perubahan data. Aplikasi Android tidak perlu dipasang ulang.
 
 **Versi 1.14.0**: pembaca soal membedakan [pilihan ganda, PG kompleks, Benar/Salah, isian singkat, dan esai](#bentuk-soal-yang-dikenali), lalu setiap soal mengikuti bentuknya di editor, layar siswa, kunci, dan penilaian.
 - **Ringkasan bentuk soal** setelah file dibaca, dan **Bentuk** setiap soal dapat diganti tanpa mengetik ulang isinya: kunci dan baris pilihan yang masih menyatu dengan pertanyaan ikut dipindahkan.
@@ -658,9 +682,9 @@ Bila [pembaruan otomatis](#pembaruan-otomatis-sekali-atur-bisa-dari-hp) aktif, i
 
 ---
 
-## Menjalankan tampilan dari GitHub Pages (opsional)
+## Tampilan di GitHub Pages
 
-Selain dibuka lewat URL Apps Script, tampilan LMS dapat diterbitkan di **GitHub Pages**, mis. `https://nuraeducation.github.io/lms/`. Halaman di GitHub hanya berisi tampilan (HTML/CSS/JavaScript). Login, data, file, jadwal, dan pengingat WhatsApp tetap diproses oleh Apps Script dan disimpan di Google Sheets/Drive.
+LMS dibuka dari **GitHub Pages**: `https://nuraeducation.github.io/lms/`. Halaman di GitHub hanya berisi tampilan (HTML/CSS/JavaScript). Login, data, file, jadwal, dan pengingat WhatsApp diproses oleh `Kode.gs` di Apps Script dan disimpan di Google Sheets/Drive.
 
 ```
 Siswa / trainer / admin ──▶ nuraeducation.github.io/lms (tampilan)
@@ -669,11 +693,24 @@ Siswa / trainer / admin ──▶ nuraeducation.github.io/lms (tampilan)
                      script.google.com/…/exec (server Apps Script) ──▶ Google Sheets & Drive
 ```
 
-Keuntungannya: alamat lebih rapi, tanpa bilah peringatan Google di atas halaman (pada akun Gmail biasa), dapat dipasang di layar utama HP sebagai aplikasi **Nura LMS**, dan dapat memakai domain sendiri. URL Apps Script lama tetap berfungsi, jadi keduanya bisa dipakai bersamaan.
+Keuntungannya: halaman terbuka cepat dari GitHub (atau dari simpanan perangkat), alamat lebih rapi tanpa bilah peringatan Google, dapat dipasang di layar utama HP sebagai aplikasi **Nura LMS**, dan dapat memakai domain sendiri. Alamat Apps Script (`…/exec`) hanya untuk pertukaran data; bila dibuka di browser, ia menampilkan tombol menuju alamat GitHub Pages yang tertulis di [`pages/alamat-tampilan.txt`](pages/alamat-tampilan.txt).
+
+### Agar cepat menanggapi
+
+Satu panggilan ke Apps Script memakan sekitar 1–1,5 detik, berapa pun isinya. Karena itu tampilan diatur agar sesedikit mungkin menunggu:
+
+- **Digabung.** Data yang diminta pada saat yang sama dikirim sebagai satu permintaan. Saat menyimpan, data halaman yang tampil sesudahnya ikut dibawa pulang.
+- **Disiapkan.** Setelah halaman pertama tampil, isi menu utama diambil sekaligus di latar belakang. Tidak dilakukan bila HP memakai mode hemat data atau sinyal 2G.
+- **Tampil dulu, lalu dicocokkan.** Halaman yang pernah dibuka langsung terisi, kemudian ditanyakan lagi ke server. Bila isinya berubah, halaman berganti sendiri; bila sedang Anda pakai, muncul tombol **Ada data baru**.
+- **Dibuka dari perangkat.** Aplikasinya sendiri tersimpan di HP, jadi terbuka tanpa menunggu jaringan. Rilis baru diunduh di latar belakang.
+
+Yang disimpan di perangkat: nama & peran pengguna, info LMS, dan isi menu utama (siswa: beranda, materi, evaluasi, nilai, jadwal, PTS; trainer: beranda, materi, evaluasi, jadwal; admin: beranda), paling lama 7 hari; beranda, jadwal, dan PTS hanya pada hari yang sama. Isi soal, daftar pengguna, hasil evaluasi, dan pengaturan tidak ikut disimpan. Semuanya dihapus saat pengguna keluar atau sesinya berakhir, jadi **di perangkat yang dipakai bergantian, selalu keluar dari akun**.
+
+Kecepatan sebenarnya dapat diukur kapan saja: **Actions → Ukur kecepatan LMS → Run workflow**. Admin juga melihat lama jawaban server terakhir di **Pengaturan & Otomasi → Versi**.
 
 ### Langkah penerbitan
 
-1. **Server versi 1.3 aktif di Google.** Tempel `dist/Kode.gs` dan `dist/Index.html` terbaru ke editor Apps Script, lalu **Terapkan → Kelola penerapan → ✏️ → Versi: Versi baru → Terapkan**. Pastikan *Siapa yang memiliki akses* = **Siapa saja (Anyone)**. Salin **URL aplikasi web** yang berakhiran `/exec` (bukan URL editor dan bukan `/dev`).
+1. **Server aktif di Google** ([langkah 1–4](#cara-memasang-tanpa-coding)). Pastikan *Siapa yang memiliki akses* = **Siapa saja (Anyone)**. Salin **URL aplikasi web** yang berakhiran `/exec` (bukan URL editor dan bukan `/dev`).
 2. **Aktifkan Pages.** Di GitHub, buka repositori → **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 3. **Isi alamat server.** **Settings → Secrets and variables → Actions → tab Variables → New repository variable**. *Name*: `NURA_API_URL`. *Value*: URL `/exec` dari langkah 1. Gunakan *Variable*, bukan *Secret*: URL ini memang tampil di halaman publik dan bukan rahasia, karena setiap aksi tetap membutuhkan login.
 4. **Terbitkan.** **Actions → Terbitkan Nura LMS ke GitHub Pages → Run workflow** pada cabang utama. Setelah selesai (±1 menit), tautan halaman tampil di ringkasan alur kerja. Berikutnya, setiap perubahan di folder `google-apps-script/` pada cabang utama diterbitkan otomatis. Alur kerja menjalankan tes server lebih dulu; bila tes gagal, halaman lama tetap tayang.
@@ -684,21 +721,21 @@ Keuntungannya: alamat lebih rapi, tanpa bilah peringatan Google di atas halaman 
 - **Repositori ini publik.** Siapa pun dapat melihat isinya. Jangan pernah meng-commit data siswa, kata sandi, token WhatsApp, atau file `.clasp.json`. Data tetap di Spreadsheet, dan token WhatsApp tetap di *Script Properties*. GitHub Pages gratis hanya untuk repositori publik (repositori privat membutuhkan GitHub Pro/Team).
 - **URL server berubah bila membuat "Penerapan baru".** Untuk pembaruan, selalu pakai **Kelola penerapan → ✏️ → Versi baru** agar URL tetap. Bila URL terlanjur berubah, cara termudah: buka file [`google-apps-script/pages/alamat-server.txt`](pages/alamat-server.txt) di GitHub, klik ✏️, tempel URL `/exec` yang baru di baris tersendiri, lalu **Commit changes**. Alamat di file ini mengalahkan variabel `NURA_API_URL`, dan GitHub Pages terbit ulang otomatis. Cara lain: perbarui variabel `NURA_API_URL` lalu jalankan ulang alur kerja.
 - **Akses harus "Siapa saja".** Opsi *Siapa saja yang memiliki akun Google* atau *Siapa saja di domain* (sering dibatasi pada Google Workspace for Education) tidak dapat dipakai untuk GitHub Pages, karena halaman memanggil server tanpa login Google.
-- **Tampilan GitHub Pages selalu versi terbaru, server belum tentu.** Halaman di GitHub Pages diperbarui otomatis setiap ada kode baru. Server Apps Script ikut otomatis bila [pembaruan otomatis](#pembaruan-otomatis-sekali-atur-bisa-dari-hp) sudah diatur; bila belum, server baru berubah setelah admin menempel `Kode.gs` & `Index.html` terbaru **dan** memilih **Kelola penerapan → ✏️ → Versi baru → Terapkan**. Menyimpan kode di editor saja belum cukup. Selama server tertinggal sampai ada fitur yang terganggu, admin dan trainer melihat peringatan kuning *Server LMS masih versi …* beserta daftar fitur yang belum berfungsi. Contoh gejala: **"Soal 1: tipe tidak valid"** saat menyimpan soal isian singkat, PG kompleks, atau benar/salah, artinya server masih versi 1.7 atau lebih lama.
+- **Tampilan GitHub Pages selalu versi terbaru, server belum tentu.** Halaman di GitHub Pages diperbarui otomatis setiap ada kode baru. Server Apps Script ikut otomatis bila [pembaruan otomatis](#pembaruan-otomatis-sekali-atur-bisa-dari-hp) sudah diatur; bila belum, server baru berubah setelah admin menempel `Kode.gs` terbaru **dan** memilih **Kelola penerapan → ✏️ → Versi baru → Terapkan**. Menyimpan kode di editor saja belum cukup. Selama server tertinggal sampai ada fitur yang terganggu, admin dan trainer melihat peringatan kuning *Server LMS masih versi …* beserta daftar fitur yang belum berfungsi. Contoh gejala: **"Soal 1: tipe tidak valid"** saat menyimpan soal isian singkat, PG kompleks, atau benar/salah, artinya server masih versi 1.7 atau lebih lama.
 - **Peringatan versi server tetap muncul setelah memperbarui?** Buka menu Spreadsheet **Nura LMS → Cek versi server** (atau di editor Apps Script pilih fungsi **`cekVersi`** lalu klik **Jalankan**). Sejak versi 1.10.2 menu ini menampilkan dua hal:
-  1. **Kode tersimpan**: versi kode di editor. Bila masih ada **kode lama di file lain** (mis. `Code.gs`) yang menimpa kode baru, sisakan hanya `Kode.gs` dan `Index.html`.
+  1. **Kode tersimpan**: versi kode di editor. Bila masih ada **kode lama di file lain** (mis. `Code.gs`) yang menimpa kode baru, sisakan hanya `Kode.gs`.
   2. **Versi yang diterapkan** di alamat server yang dipakai GitHub Pages & aplikasi HP (`pages/alamat-server.txt`). Bila tanda ❌, kode sudah disimpan tetapi **belum diterapkan**: **Terapkan → Kelola penerapan** → pilih penerapan dengan ID berakhiran yang disebut → **✏️ → Versi baru → Terapkan**. Menyimpan kode saja tidak mengubah server.
 
   Versi sebelum 1.10.2 hanya memeriksa kode tersimpan, jadi tanda ✅ di sana belum berarti server sudah diperbarui.
-- **Login terpisah per alamat.** Sesi login disimpan di browser per alamat situs, jadi login di GitHub Pages tidak sama dengan login di URL Apps Script.
-- **Bila muncul "Gagal terhubung ke server"**: periksa koneksi internet, pastikan akses penerapan *Siapa saja*, dan pastikan versi yang diterapkan sudah 1.3 (memiliki fungsi `doPost`). Bila muncul "Alamat server belum diatur", isi variabel `NURA_API_URL` (langkah 3).
+- **Login terpisah per alamat & perangkat.** Sesi login disimpan di browser untuk satu alamat situs. Bila alamat tampilan berganti, mis. ke domain sendiri, pengguna login sekali lagi.
+- **Bila muncul "Gagal terhubung ke server"**: periksa koneksi internet, dan pastikan akses penerapan *Siapa saja*. Bila muncul "Alamat server belum diatur", isi variabel `NURA_API_URL` (langkah 3).
 - **Domain sendiri (opsional).** Domain harus **sudah dibeli** lebih dulu. Selama kolom *Custom domain* berisi domain yang DNS-nya belum benar, alamat `nuraeducation.github.io/lms/` dialihkan ke domain itu sehingga LMS tidak bisa dibuka. Bila belum punya domain, kosongkan kolom tersebut (**Remove**). Langkahnya:
   1. Di pengelola DNS domain, buat rekaman `CNAME` dengan nama `lms` dan nilai `nuraeducation.github.io` (untuk subdomain, mis. `lms.nuraeducation.id`, cara yang disarankan). Untuk domain utama tanpa subdomain, buat 4 rekaman `A` ke `185.199.108.153`, `185.199.109.153`, `185.199.110.153`, `185.199.111.153`.
   2. **Settings → Pages → Custom domain** → isi `lms.nuraeducation.id` → **Save**. Tunggu sampai muncul *DNS check successful* (beberapa menit hingga 24 jam), lalu centang **Enforce HTTPS**.
-  3. LMS kini terbuka di `https://lms.nuraeducation.id/` (tanpa `/lms/`). Pengguna perlu login ulang sekali di alamat baru. Apps Script dan `NURA_API_URL` tidak perlu diubah.
+  3. LMS kini terbuka di `https://lms.nuraeducation.id/` (tanpa `/lms/`). Pengguna perlu login ulang sekali di alamat baru. Tulis alamat baru itu di [`pages/alamat-tampilan.txt`](pages/alamat-tampilan.txt) agar alamat Apps Script mengantar ke sana; `NURA_API_URL` tidak perlu diubah.
   4. Disarankan: verifikasi domain di **foto profil → Settings → Pages → Add a domain** (menambah satu rekaman `TXT`) agar domain tidak dapat dipakai akun GitHub lain.
 - **Otomasi tidak terpengaruh.** Pemicu jadwal mingguan, pemeliharaan harian, dan pengingat WhatsApp tetap berjalan di Apps Script.
-- **Salinan tampilan untuk luring.** Browser menyimpan salinan tampilan (bukan data) agar ikon di layar utama tetap terbuka saat tidak ada koneksi. Halaman selalu diambil ulang dari GitHub bila ada internet, jadi pembaruan langsung tampil.
+- **Pembaruan tampilan.** Perangkat membuka LMS dari salinan tersimpan, memeriksa rilis baru setiap kali dibuka, mengunduhnya di latar belakang, lalu memuat ulang sendiri (sekali per rilis) saat tidak ada isian atau ujian yang berjalan. Bila pengguna masih melihat tampilan lama, cukup tutup lalu buka lagi LMS.
 
 Menyusun halaman secara lokal (hasilnya di `pages/dist/`, tidak di-commit):
 
@@ -716,7 +753,7 @@ Aplikasi **Nura LMS** untuk HP Android (6.0 ke atas, ±0,2 MB) membuka tampilan 
 - **Tetap masuk.** Sesi login tersimpan di aplikasi, terpisah dari browser, jadi pengguna cukup login sekali di aplikasi.
 - **Unggah file & foto.** Tombol pilih file membuka penyimpanan HP. Di Android 10 ke atas tersedia juga pilihan **Kamera**, dan fotonya disimpan di *Galeri › Pictures › Nura LMS*.
 - **Tautan luar.** Google Drive, YouTube, WhatsApp, telepon, dan situs lain dibuka di aplikasinya masing-masing. Hanya halaman LMS yang dibuka di dalam aplikasi.
-- **Tombol kembali** kembali ke halaman sebelumnya dan keluar dari video layar penuh. Bila koneksi terputus, tampil layar **Tidak dapat terhubung** dengan tombol **Coba lagi**.
+- **Tombol kembali** kembali ke halaman sebelumnya dan keluar dari video layar penuh. Bila koneksi terputus, LMS tetap terbuka dengan data terakhir. Layar **Tidak dapat terhubung** dengan tombol **Coba lagi** hanya tampil bila LMS belum pernah dibuka di HP itu.
 - **Notifikasi di HP:** pesan dari trainer & admin serta pengingat les langsung muncul di bilah notifikasi walau aplikasi ditutup (aplikasi 1.6.0 ke atas), berbunyi, bergetar, dan tampil di atas layar. Pengingat les punya kanal notifikasi sendiri. Pesan juga diperiksa sekitar setiap 10 menit sebagai cadangan. Menu Notifikasi menampilkan daftar periksa beserta tombol ujinya. Lihat [Notifikasi di HP](#notifikasi-di-hp) dan [Bunyi notifikasi](#bunyi-notifikasi).
 
 ### Memasang di HP
@@ -782,7 +819,7 @@ Ada dua cara memakai Nura LMS di iPhone. Keduanya membuka LMS yang sama dengan d
 1. Di iPhone, buka `https://nuraeducation.github.io/lms/` di **Safari**. Di halaman masuk, ketuk **Pasang di iPhone** untuk melihat panduan singkat.
 2. Ketuk tombol **Bagikan** (kotak dengan panah ke atas). Di iOS 26, ketuk **•••** lebih dulu, lalu **Bagikan**.
 3. Pilih **Tambahkan ke Layar Utama**. Bila ada pilihan **Buka sebagai Apl Web**, biarkan aktif. Lalu ketuk **Tambah**.
-4. Buka **Nura LMS** dari ikon di layar utama dan login sekali. Selanjutnya LMS tampil layar penuh tanpa bilah alamat. Bila tidak ada koneksi, tampil pesan **Tidak ada koneksi internet** dengan tombol **Coba lagi**.
+4. Buka **Nura LMS** dari ikon di layar utama dan login sekali. Selanjutnya LMS tampil layar penuh tanpa bilah alamat. Bila tidak ada koneksi, LMS tetap terbuka dengan data terakhir.
 5. Agar pesan baru & pengingat les muncul walaupun LMS ditutup (iOS 16.4 ke atas): buka **Notifikasi → Aktifkan notifikasi push → Izinkan**, lalu coba **Kirim uji**. Lihat [Notifikasi push](#notifikasi-push-iphone-komputer--browser).
 
 Pembaruan LMS tampil otomatis. Sesi login di ikon layar utama terpisah dari Safari, jadi pengguna perlu login sekali di sana.
@@ -818,16 +855,16 @@ cd ios && xcodegen generate && open NuraLMS.xcodeproj
 ## Struktur proyek
 
 ```
-src/
+src/                SERVER (Apps Script), disusun menjadi satu file dist/Kode.gs
   00_Config.js      skema tabel, pengaturan bawaan
   01_Util.js        validasi, hash sandi, waktu
   02_Logic.js       logika murni: rotasi ruang, deteksi bentrok, penilaian, statistik
   03_Db.js          akses Google Sheets (cache, perlindungan teks & rumus)
   04_Auth.js        login, sesi, ganti sandi
-  05_Api.js         pintu masuk tunggal api() + hak akses per peran
+  05_Api.js         pintu masuk tunggal api() + hak akses per peran; permintaan gabungan ("banyak", "lalu")
   06_ApiSiswa.js    07_ApiTrainer.js    08_ApiAdmin.js
   09_Otomasi.js     penjadwalan, pemeliharaan, pemicu waktu
-  10_Main.js        doGet, doPost (untuk GitHub Pages), setup, menu Spreadsheet
+  10_Main.js        doPost (permintaan dari tampilan), doGet (tombol menuju GitHub Pages), setup, menu Spreadsheet
   11_WhatsApp.js    antrean pesan, pengingat H-1/hari-H, kabar perubahan, gateway Fonnte/webhook
   12_DataAwal.js    data awal Nura Education (trainer, ruang utama/cadangan, pengampu)
   13_Pts.js         request Private Tutoring Session (siswa mengajukan, admin menjadwalkan/menolak)
@@ -837,30 +874,40 @@ src/
   17_UnggahBertahap.js unggahan file tanpa batas ukuran: potongan 8 MB langsung ke Google Drive (resumable upload)
   18_Push.js        notifikasi push (Web Push): kunci VAPID & tanda tangan ES256 (P-256) di Apps Script, langganan per perangkat, pengiriman
   19_PushEnkripsi.js enkripsi isi push untuk setiap perangkat (RFC 8291: ECDH P-256, HKDF, AES-128-GCM)
-  ImporSoal.html    pembaca file soal di browser (Word .docx, Excel, CSV, teks) & pengurai soal otomatis, templat Word
-  BacaPdf.html      pembaca PDF di browser (pdf.js): baris, kolom, rumus, tabel, warna, potongan gambar
-  BacaDoc.html      pembaca Word lama (.doc) di browser
-  TeksKaya.html     tampilan isi soal: rumus (KaTeX), pangkat/indeks, tabel, [GAMBAR]
-  EditorSoal.html   kartu soal di editor: alat rumus & gambar, potong dari file asli, isi kunci sekaligus, tampilan siswa
-  Index.html, Styles.html, Logo.html, App.html, ViewsSiswa.html, ViewsTrainer.html, ViewsAdmin.html
-tools/build.mjs     menyusun dist/ (versi salin-tempel)
+web/                TAMPILAN (GitHub Pages), ES5 agar tetap berjalan di HP lama
+  index.html        rangka halaman & layar pembuka           Styles.css   seluruh gaya
+  Data.js           jalur ke server: menggabung permintaan, simpanan di perangkat, persiapan menu
+  App.js            login, menu, riwayat halaman, dialog, notifikasi, pemasangan rilis baru
+  TeksKaya.js       tampilan isi soal: rumus (KaTeX), pangkat/indeks, tabel, [GAMBAR]
+  ViewsSiswa.js     halaman siswa & layar ujian              Logo.js      logo (hasil tools/buat-logo.mjs)
+  ViewsTrainer.js, JenisFile.js   halaman trainer            ViewsAdmin.js   halaman admin
+  ImporSoal.js      pembaca file soal di browser (Word .docx, Excel, CSV, teks) & pengurai soal otomatis, templat Word
+  BacaPdf.js        pembaca PDF di browser (pdf.js): baris, kolom, rumus, tabel, warna, potongan gambar
+  BacaDoc.js        pembaca Word lama (.doc) di browser
+  EditorSoal.js     kartu soal di editor: alat rumus & gambar, potong dari file asli, isi kunci sekaligus, tampilan siswa
+tools/build.mjs     menyusun dist/ (Kode.gs untuk Apps Script)
+tools/halaman.mjs   susunan bagian tampilan: inti (semua orang), trainer, admin, soal (diunduh saat dibutuhkan)
 pasang.sh           pengaturan awal pembaruan otomatis (dijalankan sekali di Google Cloud Shell)
 tools/siapkan-otomatis.mjs langkah-langkah pengaturan awal: izin Google (clasp), pilih proyek, perbarui server, secret GitHub
 tools/pasang-server.mjs memperbarui server lewat Apps Script API: cadangan, versi baru di alamat yang sama, pemeriksaan, pengembalian
 tools/build-sim.mjs menyusun sim/dist/index.html (simulasi di browser)
-tools/build-pages.mjs menyusun pages/dist/ (tampilan GitHub Pages; alamat server dari NURA_API_URL)
+tools/build-pages.mjs menyusun pages/dist/ (situs GitHub Pages; alamat server dari pages/alamat-server.txt atau NURA_API_URL)
+tools/cek-server.mjs memeriksa versi & akses server; tools/ukur-kecepatan.mjs mengukur waktu jawab server dan muat halaman
 assets/             logo asli Nura Education (sumber semua turunan logo)
-tools/buat-logo.mjs membuat src/Logo.html, ikon GitHub Pages, ikon aplikasi Android & iPhone dari logo asli (jalankan bila logo berganti)
+tools/buat-logo.mjs membuat web/Logo.js, ikon GitHub Pages, ikon aplikasi Android & iPhone dari logo asli (jalankan bila logo berganti)
 pages/static/       favicon & ikon aplikasi untuk GitHub Pages (hasil tools/buat-logo.mjs)
 pages/izin.html     membuka izin Google untuk pasang.sh dari tautan pendek di terminal, terbit sebagai izin.html
-pages/kode.html     halaman menyalin Kode.gs/Index.html dari HP (pembaruan manual), terbit sebagai kode.html
+pages/kode.html     halaman menyalin Kode.gs dari HP (pembaruan manual), terbit sebagai kode.html
+pages/alamat-server.txt, pages/alamat-tampilan.txt   alamat /exec Apps Script dan alamat GitHub Pages
 pages/pustaka/      pdf.js & KaTeX (sumber & lisensi: pages/pustaka/BACA-SAYA.md), diunduh browser hanya saat dibutuhkan
-pages/sw-push.js    penerima notifikasi push di service worker GitHub Pages (disisipkan ke sw.js oleh tools/build-pages.mjs)
+pages/sw.js         service worker: aplikasi dibuka dari simpanan perangkat, rilis baru dipasang di latar belakang
+pages/sw-push.js    penerima notifikasi push di service worker itu (disisipkan ke sw.js oleh tools/build-pages.mjs)
 android/            aplikasi Android (Java, WebView) yang membuka tampilan GitHub Pages; tes unit di app/src/test
 ios/                aplikasi iPhone (Swift, WKWebView; proyek XcodeGen project.yml); tes unit & uji tampilan
 ../.github/workflows/pages.yml    alur kerja penerbitan GitHub Pages (di root repositori)
 ../.github/workflows/server.yml   alur kerja pembaruan server Apps Script (butuh secret NURA_APPS_SCRIPT)
 ../.github/workflows/android.yml  alur kerja rilis aplikasi Android: APK & AAB di GitHub Releases
+../.github/workflows/kecepatan.yml alur kerja pengukuran kecepatan server & halaman
 ../.github/workflows/ios.yml      alur kerja aplikasi iPhone: uji di simulator, unggah ke TestFlight bila akun Apple terhubung
 sim/                tiruan Google untuk browser, worker server, data simulasi Nura, panel simulasi
 tests/              harness Google tiruan, tes logika, API, bundel, dan E2E Playwright; contoh file soal di tests/berkas/
@@ -875,13 +922,13 @@ npm run build:sim  # simulasi satu file: sim/dist/index.html (server berjalan di
 npm run build:pages  # tampilan GitHub Pages di pages/dist/ (isi NURA_API_URL lebih dulu)
 ```
 
-Pratinjau lokal menjalankan kode server yang sama di atas tiruan Google Sheets/Drive. Akun contoh: `admin/admin123`, `rina/trainer123`, `ahmad/siswa123`.
+Pratinjau lokal menyajikan situs GitHub Pages yang sama dan menjalankan kode server di atas tiruan Google Sheets/Drive. Akun contoh: `admin/admin123`, `rina/trainer123`, `ahmad/siswa123`.
 
 ---
 
 ## Keamanan & batasan yang perlu diketahui
 
-- **Akses fungsi**: semua fungsi internal bersifat privat (diakhiri `_`), sehingga browser hanya dapat memanggil `api()`, atau `doPost` untuk tampilan GitHub Pages yang meneruskan ke `api()` yang sama. Setiap aksi di `api()` memeriksa sesi dan peran. Fungsi `setup` dan menu hanya dapat dijalankan pemilik/editor Spreadsheet.
+- **Akses fungsi**: semua fungsi internal bersifat privat (diakhiri `_`), sehingga dari luar hanya `doPost` yang dapat dipakai, dan ia meneruskan ke satu pintu masuk `api()`. Setiap aksi di `api()` memeriksa sesi dan peran, termasuk setiap bagian dari permintaan gabungan. Fungsi `setup` dan menu hanya dapat dijalankan pemilik/editor Spreadsheet.
 - **Pembaruan otomatis** (opsional) memakai izin Google yang disimpan sebagai secret GitHub, terbatas pada proyek Apps Script. Siapa pun yang boleh mengubah kode di repositori dapat mengubah server; lihat [cara mencabutnya](#pembaruan-otomatis-sekali-atur-bisa-dari-hp).
 - **Kata sandi** disimpan sebagai hash SHA-256 berulang dengan garam per pengguna. Percobaan login dibatasi 6 kali per 10 menit per username. Sesi berlaku 14 hari dan diakhiri saat kata sandi diganti atau akun dinonaktifkan.
 - **Database Spreadsheet**: jangan bagikan Spreadsheet ke siswa. Bagikan hanya ke staf yang boleh mengubah data secara manual.
@@ -894,5 +941,5 @@ Pratinjau lokal menjalankan kode server yang sama di atas tiruan Google Sheets/D
 - **Notifikasi** disimpan di tab *Notifikasi* (satu baris per pesan) dan *NotifDibaca* (kapan terakhir tiap pengguna membuka menu Notifikasi). Penerima ditentukan saat pesan dibaca, jadi siswa yang pindah kelas langsung mengikuti notifikasi kelas barunya. Aplikasi Android menyimpan token sesi dan kunci pembuka push di penyimpanan pribadi aplikasi, dan menghapusnya saat pengguna keluar. Isi notifikasi tampil di layar kunci HP sesuai setelan HP masing-masing, jadi jangan kirim data rahasia lewat notifikasi.
 - **Notifikasi push**: server mengirim push lewat layanan push Apple, Google, Mozilla, dan Microsoft ke alamat langganan yang tercatat di tab *LanggananPush*. Isi pesan dienkripsi dengan kunci perangkat penerima (RFC 8291), jadi layanan itu tidak dapat membacanya. Server hanya mau mengirim ke alamat layanan push resmi tersebut. Kunci privat VAPID disimpan di *Properti skrip* (`PUSH_VAPID`), tidak di Spreadsheet atau repositori; bila terhapus, server membuat kunci baru dan setiap perangkat perlu mengaktifkan ulang notifikasi push. Untuk push tanpa isi, browser & iPhone menyimpan token sesinya di penyimpanan browser (IndexedDB) situs GitHub Pages; token itu dihapus saat pengguna keluar atau mematikan notifikasi push.
 - **Akun Google Workspace for Education** kadang membatasi opsi "Anyone" menjadi "Siapa saja di domain". Hubungi admin Workspace bila siswa tidak bisa membuka tautan.
-- **Tampilan GitHub Pages**: token sesi disimpan di browser (bukan cookie) dan dikirim di badan permintaan, sehingga situs lain tidak dapat menumpang sesi pengguna. Halaman memakai *Content Security Policy* yang hanya mengizinkan koneksi ke situs itu sendiri, `script.google.com`, dan `script.googleusercontent.com`.
+- **Tampilan GitHub Pages**: token sesi dan [isi terakhir menu utama](#agar-cepat-menanggapi) disimpan di browser (bukan cookie) dan dihapus saat pengguna keluar. Token dikirim di badan permintaan, sehingga situs lain tidak dapat menumpang sesi pengguna. Halaman memakai *Content Security Policy* yang hanya mengizinkan koneksi ke situs itu sendiri, `script.google.com`, dan `script.googleusercontent.com`.
 - **Lupa kata sandi**: admin mengatur ulang sandi trainer/siswa dari menu Pengguna (aplikasi tidak mengirim email). Bila **admin** sendiri lupa sandinya, buka Spreadsheet database dengan akun Google pemilik/editor, lalu pilih menu **Nura LMS → Atur ulang sandi admin**. Kata sandi sementara baru tampil di kotak dialog (wajib diganti saat login), sesi lama akun itu diakhiri, dan blokir percobaan login dibuka. Menu **Siapkan / perbaiki database** tidak mengubah sandi admin yang sudah ada.

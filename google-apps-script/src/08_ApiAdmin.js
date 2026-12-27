@@ -689,7 +689,7 @@ function adminJadwalBuat_(ctx) {
 // ---------------------------------------------------------------------------
 
 function adminPengaturan_() {
-  var info = { spreadsheetUrl: '', folderUrl: '', appUrl: '' };
+  var info = { spreadsheetUrl: '', folderUrl: '', appUrl: ALAMAT_TAMPILAN_ };
   try {
     info.spreadsheetUrl = dbSpreadsheet_().getUrl();
   } catch (e) {
@@ -697,11 +697,6 @@ function adminPengaturan_() {
   }
   try {
     info.folderUrl = folderAplikasi_().getUrl();
-  } catch (e) {
-    // abaikan
-  }
-  try {
-    info.appUrl = ScriptApp.getService().getUrl() || '';
   } catch (e) {
     // abaikan
   }

@@ -53,13 +53,12 @@ function authLogin_(payload) {
 /** Kembalikan pengguna aktif pemilik token, atau null. */
 function authPengguna_(token) {
   if (!token || typeof token !== 'string' || token.length < 32) return null;
-  var cache = CacheService.getScriptCache();
-  var userId = cache.get('sesi:' + token);
+  var userId = dbAmbilCache_('sesi:' + token);
   if (!userId) {
     var sesi = dbCari_('Sesi', token);
     if (!sesi || !sesi.kedaluwarsa || new Date(sesi.kedaluwarsa).getTime() < Date.now()) return null;
     userId = sesi.userId;
-    cache.put('sesi:' + token, userId, APP.CACHE_SESI_DETIK);
+    CacheService.getScriptCache().put('sesi:' + token, userId, APP.CACHE_SESI_DETIK);
   }
   var u = dbCari_('Pengguna', userId);
   if (!u || !u.aktif) return null;

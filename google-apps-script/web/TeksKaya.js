@@ -1,4 +1,3 @@
-<script>
 /* ==========================================================================
  * TEKS SOAL: rumus, pangkat/indeks, tebal/miring, tabel, dan gambar di dalam teks
  * Aturan penulisannya sama dengan model CBT Try Out:
@@ -10,7 +9,7 @@
  * ========================================================================== */
 
 /** Folder pustaka (pdf.js, KaTeX) di situs LMS; halaman yang disajikan Apps Script mengambilnya dari situs yang sama. */
-var ALAMAT_PUSTAKA = window.NURA_PUSTAKA !== undefined ? window.NURA_PUSTAKA : (window.NURA_CONFIG ? '' : 'https://nuraeducation.github.io/lms/') + 'pustaka/';
+var ALAMAT_PUSTAKA = window.NURA_PUSTAKA !== undefined ? window.NURA_PUSTAKA : 'pustaka/';
 
 /* ---------------------------------------------------------------- Rumus */
 var janjiKatex = null;
@@ -379,4 +378,3 @@ function isiSoal(q, opts) {
   var lamp = q.lampiran && q.lampiran.fileId && jenisFile(q.lampiran) !== 'gambar' ? '<div class="lamp-soal">' + (opts.ujian ? lampiranUjianHtml(q.lampiran) : lampiranHtml(q.lampiran, { pratinjau: true })) + '</div>' : '';
   return { tanya: '<div class="teks-soal pre">' + tanya + '</div>' + (sisa ? '<div class="gambar-soal">' + sisa + '</div>' : '') + lamp, opsi: opsi, pembahasan: bahas };
 }
-</script>

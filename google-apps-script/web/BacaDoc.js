@@ -1,4 +1,3 @@
-<script>
 /* ==========================================================================
  * PEMBACA WORD LAMA (.doc) & RUMUS EQUATION EDITOR / MATHTYPE
  * File .doc (Word 97–2003) dibaca langsung di peramban: isinya disusun ulang menjadi dokumen .docx di memori
@@ -1118,4 +1117,3 @@ function docKeDocx(ole) {
   if (bentukLain) zip['nura/bentuk'] = { metode: 0, data: enk.encode(String(bentukLain)) };
   return zip;
 }
-</script>

@@ -1,7 +1,7 @@
 /**
  * Membuat semua turunan logo Nura Education dari assets/logo-nura-education.webp:
- *   src/Logo.html          — LOGO_IKON (lambang tanpa tulisan) & LOGO_PENUH (dengan tulisan) sebagai data URI PNG,
- *                            disematkan di halaman (bekerja di Apps Script maupun GitHub Pages tanpa file terpisah)
+ *   web/Logo.js            — LOGO_IKON (lambang tanpa tulisan) & LOGO_PENUH (dengan tulisan) sebagai data URI PNG,
+ *                            menjadi berkas PNG di GitHub Pages dan tersemat di simulasi satu berkas
  *   pages/static/*.png     — favicon & ikon aplikasi untuk GitHub Pages (Android, iPhone, desktop)
  *   android/app/src/main/res/{mipmap-*,drawable-nodpi}/*.png — ikon peluncur & logo aplikasi Android
  *   ios/NuraLMS/Assets.xcassets/{AppIcon.appiconset,Logo.imageset}/*.png — ikon & logo aplikasi iPhone
@@ -87,12 +87,11 @@ const ikonHalaman = await png(await tempatkan(120, 120));
 const penuhHalaman = await png(sharp(penuh).resize({ width: 360 }));
 const uri = (b) => "data:image/png;base64," + b.toString("base64");
 fs.writeFileSync(
-  path.join(root, "src/Logo.html"),
-  "<script>\n" +
-    "  // Dibuat oleh tools/buat-logo.mjs dari assets/logo-nura-education.webp — jangan diedit langsung.\n" +
-    `  var LOGO_IKON = '${uri(ikonHalaman)}';\n` +
-    `  var LOGO_PENUH = '${uri(penuhHalaman)}';\n` +
-    "</script>\n",
+  path.join(root, "web/Logo.js"),
+  "// Dibuat oleh tools/buat-logo.mjs dari assets/logo-nura-education.webp — jangan diedit langsung.\n" +
+    "// Di situs GitHub Pages kedua gambar ini menjadi berkas PNG tersendiri (tools/build-pages.mjs).\n" +
+    `var LOGO_IKON = '${uri(ikonHalaman)}';\n` +
+    `var LOGO_PENUH = '${uri(penuhHalaman)}';\n`,
 );
 
 // ------------------------------------------------------------------ Ikon GitHub Pages
@@ -182,7 +181,7 @@ for (const [akhiran, skala] of [["", 1], ["@2x", 2], ["@3x", 3]]) await tulisIos
 
 console.log(
   `lambang dinaikkan ${(OPTIS * condong * 100).toFixed(1)}% tingginya (pusat massa ${(condong * 100).toFixed(1)}% di bawah tengah)\n` +
-    `src/Logo.html (ikon ${(ikonHalaman.length / 1024).toFixed(1)} KB, penuh ${(penuhHalaman.length / 1024).toFixed(1)} KB)\n` +
+    `web/Logo.js (ikon ${(ikonHalaman.length / 1024).toFixed(1)} KB, penuh ${(penuhHalaman.length / 1024).toFixed(1)} KB)\n` +
     hasil.map((h) => "pages/static/" + h).join("\n") + "\n" +
     hasilAndroid.map((h) => "android/app/src/main/res/" + h).join("\n") + "\n" +
     hasilIos.map((h) => "ios/NuraLMS/Assets.xcassets/" + h).join("\n"),

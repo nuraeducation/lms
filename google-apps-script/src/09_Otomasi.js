@@ -19,6 +19,12 @@ var PEMICU_BERKALA = { fungsi: 'otomasiPengingat', lama: 'otomasiWhatsApp', meni
  */
 var PEMICU_TEPAT = { fungsi: 'otomasiTepatWaktu', prop: 'PEMICU_TEPAT', jendela: 25 * 60000, awal: 60000 };
 
+/** Pemicu saat Spreadsheet diubah langsung (lihat otomasiPerubahan). */
+var PEMICU_UBAH = 'otomasiPerubahan';
+
+/** Jam (waktu lembaga) cache tabel dijaga siap pakai; di luar itu hampir tidak ada yang membuka LMS (hemat kuota pemicu). */
+var JAM_HANGAT = { mulai: 5, selesai: 23 };
+
 function jumlahSiswaPerKelas_() {
   var out = {};
   dbSemua_('Pengguna').forEach(function (u) {
@@ -156,7 +162,10 @@ function bersihkanSesi_() {
 function pangkasLog_() {
   var sh = dbSheet_('Log');
   var lebih = sh.getLastRow() - 1 - APP.MAKS_BARIS_LOG;
-  if (lebih > 0) sh.deleteRows(2, lebih);
+  if (lebih > 0) {
+    sh.deleteRows(2, lebih);
+    dbSelesaiTulis_('Log', true);
+  }
   return Math.max(0, lebih);
 }
 
@@ -250,6 +259,8 @@ function otomasiPengingat() {
   try {
     var hasil = jalankanBerkala_(null);
     aturPemicuTepat_(Date.now());
+    var jam = Number(Utilities.formatDate(new Date(), zonaWaktu_(), 'HH'));
+    if (jam >= JAM_HANGAT.mulai && jam < JAM_HANGAT.selesai) dbHangatkanCache_();
     return hasil;
   } finally {
     dbReset_();
@@ -325,6 +336,7 @@ function pastikanPemicuBerkala_(paksa) {
     if (!paksa && cache.get(PEMICU_BERKALA.cache)) return true;
     var ada = pemicuBerkala_();
     if (ada === null) return false;
+    pastikanPemicuUbah_();
     var perlu = perluPemicuBerkala_();
     var rapi = ada.length === 1 && ada[0].getHandlerFunction() === PEMICU_BERKALA.fungsi;
     if (perlu && !rapi) aturPemicuBerkala_(true);
@@ -332,6 +344,21 @@ function pastikanPemicuBerkala_(paksa) {
     return perlu;
   } catch (e) {
     console.warn('Pemicu pengingat belum dapat dipasang: ' + (e && e.message ? e.message : e));
+    return false;
+  }
+}
+
+/**
+ * Pemicu saat Spreadsheet berubah: perubahan manual (termasuk menghapus baris) langsung terbaca aplikasi. Bila tidak dapat
+ * dipasang, perubahan seperti itu terbaca paling lambat 10 menit kemudian. Tidak pernah melempar galat.
+ */
+function pastikanPemicuUbah_() {
+  try {
+    var ada = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === PEMICU_UBAH; });
+    if (!ada) ScriptApp.newTrigger(PEMICU_UBAH).forSpreadsheet(dbSpreadsheet_().getId()).onChange().create();
+    return true;
+  } catch (e) {
+    console.warn('Pemicu perubahan Spreadsheet belum dapat dipasang: ' + (e && e.message ? e.message : e));
     return false;
   }
 }

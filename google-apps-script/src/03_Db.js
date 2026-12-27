@@ -1,17 +1,26 @@
 /**
  * Lapisan akses data di atas Google Sheets.
  * - Baris 1 setiap tab berisi nama kolom; urutan kolom boleh diubah atau ditambah kolom lain secara manual.
- * - Pembacaan di-cache per eksekusi dan (untuk permintaan baca) di CacheService selama 2 menit.
+ * - Pembacaan di-cache per eksekusi dan (untuk permintaan baca) di CacheService. Salinan di CacheService bernomor versi:
+ *   penulisan oleh aplikasi serta suntingan manual di Spreadsheet (onEdit & otomasiPerubahan) langsung membuatnya tidak
+ *   berlaku. Tiap 10 menit salinan itu dibaca ulang dari Sheets (dbHangatkanCache_), jadi tidak pernah lama tertinggal.
  * - Penulisan selalu membaca ulang dari sheet dan memverifikasi baris sebelum mengubahnya.
  */
 
-var DB = { ss: null, cache: {}, modeTulis: false, terkunci: false, tpBaru: [], tpBuang: [] };
+/**
+ * cache = tabel yang sudah dimuat di eksekusi ini; pra = isi CacheService yang sudah diambil sekaligus (dbPraBaca_);
+ * kotor = tabel yang ditulis selama kunci dipegang; tertulis = tabel yang ditulis di eksekusi ini.
+ */
+var DB = { ss: null, cache: {}, pra: {}, modeTulis: false, terkunci: false, kotor: {}, tertulis: {}, tpBaru: [], tpBuang: [] };
 
 function dbReset_() {
   DB.ss = null;
   DB.cache = {};
+  DB.pra = {};
   DB.modeTulis = false;
   DB.terkunci = false;
+  DB.kotor = {};
+  DB.tertulis = {};
   DB.tpBaru = [];
   DB.tpBuang = [];
 }
@@ -118,18 +127,155 @@ function dbDeserialisasi_(tabel, kolom, raw) {
 // Baca
 // ---------------------------------------------------------------------------
 
-function dbCacheKey_(tabel) {
-  var cache = CacheService.getScriptCache();
-  var versi = cache.get('v:' + tabel) || '0';
-  return 'tbl:' + tabel + ':' + versi;
+/*
+ * Salinan tabel di CacheService. Kunci 'v:<tabel>' = nomor versi yang berlaku; 'tbl:<tabel>' = 'versi|cara|jumlah|isi'.
+ * Salinan hanya dipakai bila versinya sama dengan versi yang berlaku. cara J = JSON apa adanya, G = dimampatkan (gzip);
+ * tabel besar dilanjutkan di 'tbl:<tabel>:1', 'tbl:<tabel>:2', dst.
+ */
+var CACHE_TABEL = {
+  MAKS_AKSARA: 90000, // per kunci (batas Google: 100 KB)
+  MAKS_POTONG: 8,
+  // Tabel besar yang baru saja berubah belum disimpan: biasanya segera berubah lagi (mis. Jawaban saat ujian).
+  JEDA_BESAR_MS: 20000,
+};
+
+/** Tabel yang dipakai halaman-halaman utama; salinannya dijaga tetap siap oleh dbHangatkanCache_. */
+var TABEL_HANGAT = ['Pengguna', 'Kelas', 'Ruang', 'PolaJadwal', 'Pertemuan', 'Presensi', 'Materi', 'Evaluasi', 'Soal', 'Jawaban', 'Pengaturan', 'Pengampu', 'PTS', 'Notifikasi', 'NotifDibaca'];
+
+/**
+ * Ambil salinan beberapa tabel dari CacheService dalam SATU panggilan (jauh lebih cepat daripada satu per satu).
+ * daftar: nama tabel, atau kunci cache lain apa adanya (mengandung titik dua), mis. 'sesi:…'.
+ */
+function dbPraBaca_(daftar) {
+  if (DB.modeTulis) return;
+  var kunci = [];
+  daftar.forEach(function (x) {
+    if (x.indexOf(':') >= 0) kunci.push(x);
+    else if (!DB.cache[x]) kunci.push('v:' + x, 'tbl:' + x);
+  });
+  kunci = unik_(kunci).filter(function (k) { return DB.pra[k] === undefined; });
+  if (!kunci.length) return;
+  try {
+    var ada = CacheService.getScriptCache().getAll(kunci) || {};
+    kunci.forEach(function (k) { DB.pra[k] = ada[k] || null; });
+  } catch (e) {
+    // cache tidak tersedia: dibaca satu per satu atau langsung dari Sheets
+  }
 }
 
-function dbBumpVersi_(tabel) {
+/** Isi satu kunci CacheService; memakai hasil dbPraBaca_ bila sudah diambil. */
+function dbAmbilCache_(kunci) {
+  if (DB.pra[kunci] !== undefined) return DB.pra[kunci];
   try {
-    CacheService.getScriptCache().put('v:' + tabel, String(Date.now()) + Math.random().toString(36).slice(2, 6), 21600);
+    return CacheService.getScriptCache().get(kunci);
+  } catch (e) {
+    return null;
+  }
+}
+
+/** Nyatakan salinan tabel (satu nama atau daftar nama) tidak berlaku lagi. */
+function dbBumpVersi_(tabel) {
+  var daftar = Array.isArray(tabel) ? tabel : [tabel];
+  try {
+    var versi = {};
+    daftar.forEach(function (t) { versi['v:' + t] = String(Date.now()) + Math.random().toString(36).slice(2, 6); });
+    var cache = CacheService.getScriptCache();
+    cache.putAll(versi, 21600);
+    // Salinan lamanya ikut dibuang: tetap aman walaupun Google membuang nomor versi lebih cepat.
+    cache.removeAll(daftar.map(function (t) { return 'tbl:' + t; }));
   } catch (e) {
     // abaikan
   }
+}
+
+/** Tabel dari CacheService, atau null bila tidak ada / sudah tidak berlaku. */
+function dbDariCache_(tabel) {
+  try {
+    dbPraBaca_([tabel]);
+    var isi = dbAmbilCache_('tbl:' + tabel);
+    if (!isi) return null;
+    var versi = dbAmbilCache_('v:' + tabel) || '0';
+    var kepala = /^([^|]*)\|([JG])\|(\d+)\|/.exec(isi.slice(0, 60));
+    if (!kepala || kepala[1] !== versi) return null;
+    var badan = isi.slice(kepala[0].length);
+    if (kepala[2] === 'G') {
+      var kunci = [];
+      for (var i = 1; i < Number(kepala[3]); i++) kunci.push('tbl:' + tabel + ':' + i);
+      var lanjut = kunci.length ? CacheService.getScriptCache().getAll(kunci) : {};
+      for (i = 0; i < kunci.length; i++) {
+        var potong = lanjut[kunci[i]];
+        if (!potong || potong.indexOf(versi + '|') !== 0) return null;
+        badan += potong.slice(versi.length + 1);
+      }
+      badan = Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(badan), 'application/x-gzip')).getDataAsString('UTF-8');
+    }
+    var d = JSON.parse(badan);
+    var kolom = SKEMA[tabel].kolom;
+    if (d.k.join() !== kolom.join()) return null; // disimpan oleh versi kode dengan kolom berbeda
+    return {
+      header: d.h,
+      rows: d.r.map(function (nilai) {
+        var o = { _row: nilai[0] };
+        for (var c = 0; c < kolom.length; c++) o[kolom[c]] = nilai[c + 1];
+        return o;
+      }),
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+/** Simpan tabel yang baru dibaca dari Sheets. versi = nomor versi SEBELUM tabel dibaca. */
+function dbKeCache_(tabel, data, versi) {
+  try {
+    var kolom = SKEMA[tabel].kolom;
+    var json = JSON.stringify({
+      k: kolom,
+      h: data.header,
+      r: data.rows.map(function (o) { return [o._row].concat(kolom.map(function (c) { return o[c]; })); }),
+    });
+    var cache = CacheService.getScriptCache();
+    if (json.length <= CACHE_TABEL.MAKS_AKSARA) {
+      try {
+        cache.put('tbl:' + tabel, versi + '|J|1|' + json, APP.CACHE_TABEL_DETIK);
+        return;
+      } catch (e) {
+        // banyak huruf non-Latin/emoji sehingga melebihi 100 KB: dimampatkan di bawah ini
+      }
+    }
+    if (Date.now() - Number(versi.slice(0, 13)) < CACHE_TABEL.JEDA_BESAR_MS) return;
+    var mampat = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(json, 'text/plain')).getBytes());
+    var n = Math.ceil(mampat.length / CACHE_TABEL.MAKS_AKSARA);
+    if (n > CACHE_TABEL.MAKS_POTONG) return;
+    var isi = {};
+    for (var i = 0; i < n; i++) {
+      isi['tbl:' + tabel + (i ? ':' + i : '')] = versi + (i ? '|' : '|G|' + n + '|') + mampat.substr(i * CACHE_TABEL.MAKS_AKSARA, CACHE_TABEL.MAKS_AKSARA);
+    }
+    cache.putAll(isi, APP.CACHE_TABEL_DETIK);
+  } catch (e) {
+    // tidak tersimpan di cache: permintaan berikutnya membaca dari Sheets lagi
+  }
+}
+
+/**
+ * Baca ulang tabel-tabel utama dari Sheets ke CacheService, agar orang berikutnya yang membuka LMS tidak menunggu Sheets
+ * dibaca. Dijalankan pemicu 10 menit (lihat otomasiPengingat); sekaligus membatasi umur salinan yang tertinggal.
+ */
+function dbHangatkanCache_() {
+  DB.modeTulis = false;
+  DB.cache = {};
+  DB.pra = {};
+  dbPraBaca_(TABEL_HANGAT.map(function (t) { return 'v:' + t; }));
+  TABEL_HANGAT.forEach(function (t) {
+    try {
+      var versi = dbAmbilCache_('v:' + t) || '0';
+      DB.cache[t] = dbBacaSheet_(t);
+      dbKeCache_(t, DB.cache[t], versi);
+    } catch (e) {
+      console.warn('Cache tab ' + t + ' belum disegarkan: ' + (e && e.message ? e.message : e));
+    }
+  });
+  jumlahSoalKeCache_(dbAmbilCache_('v:Soal') || '0');
 }
 
 function dbBacaSheet_(tabel) {
@@ -156,27 +302,12 @@ function dbBacaSheet_(tabel) {
 
 function dbMuat_(tabel) {
   if (DB.cache[tabel]) return DB.cache[tabel];
-  var data = null;
-  var key = null;
-  if (!DB.modeTulis) {
-    try {
-      key = dbCacheKey_(tabel);
-      var hit = CacheService.getScriptCache().get(key);
-      if (hit) data = JSON.parse(hit);
-    } catch (e) {
-      data = null;
-    }
-  }
+  var data = DB.modeTulis ? null : dbDariCache_(tabel);
   if (!data) {
+    // Nomor versi diambil sebelum Sheets dibaca: bila tabel berubah di tengah jalan, salinannya tidak akan terpakai.
+    var versi = DB.modeTulis ? '' : dbAmbilCache_('v:' + tabel) || '0';
     data = dbBacaSheet_(tabel);
-    if (!DB.modeTulis && key) {
-      try {
-        var json = JSON.stringify(data);
-        if (json.length < 95000) CacheService.getScriptCache().put(key, json, APP.CACHE_TABEL_DETIK);
-      } catch (e) {
-        // tabel terlalu besar untuk cache — tidak masalah
-      }
-    }
+    if (!DB.modeTulis) dbKeCache_(tabel, data, versi);
   }
   DB.cache[tabel] = data;
   return data;
@@ -242,13 +373,52 @@ function dbPastikanModeTulis_() {
   if (!DB.modeTulis) {
     DB.modeTulis = true;
     DB.cache = {};
+    DB.pra = {};
   }
 }
 
-/** Setelah menulis: naikkan versi cache lintas-eksekusi; cache eksekusi dibuang bila perlu. */
+/** Setelah menulis: salinan tabel di CacheService tidak berlaku lagi; cache eksekusi dibuang bila perlu. */
 function dbSelesaiTulis_(tabel, buangCache) {
   if (buangCache) delete DB.cache[tabel];
+  DB.tertulis[tabel] = true;
+  if (DB.terkunci) {
+    // Selama kunci dipegang cukup sekali; dbTuntaskanTulis_ mengulanginya setelah semua tulisan sampai di Sheets.
+    if (!DB.kotor[tabel]) dbBumpVersi_(tabel);
+    DB.kotor[tabel] = true;
+    return;
+  }
+  SpreadsheetApp.flush();
   dbBumpVersi_(tabel);
+}
+
+/**
+ * Sebelum kunci tulis dilepas: pastikan semua tulisan sudah sampai di Sheets, baru nyatakan salinan cache lama tidak
+ * berlaku. Tanpa ini, permintaan lain bisa membaca Sheets sesaat sebelum tulisannya sampai lalu menyimpan data lama.
+ * berhasil = fungsi penulisnya selesai tanpa galat; kegagalan Sheets menyimpan data tidak boleh dianggap sukses.
+ */
+function dbTuntaskanTulis_(berhasil) {
+  var tabel = Object.keys(DB.kotor);
+  if (!tabel.length) return;
+  DB.kotor = {};
+  var galat = null;
+  try {
+    SpreadsheetApp.flush();
+  } catch (e) {
+    galat = e;
+  }
+  dbBumpVersi_(tabel);
+  if (galat && berhasil) throw galat;
+}
+
+/**
+ * Kembali ke mode baca sesudah menulis di eksekusi yang sama: tabel yang ditulis dibaca ulang dari Sheets, sedangkan tabel
+ * lain yang sudah dimuat tetap dipakai.
+ */
+function dbKembaliBaca_() {
+  Object.keys(DB.tertulis).forEach(function (t) { delete DB.cache[t]; });
+  DB.tertulis = {};
+  DB.pra = {};
+  DB.modeTulis = false;
 }
 
 function dbBarisDariObjek_(tabel, header, obj, lama) {

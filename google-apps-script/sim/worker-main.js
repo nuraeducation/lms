@@ -6,8 +6,8 @@ var G = {
   ctx: self,
   logs: SIM.logs,
   today: SIM.today,
-  call: function (action, token, payload) {
-    return JSON.parse(JSON.stringify(api({ action: action, token: token, payload: payload })));
+  call: function (action, token, payload, lalu) {
+    return JSON.parse(JSON.stringify(api({ action: action, token: token, payload: payload, lalu: lalu })));
   },
 };
 
@@ -62,7 +62,7 @@ self.onmessage = function (e) {
       return balas({ result: x && x.bytes.length ? { mime: x.mime, bytes: new Uint8Array(x.bytes) } : null });
     }
     if (m.fn !== 'api') throw new Error('Script function not found: ' + m.fn);
-    balas({ result: G.call(m.args[0].action, m.args[0].token, m.args[0].payload) });
+    balas({ result: G.call(m.args[0].action, m.args[0].token, m.args[0].payload, m.args[0].lalu) });
   } catch (err) {
     balas({ error: String(err && err.message ? err.message : err) });
   }

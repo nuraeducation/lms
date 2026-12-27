@@ -3,7 +3,8 @@
  *
  * Yang dilakukan:
  *   1. memastikan proyeknya benar (memuat penerapan yang dipakai pages/alamat-server.txt) sebelum mengubah apa pun;
- *   2. mengganti isi proyek dengan dist/Kode.gs & dist/Index.html (manifes: layanan & zona waktu yang ada dipertahankan);
+ *   2. mengganti isi proyek dengan dist/Kode.gs (manifes: layanan & zona waktu yang ada dipertahankan). Tampilan tidak ikut:
+ *      ia terbit di GitHub Pages, jadi Index.html lama di proyek dibuang (isinya tetap ada di Riwayat proyek);
  *   3. membuat versi baru dan memasangnya pada penerapan yang SAMA, sehingga alamat /exec tidak berubah;
  *   4. menanyakan versi ke server; bila server jadi rusak, penerapan dikembalikan ke versi sebelumnya;
  *   5. sesudah itu, terpisah: menyalakan layanan Google Drive (OCR hasil scan & foto soal) bila belum aktif. Langkah ini
@@ -51,7 +52,6 @@ export function bacaBerkas() {
   const baca = (f) => fs.readFileSync(path.join(root, "dist", f), "utf8");
   return {
     kode: baca("Kode.gs"),
-    html: baca("Index.html"),
     manifes: JSON.parse(baca("appsscript.json")),
     versi: JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version,
   };
@@ -239,7 +239,6 @@ export async function perbaruiServer({ api, alamat, berkas, ambil = fetch, catat
   const tujuan = [
     { name: "appsscript", type: "JSON", source: JSON.stringify(manifes, null, 2) },
     { name: "Kode", type: "SERVER_JS", source: berkas.kode },
-    { name: "Index", type: "HTML", source: berkas.html },
   ];
   if (sidik(terpasang) === sidik(tujuan)) {
     catat("Kode di server sudah sama dengan kode di GitHub.");
@@ -255,7 +254,7 @@ export async function perbaruiServer({ api, alamat, berkas, ambil = fetch, catat
     const lain = sekarang.filter((f) => !tujuan.some((t) => t.name === f.name && t.type === f.type)).map((f) => f.name);
     if (lain.length) catat(`File lama yang tidak dipakai lagi: ${lain.join(", ")}.`);
     await api("PUT", "/content", { files: tujuan });
-    catat("Kode & halaman baru sudah masuk ke Apps Script.");
+    catat("Kode baru sudah masuk ke Apps Script.");
   }
 
   const keterangan = `Nura LMS ${berkas.versi} (pembaruan otomatis)`;

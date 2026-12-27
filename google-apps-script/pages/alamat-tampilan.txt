@@ -1,0 +1,4 @@
+# Alamat tampilan (frontend) Nura LMS di GitHub Pages, tempat siswa, trainer, dan admin membuka LMS.
+# Dipakai server (Kode.gs) untuk mengarahkan orang yang membuka alamat Apps Script (…/exec) ke tampilan yang benar,
+# dan untuk menu Nura LMS → Tampilkan tautan aplikasi. Ubah hanya bila alamat GitHub Pages berganti (mis. domain sendiri).
+https://nuraeducation.github.io/lms/

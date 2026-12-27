@@ -5,10 +5,10 @@
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.14.0',
+  VERSI: '1.15.0',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
-  CACHE_TABEL_DETIK: 120,
+  CACHE_TABEL_DETIK: 1500, // 25 menit; disegarkan tiap 10 menit (dbHangatkanCache_), langsung dibuang saat datanya berubah
   PUTARAN_HASH: 200,
   MAKS_GAGAL_LOGIN: 6,
   JENDELA_GAGAL_LOGIN_DETIK: 600,

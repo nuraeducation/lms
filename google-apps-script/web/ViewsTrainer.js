@@ -1,4 +1,3 @@
-<script>
 /* =========================================================================
  * Tampilan TRAINER (dan ADMIN untuk materi, evaluasi, rekap)
  * ========================================================================= */
@@ -6,6 +5,7 @@
 function nilaiSel(v) { return v === null || v === undefined ? '<span class="muted">–</span>' : '<b>' + nilaiTeks(v) + '</b>'; }
 
 VIEWS['TRAINER:beranda'] = {
+  baca: function () { return [['trainer.beranda']]; },
   render: function (el) {
     return rpc('trainer.beranda').then(function (d) {
       var hari = hariIniLokal();
@@ -44,6 +44,7 @@ function infoUbahMateri(m) {
 }
 
 VIEWS.materi = {
+  baca: function () { return [['trainer.materi'], ['kelas.daftar']]; },
   render: function (el, params) {
     return Promise.all([rpc('trainer.materi'), rpc('kelas.daftar')]).then(function (r) {
       var list = r[0];
@@ -74,9 +75,9 @@ VIEWS.materi = {
       ['#cari', '#f-kelas', '#f-status'].forEach(function (x) { $(x, el).oninput = tampil; });
       $('#tambah', el).onclick = function () { go('materi-edit', { kelas: $('#f-kelas', el).value }); };
       tampil();
-      if (params.id) {
+      if (params.id && !S.route.dibuka) {
         var m = list.filter(function (x) { return x.id === params.id; })[0];
-        if (m) lihatMateriStaf(m);
+        if (m) { S.route.dibuka = true; lihatMateriStaf(m); }
       }
     });
   },
@@ -170,6 +171,8 @@ function salinMateri(m, kelas) {
 /** Halaman penyunting materi: tambah baru atau ubah materi yang ada. */
 VIEWS['materi-edit'] = {
   induk: 'materi',
+  penyunting: true,
+  baca: function () { return [['trainer.materi'], ['kelas.daftar']]; }, // sama dengan daftar materi, yang tampil sesudah menyimpan
   render: function (el, params) {
     return Promise.all([rpc('trainer.materi'), rpc('kelas.daftar')]).then(function (r) {
       var list = r[0];
@@ -350,7 +353,9 @@ function pasangSeretFile(kartu, terima) {
 }
 
 VIEWS.evaluasi = {
+  baca: function () { return [['trainer.evaluasi']]; },
   render: function (el) {
+    siapkanBagian('soal'); // penyunting & pembaca file soal biasanya dibuka dari sini
     return rpc('trainer.evaluasi').then(function (list) {
       // Evaluasi yang file soalnya sudah terunggah tetapi belum berupa soal: satu ketukan menjadi CBT.
       var bisaCbt = function (e) { return !serverSebelum('1.13.0') && (e.tipe === 'TUGAS' || !e.jumlahSoal) && lampiranSoal(e.lampiran).length > 0; };
@@ -412,6 +417,14 @@ function tokenAcak() {
  */
 VIEWS['evaluasi-edit'] = {
   induk: 'evaluasi',
+  penyunting: true,
+  baca: function (params) {
+    var id = params.id || params.dari;
+    return (id ? [['trainer.evaluasi.detail', { id: id }]] : []).concat([['kelas.daftar']]);
+  },
+  sesudah: function (params, aksi) {
+    return aksi === 'trainer.evaluasi.hapus' ? [['trainer.evaluasi']] : [['trainer.evaluasi.detail', { id: '$id' }], ['kelas.daftar']]; // $id = evaluasi yang baru disimpan
+  },
   render: function (el, params) {
     var idMuat = params.id || params.dari;
     return Promise.all([idMuat ? rpc('trainer.evaluasi.detail', { id: idMuat }) : Promise.resolve(null), rpc('kelas.daftar')]).then(function (r) {
@@ -1504,6 +1517,7 @@ function sebaranButirHtml(a) {
 
 VIEWS['evaluasi-hasil'] = {
   induk: 'evaluasi',
+  baca: function (params) { return [['trainer.evaluasi.hasil', { id: params.id }]]; },
   render: function (el, params) {
     return rpc('trainer.evaluasi.hasil', { id: params.id }).then(function (d) {
       var ev = d.evaluasi;
@@ -1615,13 +1629,14 @@ function relatifDetik(detik) {
 
 VIEWS['evaluasi-pantau'] = {
   induk: 'evaluasi',
+  baca: function (params) { return [['trainer.cbt.pantau', { id: params.id }]]; },
   render: function (el, params) {
     var P = { d: null, filter: 'SEMUA', cari: '', auto: true, selisih: 0, dimuat: 0, sibuk: false, timer: 0 };
     var sekarang = function () { return Date.now() + P.selisih; };
     var muat = function (diam) {
       if (P.sibuk) return Promise.resolve();
       P.sibuk = true;
-      return rpc('trainer.cbt.pantau', { id: params.id }).then(function (d) {
+      return rpc('trainer.cbt.pantau', { id: params.id }, { diam: diam }).then(function (d) {
         P.sibuk = false;
         P.d = d;
         P.selisih = new Date(d.sekarang).getTime() - Date.now();
@@ -1810,7 +1825,7 @@ VIEWS['evaluasi-pantau'] = {
 
 /** Modal penilaian satu jawaban (kuis: skor esai + koreksi; tugas: nilai). */
 function bukaPenilaian(jawabanId, selesai) {
-  rpc('trainer.jawaban.detail', { id: jawabanId }).then(function (d) {
+  modalMenunggu('Penilaian', rpc('trainer.jawaban.detail', { id: jawabanId }), function (d) {
     var j = d.jawaban;
     var ev = d.evaluasi;
     var oleh = j.diakhiriOleh === 'WAKTU' ? ' <span class="badge b-warn">Waktu habis</span>' : j.diakhiriOleh === 'PENGAWAS' ? ' <span class="badge b-warn">Diakhiri pengawas</span>' : '';
@@ -1862,11 +1877,15 @@ function bukaPenilaian(jawabanId, selesai) {
         },
       ],
     });
-  }).catch(function (e) { toast(e.message, 'err'); });
+  });
 }
 
 /* ---------------------------------------------------------------- Jadwal & presensi (trainer) */
 VIEWS['TRAINER:jadwal'] = {
+  baca: function (params) {
+    var senin = params.minggu || seninDari(hariIniLokal());
+    return [['trainer.jadwal', { dari: senin, sampai: tambahHari(senin, 13) }]];
+  },
   render: function (el, params) {
     var senin = params.minggu || seninDari(hariIniLokal());
     var sampai = tambahHari(senin, 13);
@@ -1897,7 +1916,7 @@ VIEWS['TRAINER:jadwal'] = {
 };
 
 function bukaPresensi(pertemuanId, selesai) {
-  rpc('trainer.presensi', { pertemuanId: pertemuanId }).then(function (d) {
+  modalMenunggu('Presensi', rpc('trainer.presensi', { pertemuanId: pertemuanId }), function (d) {
     var m = d.pertemuan;
     var isi = '<p class="muted small" style="margin-bottom:12px">' + fmtTgl(m.tanggal) + ' · ' + esc(m.mulai) + '–' + esc(m.selesai) + ' · ' + esc(m.mapel) + ' · 📍 ' + esc(m.ruangNama || 'ruang belum ditentukan') + '</p>' +
       (d.siswa.length ? '<div class="actions" style="margin-bottom:8px"><button class="btn sm out" id="semua-hadir">Tandai semua hadir</button></div><div class="table-wrap"><table class="t"><thead><tr><th>Siswa</th><th>Kehadiran</th></tr></thead><tbody>' +
@@ -1930,12 +1949,26 @@ function bukaPresensi(pertemuanId, selesai) {
     });
     var sh = $('#semua-hadir', md.el);
     if (sh) sh.onclick = function () { $all('input[value=H]', md.el).forEach(function (r) { r.checked = true; }); };
-  }).catch(function (e) { toast(e.message, 'err'); });
+  });
 }
 
 /* ---------------------------------------------------------------- Rekap */
+/** Kelas yang tampil bila belum ada yang dipilih, sejauh sudah diketahui perangkat ini. */
+function kelasRekap(params) {
+  var kelas = params.kelas ? null : dataTersimpan('kelas.daftar');
+  return params.kelas || (kelas && kelas[0] && kelas[0].id) || '';
+}
 VIEWS.rekap = {
+  tanpaSiap: true,
+  baca: function (params) {
+    var kelas = kelasRekap(params);
+    return [['kelas.daftar']].concat(kelas ? [['trainer.rekap', { kelasId: kelas }]] : []);
+  },
   render: function (el, params) {
+    // Kelas yang sudah diketahui: rekapnya diminta bersama daftar kelas, bukan sesudahnya.
+    var duga = kelasRekap(params);
+    var rekap = duga ? rpc('trainer.rekap', { kelasId: duga }) : null;
+    if (rekap) rekap.catch(function () { /* ditangani di bawah */ });
     return rpc('kelas.daftar').then(function (kelas) {
       var pilih = params.kelas || (kelas[0] && kelas[0].id) || '';
       el.innerHTML = pageHead('Rekap Nilai & Kehadiran', 'Nilai akhir setiap evaluasi dan ringkasan presensi per kelas.') +
@@ -1954,7 +1987,7 @@ VIEWS.rekap = {
           });
         });
       };
-      return rpc('trainer.rekap', { kelasId: pilih }).then(function (d) {
+      return (pilih === duga ? rekap : rpc('trainer.rekap', { kelasId: pilih })).then(function (d) {
         $('#isi', el).innerHTML = '<div class="card"><div class="card-head"><h2>' + esc(d.kelas.nama) + '</h2><span class="muted small">' + d.baris.length + ' siswa · ' + d.evaluasi.length + ' evaluasi · ' + d.pertemuanTercatat + ' pertemuan berpresensi</span></div>' +
           '<div class="table-wrap"><table class="t"><thead><tr><th>Nama</th>' + d.evaluasi.map(function (e) { return '<th title="' + esc(e.judul) + '">' + esc(e.judul.length > 18 ? e.judul.slice(0, 18) + '…' : e.judul) + '</th>'; }).join('') +
           '<th>Rata-rata</th><th>H</th><th>I</th><th>S</th><th>A</th><th>% Hadir</th></tr></thead><tbody>' +
@@ -1969,4 +2002,3 @@ VIEWS.rekap = {
     });
   },
 };
-</script>

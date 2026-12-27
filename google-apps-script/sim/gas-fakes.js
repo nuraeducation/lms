@@ -174,6 +174,7 @@ var SIM = (function () {
     openById: function (id) { if (!spreadsheets[id]) throw new Error('Spreadsheet tidak ditemukan'); return spreadsheets[id]; },
     getActiveSpreadsheet: function () { return bound; },
     create: function (n) { return new Spreadsheet(n); },
+    flush: function () {},
     getUi: function () { throw new Error('Tidak ada UI Spreadsheet di simulasi.'); },
   };
 
@@ -195,6 +196,7 @@ var SIM = (function () {
       if (String(v).length > 100 * 1024) throw new Error('Argument too large: value');
       store[k] = { v: String(v), exp: Date.now() + (ttl || 600) * 1000 };
     },
+    putAll: function (isi, ttl) { Object.keys(isi).forEach(function (k) { cache.put(k, isi[k], ttl); }); },
     remove: function (k) { delete store[k]; },
     removeAll: function (ks) { ks.forEach(function (k) { delete store[k]; }); },
     getAll: function (ks) {

@@ -22,7 +22,7 @@ var MIME_KONVERSI_SOAL = {
   gif: 'image/gif',
 };
 var MIME_DOCX_SOAL = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-// "Drive API" di pesan ini dikenali tampilan (App.html & ImporSoal.html) untuk memilih jalan lain; jangan dihilangkan.
+// "Drive API" di pesan ini dikenali tampilan (web/App.js & web/ImporSoal.js) untuk memilih jalan lain; jangan dihilangkan.
 var PESAN_DRIVE_API =
   'Layanan Google Drive (Drive API) belum aktif di server. Layanan ini dipakai untuk membaca hasil scan dan foto soal (OCR), ' +
   'file ODT/RTF, serta mengunggah file besar (di atas 10 MB). Admin dapat menyalakannya lewat menu Pengaturan & Otomasi → "Pembaca Google Drive". ' +
