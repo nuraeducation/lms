@@ -316,7 +316,7 @@ describe("Unggah jadwal: kelas baru, nama yang berbeda, pesan terjadwal, WhatsAp
     assert.deepEqual(r.kelas.filter((k) => !k.siswa).map((k) => k.nama), ["Nura Cempaka", "Nura Dahlia"]);
     assert.equal(r.kabar.penerima, 4);
     assert.match(kotak("s-anggrek")[0].pesan, /• Kamis .* · 19:00–20:30 · 📍 .* · Trainer: Ms\. Tamu/);
-    assert.deepEqual(ok(g.call("admin.unggahan", admin)).namaLain, { kelas: { cempaka: cempaka.id }, trainer: { "ms lisa": orang.meylissa, "ms tamu": "-" }, ruang: {}, mapel: { "b ing": "Bahasa Inggris" } });
+    assert.deepEqual(ok(g.call("admin.unggahan", admin)).namaLain, { kelas: { cempaka: cempaka.id }, trainer: { "ms lisa": orang.meylissa, "ms tamu": "-" }, ruang: {}, mapel: { "b ing": "Bahasa Inggris" }, siswa: {} });
     // Nama kelas "baru" yang ternyata sudah ada memakai kelas itu, tidak membuat kembarannya.
     ok(g.call("admin.unggahan.simpan", admin, { sesi: isi, kelasBaru, kabar: { siswa: false } }));
     assert.equal(tabel("Kelas").length, 6);
@@ -382,6 +382,245 @@ describe("Unggah jadwal: kelas baru, nama yang berbeda, pesan terjadwal, WhatsAp
     err(g.call("admin.unggahan.simpan", admin, { sesi: Array.from({ length: 1501 }, () => satu) }), /Paling banyak 1500/);
     const g2 = ok(g.call("admin.unggahan.periksa", admin, { sesi: [satu, satu] }));
     assert.deepEqual([g2.ganda, g2.tambah], [1, 1]);
+  });
+});
+
+describe("Unggah jadwal: ruang bergiliran", () => {
+  const x = siapkan();
+  const { g, admin, kelas, senin, tgl, sesi, kotak, tabel, L } = x;
+  const kirim = (isi) => g.call("admin.unggahan.simpan", admin, { sesi: sesi(), kabar: {}, ...isi });
+  const periksa = (isi) => ok(g.call("admin.unggahan.periksa", admin, { sesi: sesi(), ...isi }));
+  const ruang = () => Object.fromEntries(tabel("Ruang").map((r) => [r.nama, r]));
+  const punya = (nama) => tabel("Pertemuan").filter((m) => m.kelasId === kelas[nama] && m.tanggal >= senin && m.tanggal <= tgl(1, 7)).sort((a, b) => (a.tanggal < b.tanggal ? -1 : 1));
+  /** {kelas: {ruang: berapa kali}} */
+  const pakai = () => Object.fromEntries(Object.keys(kelas).map((nama) => {
+    const n = {};
+    const r = Object.fromEntries(tabel("Ruang").map((y) => [y.id, y.nama]));
+    punya(nama).forEach((m) => (n[r[m.ruangId]] = (n[r[m.ruangId]] || 0) + 1));
+    return [nama, n];
+  }));
+  const rata = (n, utama = ["Ruang 1", "Ruang 4", "Teras Cafe"]) => {
+    for (const [nama, y] of Object.entries(n)) {
+      const l = utama.map((r) => y[r] || 0);
+      assert.ok(Math.max(...l) - Math.min(...l) <= 1, nama + " " + JSON.stringify(y));
+    }
+  };
+
+  it("tanpa keterangan di file: semua ruang aktif digilir merata, Ruang 2 hanya pada malam dengan empat kelas", () => {
+    const p = periksa({});
+    assert.deepEqual(p.ruang, [["Ruang 1", false], ["Ruang 4", false], ["Teras Cafe", false], ["Ruang 2", true]].map(([nama, cadangan]) => ({ nama, cadangan, baru: false })));
+    assert.deepEqual([p.ruangDariFile, p.ruangUbah, p.ruangNonaktif, p.ruangTetap], [false, [], [], 0]);
+    const cadangan = p.sesi.map((s, i) => [s.ruang, sesi()[i].tanggal]).filter((s) => s[0] === "Ruang 2").map((s) => s[1]);
+    assert.deepEqual(cadangan.sort(), [tgl(0, 3), tgl(1, 3)], "dua Rabu dengan empat kelas");
+    ok(kirim({}));
+    const n = pakai();
+    rata(n);
+    assert.equal(Object.values(n).filter((y) => y["Ruang 2"]).length, 2, "dua kelas yang berbeda");
+  });
+
+  it("ruang yang sudah dikabarkan tetap; bila diminta, dibagi ulang dan siswa dikabari ruang barunya", () => {
+    // Keadaan sesudah pembagian lama yang tidak merata: Melati selalu di Ruang 1, padahal sudah dikabarkan.
+    const r = ruang();
+    const satu = punya("Nura Melati").map((m) => m.id);
+    L.dbReset_();
+    L.waDalamKunci_(() => L.dbUbahBanyak_("Pertemuan", tabel("Pertemuan").filter((m) => m.tanggal <= tgl(1, 7)).map((m) => ({ id: m.id, ruangId: satu.includes(m.id) ? r["Ruang 1"].id : m.ruangId === r["Ruang 1"].id ? r["Ruang 2"].id : m.ruangId }))));
+    L.dbReset_();
+    const sebelum = tabel("Pertemuan").map((m) => m.ruangId);
+    const p = periksa({});
+    assert.equal(p.ruangTetap, 36);
+    assert.ok(p.kelas.every((k) => k.status === "SAMA"));
+    ok(kirim({}));
+    assert.deepEqual(tabel("Pertemuan").map((m) => m.ruangId), sebelum);
+
+    const q = periksa({ ruangUlang: true });
+    assert.equal(q.ruangTetap, 0);
+    assert.equal(q.kelas.find((k) => k.nama === "Nura Melati").status, "BERUBAH");
+    // Yang dikunci admin tidak ikut pindah.
+    const [kunci] = punya("Nura Mawar");
+    const semula = kunci.ruangId;
+    ok(g.call("admin.pertemuan.simpan", admin, { id: kunci.id, kelasId: kunci.kelasId, tanggal: kunci.tanggal, mulai: kunci.mulai, selesai: kunci.selesai, mapel: kunci.mapel, trainerId: kunci.trainerId, ruangId: semula, paksa: true }));
+    ok(kirim({ ruangUlang: true }));
+    const n = pakai();
+    rata(n);
+    assert.equal(tabel("Pertemuan").find((m) => m.id === kunci.id).ruangId, semula);
+    assert.deepEqual(punya("Nura Melati").map((m) => m.id), satu, "pertemuannya tetap yang sama");
+    const [k] = kotak("s-melati");
+    assert.match(k.judul, /^Perubahan jadwal /);
+    assert.match(k.pesan, /^• Berubah: Rabu .* · 📍 (Ruang 4|Teras Cafe|Ruang 2) \(semula Ruang 1\)$/m);
+    assert.equal(ok(g.call("admin.pertemuan", admin, { dari: senin, sampai: tgl(1, 7) })).jumlahKonflik, 0);
+  });
+
+  it("ruang prioritas dan cadangan mengikuti file: ruang baru dibuat, perannya disimpan, ruang lain tidak dipakai", () => {
+    const r = ruang();
+    const lama = tabel("Ruang").length;
+    ok(g.call("admin.ruang.simpan", admin, { id: r["Teras Cafe"].id, nama: "Teras Cafe", urutan: 3, aktif: false }));
+    const isi = {
+      ruangUlang: true,
+      ruang: { utama: ["baru:aula", r["Ruang 4"].id, r["Teras Cafe"].id, r["Ruang 2"].id, "tidak-ada"], cadangan: [r["Ruang 1"].id, r["Ruang 4"].id] },
+      ruangBaru: [{ id: "baru:aula", nama: "Aula  Lantai 2" }],
+    };
+    const p = periksa(isi);
+    assert.deepEqual(p.ruang, [
+      { nama: "Aula Lantai 2", cadangan: false, baru: true }, { nama: "Ruang 4", cadangan: false, baru: false }, { nama: "Ruang 2", cadangan: false, baru: false }, { nama: "Ruang 1", cadangan: true, baru: false },
+    ]);
+    assert.equal(p.ruangDariFile, true);
+    assert.deepEqual(p.ruangUbah, [{ nama: "Ruang 2", cadangan: false }, { nama: "Ruang 1", cadangan: true }]);
+    assert.deepEqual(p.ruangNonaktif, ["Teras Cafe"]);
+    assert.equal(tabel("Ruang").length, lama, "pratinjau belum membuat ruang");
+    const h = ok(kirim({ ...isi, namaLain: { ruang: { aula: "baru:aula" } } }));
+    assert.deepEqual(h.ruangBaru, ["Aula Lantai 2"]);
+    const kini = ruang();
+    assert.deepEqual(["Aula Lantai 2", "Ruang 4", "Ruang 2", "Ruang 1"].map((nama) => [kini[nama].aktif, kini[nama].cadangan]), [[true, false], [true, false], [true, false], [true, true]]);
+    assert.equal(kini["Aula Lantai 2"].urutan, 5);
+    assert.equal(ok(g.call("admin.unggahan", admin)).namaLain.ruang.aula, kini["Aula Lantai 2"].id);
+    const n = pakai();
+    assert.ok(Object.values(n).every((y) => !y["Teras Cafe"]));
+    // Mengunggah lagi dengan nama ruang yang kini sudah ada tidak membuat kembarannya.
+    ok(kirim(isi));
+    assert.equal(tabel("Ruang").length, lama + 1);
+    // Beberapa ruang baru sekaligus (dikirim menurut abjad): urutannya tetap mengikuti prioritas di file.
+    const urut = { ruangUlang: true, ruang: { utama: ["baru:z", "baru:m"], cadangan: ["baru:a"] }, ruangBaru: ["a", "m", "z"].map((y) => ({ id: "baru:" + y, nama: "Ruang " + y.toUpperCase() })) };
+    assert.deepEqual(periksa(urut).ruang.map((y) => y.nama), ["Ruang Z", "Ruang M", "Ruang A"]);
+    assert.deepEqual(ok(kirim(urut)).ruangBaru, ["Ruang Z", "Ruang M", "Ruang A"]);
+    assert.deepEqual(["Ruang Z", "Ruang M", "Ruang A"].map((nama) => [ruang()[nama].urutan, ruang()[nama].cadangan]), [[6, false], [7, false], [8, true]]);
+  });
+});
+
+describe("Unggah jadwal: siswa dari file yang sama", () => {
+  const x = siapkan({ tanpa: ["Nura Dahlia"] });
+  const { g, t, admin, orang, kelas, senin, tgl, sesi, kelasBaru, kotak, tabel, L } = x;
+  const K = (nama) => kelas["Nura " + nama];
+  const siswaLms = () => Object.fromEntries(tabel("Pengguna").filter((u) => u.peran === "SISWA").map((u) => [u.username, u]));
+  const awal = siswaLms();
+  const daftar = [
+    { id: awal["s-melati"].id, kelas: [K("Melati")] }, // sudah di kelasnya
+    { id: awal["s-mawar"].id, kelas: [K("Kenanga")], lepas: [K("Mawar")] }, // pindah kelas
+    { nama: "Rizky  Pratama Putra", kelas: [K("Melati")] },
+    { nama: "Rizky Pratama", kelas: [K("Mawar"), K("Anggrek")] }, // username bentrok dengan yang di atas, dan ikut dua kelas
+    { nama: "M. Nur A’yun", kelas: ["baru:Nura Dahlia"] },
+    { nama: "Li", kelas: ["baru:Nura Dahlia"] },
+    { nama: "Dewi Lestari", username: "DEWI.L", sandi: "rahasia1", kelas: ["baru:Nura Flamboyan"] }, // kelasnya belum punya jadwal
+  ];
+  const isi = { sesi: sesi(), kelasBaru: [...kelasBaru, { id: "baru:Nura Flamboyan", nama: "Nura Flamboyan" }], siswa: daftar };
+  let hasil;
+
+  it("halaman unggah menerima daftar siswa untuk dicocokkan", () => {
+    const d = ok(g.call("admin.unggahan", admin));
+    assert.deepEqual(d.siswa.find((s) => s.username === "s-melati"), { id: awal["s-melati"].id, nama: "Siswa Nura Melati", username: "s-melati", kelas: [K("Melati")], aktif: true });
+    assert.ok(d.siswa.every((s) => !/^(admin|asmar)$/.test(s.username)));
+    assert.deepEqual(d.ruang.map((r) => r.cadangan), [false, false, false, true]);
+  });
+
+  it("pratinjau menghitung siswa barunya tanpa menulis apa pun", () => {
+    const sebelum = tabel("Pengguna");
+    const p = ok(g.call("admin.unggahan.periksa", admin, isi));
+    assert.deepEqual(tabel("Pengguna"), sebelum);
+    assert.deepEqual(p.siswa, { baru: 5, pindah: 1, masuk: 0, lepas: 0, tetap: 1, aktif: 0 });
+    const n = Object.fromEntries(p.kelas.map((k) => [k.nama, [k.siswa, k.masuk.length]]));
+    assert.deepEqual(n, { "Nura Anggrek": [2, 1], "Nura Cempaka": [1, 0], "Nura Dahlia": [2, 2], "Nura Kenanga": [2, 1], "Nura Mawar": [1, 1], "Nura Melati": [2, 1] });
+    assert.equal(new Set(p.kelas.flatMap((k) => k.anggota)).size, 9, "yang ikut dua kelas dihitung satu orang");
+  });
+
+  it("satu simpanan: akun dibuat, siswa pindah kelas, kelas yang belum ada dibuat", () => {
+    hasil = ok(g.call("admin.unggahan.simpan", admin, { ...isi, kunciKirim: "satu", kabar: {} }));
+    assert.deepEqual(hasil.siswa, { baru: 5, pindah: 1, masuk: 0, lepas: 0, tetap: 1, aktif: 0 });
+    assert.deepEqual(hasil.kelasBaru, ["Nura Dahlia", "Nura Flamboyan"]);
+    assert.deepEqual(hasil.akun.map((a) => [a.nama, a.kelas, a.username]), [
+      ["Rizky Pratama", "Nura Mawar, Nura Anggrek", "rizky.pratama2"], ["Rizky Pratama Putra", "Nura Melati", "rizky.pratama"],
+      ["Li", "Nura Dahlia", "siswa.li"], ["M. Nur A’yun", "Nura Dahlia", "nur.ayun"], ["Dewi Lestari", "Nura Flamboyan", "dewi.l"],
+    ].sort((a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0])));
+    assert.equal(hasil.akun.find((a) => a.username === "dewi.l").sandi, "rahasia1");
+    assert.ok(hasil.akun.every((a) => a.sandi.length === 8));
+    const s = siswaLms();
+    const nama = Object.fromEntries(tabel("Kelas").map((k) => [k.id, k.nama]));
+    assert.deepEqual(s["s-mawar"].kelasIds.map((id) => nama[id]), ["Nura Kenanga"]);
+    assert.deepEqual(s["dewi.l"].kelasIds.map((id) => nama[id]), ["Nura Flamboyan"]);
+    assert.ok(hasil.akun.every((a) => s[a.username].aktif && s[a.username].wajibGantiSandi && !("baru" in s[a.username])));
+    assert.equal(tabel("UnggahanJadwal").at(-1).cakupan[s["dewi.l"].kelasIds[0]], undefined, "kelas tanpa jadwal tidak ikut dicakup file");
+    const log = tabel("Log").at(-1);
+    assert.match(log.detail, /"baru":5/);
+    assert.doesNotMatch(JSON.stringify(tabel("Log")), new RegExp(hasil.akun.map((a) => a.sandi).join("|")), "kata sandi tidak masuk catatan");
+  });
+
+  it("siswa baru dapat masuk dengan akunnya, dan jadwalnya sudah menunggu sebagai pesan baru", () => {
+    for (const a of hasil.akun) {
+      const r = ok(g.call("auth.login", null, { username: a.username, sandi: a.sandi }));
+      assert.equal(r.user.wajibGantiSandi, true);
+      ok(g.call("auth.gantiSandi", r.token, { sandiLama: a.sandi, sandiBaru: "siswa123", konfirmasi: "siswa123" }));
+      t[a.username] = ok(g.call("auth.login", null, { username: a.username, sandi: "siswa123" })).token;
+    }
+    const n = ok(g.call("notif.daftar", t["rizky.pratama2"]));
+    assert.equal(n.baru, 2);
+    assert.deepEqual(n.item.map((i) => i.untuk).sort(), ["Nura Anggrek", "Nura Mawar"]);
+    assert.equal(ok(g.call("siswa.jadwal", t["rizky.pratama2"], { dari: senin, sampai: tgl(1, 7) })).length, 12);
+    assert.equal(ok(g.call("notif.daftar", t["dewi.l"])).item.length, 0);
+    assert.deepEqual(kotak("s-mawar").map((i) => i.untuk), ["Nura Kenanga"], "yang pindah menerima jadwal kelas barunya saja");
+  });
+
+  it("permintaan yang sama terkirim dua kali: tidak ada akun ganda, daftar akunnya dikirim lagi", () => {
+    const n = tabel("Pengguna").length;
+    const r = ok(g.call("admin.unggahan.simpan", admin, { ...isi, kunciKirim: "satu", kabar: {} }));
+    assert.equal(r.sudah, true);
+    assert.deepEqual(r.akun, hasil.akun);
+    assert.equal(tabel("Pengguna").length, n);
+    // Diunggah lagi dari perangkat lain yang belum memuat daftar siswa terbaru: nama yang sama di kelas yang sama = orang yang sama.
+    const q = ok(g.call("admin.unggahan.simpan", admin, { ...isi, kunciKirim: "dua", kabar: {} }));
+    assert.deepEqual([q.akun, q.siswa.baru, q.siswa.tetap, q.kabar.penerima, q.kabar.susulan], [[], 0, 7, 0, 0]);
+    assert.equal(tabel("Pengguna").length, n);
+  });
+
+  it("siswa yang baru masuk ke kelas yang jadwalnya tidak berubah tetap menerima jadwal kelasnya; yang lain tidak dikabari ulang", () => {
+    const s = siswaLms();
+    ok(g.call("admin.pengguna.hapus", admin, { id: s["s-cempaka"].id })); // dinonaktifkan
+    const lama = kotak("s-anggrek").length;
+    const siswa = [{ id: s["s-cempaka"].id, kelas: [K("Cempaka")] }, { nama: "Bagus Satria", kelas: [K("Anggrek")] }, { id: s["s-kenanga"].id, kelas: [], lepas: [K("Kenanga")] }];
+    const p = ok(g.call("admin.unggahan.periksa", admin, { ...isi, siswa }));
+    assert.deepEqual(p.siswa, { baru: 1, pindah: 0, masuk: 1, lepas: 1, tetap: 0, aktif: 1 });
+    assert.ok(p.kelas.every((k) => k.status === "SAMA"));
+    const r = ok(g.call("admin.unggahan.simpan", admin, { ...isi, siswa, kabar: {} }));
+    assert.deepEqual([r.kabar.penerima, r.kabar.susulan, r.kabar.kelas], [0, 2, []]);
+    assert.equal(kotak("s-anggrek").length, lama);
+    t["s-cempaka"] = ok(g.call("auth.login", null, { username: "s-cempaka", sandi: "siswa123" })).token;
+    assert.match(kotak("s-cempaka")[0].judul, /^Jadwal belajar .* — Nura Cempaka$/);
+    const [b] = r.akun;
+    const masuk = ok(g.call("auth.login", null, { username: b.username, sandi: b.sandi })).token;
+    ok(g.call("auth.gantiSandi", masuk, { sandiLama: b.sandi, sandiBaru: "siswa123", konfirmasi: "siswa123" }));
+    t.bagus = ok(g.call("auth.login", null, { username: b.username, sandi: "siswa123" })).token;
+    assert.match(kotak("bagus")[0].judul, /— Nura Anggrek$/);
+    assert.deepEqual(siswaLms()["s-kenanga"].kelasIds, []);
+    assert.equal(siswaLms()["s-kenanga"].aktif, true, "hanya dikeluarkan dari kelas, akunnya tetap ada");
+  });
+
+  it("pasangan nama siswa diingat menurut kelasnya", () => {
+    const s = siswaLms();
+    ok(g.call("admin.unggahan.simpan", admin, {
+      ...isi, siswa: [], kabar: { siswa: false }, kelasBaru: [...kelasBaru, { id: "baru:Nura Gladiol", nama: "Nura Gladiol" }],
+      namaLain: { siswa: { [K("Melati") + "|rizky"]: s["rizky.pratama"].id, "baru:Nura Dahlia|ayun": s["nur.ayun"].id, [K("Melati") + "|asal"]: "tidak-ada" } },
+    }));
+    const dahlia = tabel("Kelas").find((k) => k.nama === "Nura Dahlia").id;
+    assert.deepEqual(ok(g.call("admin.unggahan", admin)).namaLain.siswa, { [K("Melati") + "|rizky"]: s["rizky.pratama"].id, [dahlia + "|ayun"]: s["nur.ayun"].id });
+    assert.ok(!tabel("Kelas").some((k) => k.nama === "Nura Gladiol"), "kelas yang tidak dipakai jadwal maupun siswa tidak dibuat");
+  });
+
+  it("daftar siswa yang keliru ditolak seluruhnya dengan keterangan yang jelas", () => {
+    const n = [tabel("Pengguna").length, tabel("Pertemuan").length, tabel("UnggahanJadwal").length];
+    const coba = (siswa, pola) => err(g.call("admin.unggahan.simpan", admin, { ...isi, siswa: [].concat(siswa) }), pola);
+    coba({ nama: "Budi", username: "asmar", kelas: [K("Melati")] }, /^Username "asmar" untuk Budi sudah dipakai Mr\. Asmar\. Ganti username itu di file\.$/);
+    coba({ nama: "Budi", username: "a b", kelas: [K("Melati")] }, /Username/);
+    coba({ nama: "", kelas: [K("Melati")] }, /Nama siswa \(siswa ke-1\) wajib diisi/);
+    coba({ nama: "Budi", sandi: "123", kelas: [K("Melati")] }, /[Kk]ata sandi.* \(Budi\)\.$/);
+    coba([{ nama: "Budi", kelas: [K("Melati")] }, { nama: "Ani", kelas: ["Kxx"] }], /Kelas tidak ditemukan \(siswa ke-2\)/);
+    coba({ id: orang.asmar, kelas: [K("Melati")] }, /Siswa tidak ditemukan/);
+    coba(Array.from({ length: 1001 }, (_, i) => ({ nama: "Siswa " + i, kelas: [K("Melati")] })), /Paling banyak 1000 siswa/);
+    assert.deepEqual([tabel("Pengguna").length, tabel("Pertemuan").length, tabel("UnggahanJadwal").length], n);
+  });
+
+  it("kata sandi awal yang dihitung dengan cara cepat sama persis dengan cara biasa", () => {
+    for (const sandi of ["rahasia1", "a b!~\"'", "x".repeat(100)]) assert.equal(L.hashSandiCepat_(sandi, "garam-" + sandi.length), L.hashSandi_(sandi, "garam-" + sandi.length));
+    const s = L.unggahSandiSiswa_({ siswa: [{ nama: "A" }, { id: "U1" }, { nama: "B", sandi: "kédua-π-sandi" }, { nama: "C" }] });
+    assert.deepEqual(Object.keys(s), ["0", "2", "3"]);
+    for (const u of Object.values(s)) assert.equal(u.hashSandi, L.hashSandi_(u.sandi, u.garam));
+    assert.equal(s[2].sandi, "kédua-π-sandi");
   });
 });
 

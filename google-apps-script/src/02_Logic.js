@@ -371,6 +371,211 @@ function logicAssignRooms_(p) {
 }
 
 /**
+ * Pasangkan setiap baris dengan satu kolom yang berbeda sehingga jumlah biayanya paling kecil (algoritma Hungaria).
+ * biaya[baris][kolom]; kolomnya paling sedikit sebanyak baris. → kolom tiap baris
+ */
+function logicPasangkan_(biaya) {
+  var n = biaya.length;
+  var m = n ? biaya[0].length : 0;
+  var u = [];
+  var v = [];
+  var milik = []; // kolom → baris (mulai dari 1; 0 = belum dipakai)
+  var asal = [];
+  var i;
+  var j;
+  for (i = 0; i <= n; i++) u[i] = 0;
+  for (j = 0; j <= m; j++) { v[j] = 0; milik[j] = 0; asal[j] = 0; }
+  for (i = 1; i <= n; i++) {
+    var kecil = [];
+    var sudah = [];
+    for (j = 0; j <= m; j++) { kecil[j] = Infinity; sudah[j] = false; }
+    var kini = 0;
+    milik[0] = i;
+    do {
+      sudah[kini] = true;
+      var b = milik[kini];
+      var selisih = Infinity;
+      var lanjut = 0;
+      for (j = 1; j <= m; j++) {
+        if (sudah[j]) continue;
+        var x = biaya[b - 1][j - 1] - u[b] - v[j];
+        if (x < kecil[j]) { kecil[j] = x; asal[j] = kini; }
+        if (kecil[j] < selisih) { selisih = kecil[j]; lanjut = j; }
+      }
+      for (j = 0; j <= m; j++) {
+        if (sudah[j]) { u[milik[j]] += selisih; v[j] -= selisih; } else kecil[j] -= selisih;
+      }
+      kini = lanjut;
+    } while (milik[kini]);
+    while (kini) { milik[kini] = milik[asal[kini]]; kini = asal[kini]; }
+  }
+  var out = [];
+  for (j = 1; j <= m; j++) if (milik[j]) out[milik[j] - 1] = j - 1;
+  return out;
+}
+
+/**
+ * Bagi ruang untuk jadwal satu masa (jadwal dari file) sehingga setiap kelas berpindah ruang secara merata.
+ * Aturannya, mulai dari yang terpenting:
+ *   1. satu ruang hanya untuk satu kelas pada jam yang sama, dan semua kelas kebagian ruang;
+ *   2. ruang cadangan hanya dipakai bila ruang utama habis pada jam itu (mis. kelas ke-4 dalam semalam);
+ *   3. setiap kelas memakai setiap ruang sama seringnya, dan ruang cadangan tidak jatuh ke kelas yang itu-itu saja
+ *      (termasuk pada masa sebelumnya);
+ *   4. ruangnya tidak sama dua kali berturut-turut, kecuali dua sesi yang menyambung di hari yang sama;
+ *   5. selebihnya mengikuti urutan ruang.
+ * p = {meetings: yang perlu ruang, occupying: pertemuan lain yang ruangnya tetap (termasuk milik kelas yang sama),
+ *      riwayat: pertemuan sebelum masa ini, rooms: terurut, classById: {id: {nama, jumlahSiswa, modeRuang, ruangTetapId}}}
+ * @returns {Map} pertemuan -> ruangId ('' bila tidak ada ruang tersedia)
+ */
+function logicBagiRuang_(p) {
+  var B = { TERPAKAI: 1e15, TANPA: 1e13, BUKAN_TETAP: 1e11, CADANGAN: 1e9, PINDAH: 1e7, SERING: 1e4, PERNAH: 400, BERTURUT: 100 };
+  var hasil = new Map();
+  var ruangDari = function (m) { return hasil.has(m) ? hasil.get(m) : m.ruangId || ''; };
+  var urutWaktu = function (a, b) { return a.tanggal.localeCompare(b.tanggal) || logicTimeToMin_(a.mulai) - logicTimeToMin_(b.mulai); };
+  var menyambung = function (a, b) {
+    return a.tanggal === b.tanggal && Math.max(logicTimeToMin_(a.mulai), logicTimeToMin_(b.mulai)) - Math.min(logicTimeToMin_(a.selesai), logicTimeToMin_(b.selesai)) <= 30;
+  };
+  var utama = {}; // ruang utama → urutannya
+  var nUtama = 0;
+  p.rooms.forEach(function (r) { if (!r.cadangan) utama[r.id] = nUtama++; });
+
+  var kelas = {}; // {deret: pertemuannya berurutan, pakai: {ruang: berapa kali pada masa ini}, pernah: {ruang: … sebelumnya}, …}
+  p.meetings.forEach(function (m) { kelas[m.kelasId] = kelas[m.kelasId] || { deret: [], pakai: {}, pernah: {} }; });
+  Object.keys(kelas).sort(function (a, b) {
+    return String((p.classById[a] || {}).nama || '').localeCompare(String((p.classById[b] || {}).nama || '')) || (a < b ? -1 : 1);
+  }).forEach(function (id, i) {
+    var k = p.classById[id] || {};
+    var muat = p.rooms.filter(function (r) { return !Number(r.kapasitas) || Number(r.kapasitas) >= (Number(k.jumlahSiswa) || 0); });
+    kelas[id].urut = i;
+    kelas[id].boleh = {};
+    (muat.length ? muat : p.rooms).forEach(function (r) { kelas[id].boleh[r.id] = true; });
+    kelas[id].tetap = k.modeRuang === 'TETAP' && p.rooms.some(function (r) { return r.id === k.ruangTetapId; }) ? k.ruangTetapId : '';
+  });
+  var perHari = {}; // pertemuan yang memakai ruang, menurut tanggal
+  var catat = function (m) { (perHari[m.tanggal] = perHari[m.tanggal] || []).push(m); };
+  var terakhir = {};
+  (p.riwayat || []).forEach(function (m) {
+    var k = kelas[m.kelasId];
+    if (!k || !m.ruangId || m.status === 'BATAL') return;
+    k.pernah[m.ruangId] = (k.pernah[m.ruangId] || 0) + 1;
+    if (!terakhir[m.kelasId] || urutWaktu(terakhir[m.kelasId], m) < 0) terakhir[m.kelasId] = m;
+  });
+  p.occupying.forEach(function (m) {
+    if (!m.ruangId || m.status === 'BATAL') return;
+    catat(m);
+    var k = m.jenis === 'PTS' ? null : kelas[m.kelasId];
+    if (!k) return;
+    k.deret.push(m);
+    k.pakai[m.ruangId] = (k.pakai[m.ruangId] || 0) + 1;
+  });
+  p.meetings.forEach(function (m) { catat(m); kelas[m.kelasId].deret.push(m); });
+  var letak = new Map(); // pertemuan → urutannya di deret kelasnya
+  Object.keys(kelas).forEach(function (id) {
+    kelas[id].deret.sort(urutWaktu);
+    if (terakhir[id]) kelas[id].deret.unshift(terakhir[id]);
+    kelas[id].deret.forEach(function (m, i) { letak.set(m, i); });
+  });
+
+  /** Pertemuan lain yang memakai ruang itu pada jam yang sama. */
+  var pemakai = function (m, ruangId) { return perHari[m.tanggal].filter(function (o) { return o !== m && ruangDari(o) === ruangId && logicOverlaps_(o, m); }); };
+  var biaya = function (m, r) {
+    var k = kelas[m.kelasId];
+    if (pemakai(m, r.id).length) return B.TERPAKAI;
+    if (k.tetap === r.id) return 0;
+    if (!k.boleh[r.id]) return B.TERPAKAI;
+    var n = (k.tetap ? B.BUKAN_TETAP : 0) + B.SERING * (2 * (k.pakai[r.id] || 0) + 1);
+    var i = letak.get(m);
+    [k.deret[i - 1], k.deret[i + 1]].forEach(function (x) {
+      var lain = x ? ruangDari(x) : '';
+      if (!lain) return;
+      if (menyambung(x, m)) n += lain === r.id ? 0 : B.PINDAH;
+      else if (lain === r.id) n += B.BERTURUT;
+    });
+    if (r.cadangan) return n + B.CADANGAN + B.PERNAH * Math.min(9, k.pernah[r.id] || 0);
+    // Giliran: ruang utama sesudah yang terakhir dipakai; kelas yang baru mulai berangkat dari ruang yang berbeda-beda.
+    var lalu = k.urut - 1;
+    for (var j = i - 1; j >= 0; j--) {
+      var u = utama[ruangDari(k.deret[j])];
+      if (u !== undefined) { lalu = u; break; }
+    }
+    return n + Math.min(9, (((utama[r.id] - lalu - 1) % nUtama) + nUtama) % nUtama);
+  };
+
+  var bareng = {}; // pertemuan yang mulainya bersamaan
+  p.meetings.forEach(function (m) { var w = m.tanggal + '|' + m.mulai; (bareng[w] = bareng[w] || []).push(m); });
+  var waktu = Object.keys(bareng).sort();
+  waktu.forEach(function (w) { bareng[w].sort(function (a, b) { return kelas[a.kelasId].urut - kelas[b.kelasId].urut; }); });
+  var hitung = function (m, id, n) { if (id) kelas[m.kelasId].pakai[id] = (kelas[m.kelasId].pakai[id] || 0) + n; };
+  /** Bagi ruang untuk satu waktu, dengan ruang di waktu lain seperti adanya. true bila hasilnya lebih baik dari yang sekarang. */
+  var bagi = function (list) {
+    var lama = list.map(function (m) { return hasil.get(m); });
+    list.forEach(function (m, i) { hitung(m, lama[i], -1); hasil.set(m, ''); });
+    var tabel = list.map(function (m) { return p.rooms.map(function (r) { return biaya(m, r); }).concat(list.map(function () { return B.TANPA; })); });
+    var pilih = logicPasangkan_(tabel);
+    var jumlah = function (kolom) { return kolom.reduce(function (a, k, i) { return a + tabel[i][k]; }, 0); };
+    var kolomLama = lama.map(function (id) { var k = p.rooms.map(function (r) { return r.id; }).indexOf(id); return k < 0 ? p.rooms.length : k; });
+    var baik = lama[0] === undefined || jumlah(pilih) < jumlah(kolomLama);
+    list.forEach(function (m, i) {
+      var id = baik ? (p.rooms[pilih[i]] || { id: '' }).id : lama[i];
+      hasil.set(m, id);
+      hitung(m, id, 1);
+    });
+    return baik;
+  };
+
+  var bebas = function (m) { // boleh ditukar sendirian
+    var k = kelas[m.kelasId];
+    var i = letak.get(m);
+    return hasil.has(m) && !k.tetap && [k.deret[i - 1], k.deret[i + 1]].every(function (x) { return !x || !menyambung(x, m); });
+  };
+  /**
+   * Kelas `awal` terlalu sering di ruang a dibanding b: satu pertemuannya pindah ke b. Bila b sedang dipakai kelas lain, kelas itu
+   * ganti ke a, dan bila karena itu ia kelebihan a, giliran pertemuannya yang lain pindah ke b, dan seterusnya. Selisih kelas
+   * lain tidak pernah bertambah. true bila ada rangkaian tukar yang tuntas.
+   */
+  var tukarBerantai = function (awal, a, b) {
+    var tukar = function (m, y) {
+      [[m, a, b], [y, b, a]].forEach(function (x) { if (x[0]) { hitung(x[0], x[1], -1); hasil.set(x[0], x[2]); hitung(x[0], x[2], 1); } });
+    };
+    var asal = {}; // kelas → [pertemuan yang pindah ke b, pertemuan kelas ini yang ganti ke a, kelas sebelumnya]
+    asal[awal] = null;
+    var antre = [awal];
+    for (var q = 0; q < antre.length; q++) {
+      var id = antre[q];
+      var punya = kelas[id].boleh[b] ? kelas[id].deret.filter(function (m) { return hasil.get(m) === a && bebas(m); }) : [];
+      for (var i = 0; i < punya.length; i++) {
+        var lain = pemakai(punya[i], b);
+        var y = lain[0];
+        if (lain.length > 1 || (y && (!bebas(y) || !kelas[y.kelasId].boleh[a] || pemakai(y, a).length > 1 || asal[y.kelasId] !== undefined))) continue;
+        if (y && (kelas[y.kelasId].pakai[b] || 0) <= (kelas[y.kelasId].pakai[a] || 0)) {
+          asal[y.kelasId] = [punya[i], y, id];
+          antre.push(y.kelasId);
+          continue;
+        }
+        tukar(punya[i], y);
+        for (var x = asal[id]; x; x = asal[x[2]]) tukar(x[0], x[1]);
+        return true;
+      }
+    }
+    return false;
+  };
+  var ratakan = function () {
+    var ada = false;
+    Object.keys(kelas).forEach(function (id) {
+      Object.keys(utama).forEach(function (a) {
+        Object.keys(utama).forEach(function (b) { if ((kelas[id].pakai[a] || 0) > (kelas[id].pakai[b] || 0) + 1 && tukarBerantai(id, a, b)) ada = true; });
+      });
+    });
+    return ada;
+  };
+
+  waktu.forEach(function (w) { bagi(bareng[w]); });
+  // Malam-malam awal dibagi tanpa mengetahui malam berikutnya: ulangi sampai tidak ada lagi yang dapat diratakan.
+  for (var ke = 0, lagi = waktu.length > 1; lagi && ke < 24; ke++) lagi = waktu.filter(function (w) { return bagi(bareng[w]); }).length > 0 || ratakan();
+  return hasil;
+}
+
+/**
  * Mendeteksi bentrok: ruang dipakai bersamaan, trainer mengajar bersamaan, kelas bentrok,
  * atau pertemuan tanpa ruang.
  */

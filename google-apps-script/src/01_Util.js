@@ -52,6 +52,16 @@ function hashSandi_(sandi, garam) {
   return h;
 }
 
+/**
+ * hashSandi_ yang dihitung dengan JavaScript biasa, tanpa ratusan panggilan ke layanan Utilities per akun: dipakai saat membuat
+ * puluhan akun sekaligus. Hasilnya sama persis dengan hashSandi_.
+ */
+function hashSandiCepat_(sandi, garam) {
+  var h = garam + ':' + sandi;
+  for (var i = 0; i < APP.PUTARAN_HASH; i++) h = bytesKeHex_(pushSha256Bita_(pushUtf8_(h + garam)));
+  return h;
+}
+
 /** Bandingkan string dengan waktu konstan. */
 function samaAman_(a, b) {
   a = String(a);

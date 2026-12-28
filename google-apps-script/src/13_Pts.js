@@ -149,17 +149,14 @@ function adminPts_() {
   };
 }
 
-/**
- * Ruang untuk beberapa pertemuan: bergiliran seperti jadwal otomatis, tanpa bentrok dengan `lainnya` → Map(pertemuan → id ruang).
- * kelasBaru: kelas yang belum tersimpan (dari file jadwal).
- */
-function pilihRuangBanyak_(target, lainnya, kelasBaru) {
+/** Pilih ruang kosong sesuai prioritas ruang (utama dulu, cadangan bila perlu). */
+function pilihRuangOtomatis_(target, lainnya) {
   var jumlah = jumlahSiswaPerKelas_();
-  var kelas = dbSemua_('Kelas').concat(kelasBaru || []).map(function (k) { return Object.assign(k, { jumlahSiswa: jumlah[k.id] || 0 }); });
+  var kelas = dbSemua_('Kelas').map(function (k) { return Object.assign(k, { jumlahSiswa: jumlah[k.id] || 0 }); });
   var classIndex = {};
   kelas.sort(function (a, b) { return a.nama.localeCompare(b.nama); }).forEach(function (k, i) { classIndex[k.id] = i; });
-  return logicAssignRooms_({
-    meetings: target,
+  var pilih = logicAssignRooms_({
+    meetings: [target],
     occupying: lainnya,
     rooms: dbSemua_('Ruang')
       .filter(function (r) { return r.aktif; })
@@ -170,11 +167,7 @@ function pilihRuangBanyak_(target, lainnya, kelasBaru) {
     slotsPerClass: {},
     rotationUnit: 'MINGGUAN',
   });
-}
-
-/** Pilih ruang kosong sesuai prioritas ruang (utama dulu, cadangan bila perlu). */
-function pilihRuangOtomatis_(target, lainnya) {
-  return pilihRuangBanyak_([target], lainnya).get(target) || '';
+  return pilih.get(target) || '';
 }
 
 function adminPtsJadwalkan_(ctx) {

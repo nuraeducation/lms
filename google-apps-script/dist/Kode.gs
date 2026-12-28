@@ -1,5 +1,5 @@
 /**
- * Nura LMS v1.16.0 — Google Apps Script (server & database)
+ * Nura LMS v1.17.0 — Google Apps Script (server & database)
  * File gabungan dari src/*.js (dibuat oleh tools/build.mjs). Jangan diedit langsung;
  * ubah file di src/ lalu jalankan ulang build. Tampilannya ada di GitHub Pages, tidak di sini.
  */
@@ -12,7 +12,7 @@
 
 var APP = {
   NAMA_DEFAULT: 'Nura Education',
-  VERSI: '1.16.0',
+  VERSI: '1.17.0',
   SESI_HARI: 14, // lama sesi login
   CACHE_SESI_DETIK: 21600, // 6 jam (batas maksimum CacheService)
   CACHE_TABEL_DETIK: 1500, // 25 menit; disegarkan tiap 10 menit (dbHangatkanCache_), langsung dibuang saat datanya berubah
@@ -284,6 +284,16 @@ function hashSandi_(sandi, garam) {
   for (var i = 0; i < APP.PUTARAN_HASH; i++) {
     h = bytesKeHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, h + garam, Utilities.Charset.UTF_8));
   }
+  return h;
+}
+
+/**
+ * hashSandi_ yang dihitung dengan JavaScript biasa, tanpa ratusan panggilan ke layanan Utilities per akun: dipakai saat membuat
+ * puluhan akun sekaligus. Hasilnya sama persis dengan hashSandi_.
+ */
+function hashSandiCepat_(sandi, garam) {
+  var h = garam + ':' + sandi;
+  for (var i = 0; i < APP.PUTARAN_HASH; i++) h = bytesKeHex_(pushSha256Bita_(pushUtf8_(h + garam)));
   return h;
 }
 
@@ -780,6 +790,211 @@ function logicAssignRooms_(p) {
     result.set(m, chosen);
   });
   return result;
+}
+
+/**
+ * Pasangkan setiap baris dengan satu kolom yang berbeda sehingga jumlah biayanya paling kecil (algoritma Hungaria).
+ * biaya[baris][kolom]; kolomnya paling sedikit sebanyak baris. → kolom tiap baris
+ */
+function logicPasangkan_(biaya) {
+  var n = biaya.length;
+  var m = n ? biaya[0].length : 0;
+  var u = [];
+  var v = [];
+  var milik = []; // kolom → baris (mulai dari 1; 0 = belum dipakai)
+  var asal = [];
+  var i;
+  var j;
+  for (i = 0; i <= n; i++) u[i] = 0;
+  for (j = 0; j <= m; j++) { v[j] = 0; milik[j] = 0; asal[j] = 0; }
+  for (i = 1; i <= n; i++) {
+    var kecil = [];
+    var sudah = [];
+    for (j = 0; j <= m; j++) { kecil[j] = Infinity; sudah[j] = false; }
+    var kini = 0;
+    milik[0] = i;
+    do {
+      sudah[kini] = true;
+      var b = milik[kini];
+      var selisih = Infinity;
+      var lanjut = 0;
+      for (j = 1; j <= m; j++) {
+        if (sudah[j]) continue;
+        var x = biaya[b - 1][j - 1] - u[b] - v[j];
+        if (x < kecil[j]) { kecil[j] = x; asal[j] = kini; }
+        if (kecil[j] < selisih) { selisih = kecil[j]; lanjut = j; }
+      }
+      for (j = 0; j <= m; j++) {
+        if (sudah[j]) { u[milik[j]] += selisih; v[j] -= selisih; } else kecil[j] -= selisih;
+      }
+      kini = lanjut;
+    } while (milik[kini]);
+    while (kini) { milik[kini] = milik[asal[kini]]; kini = asal[kini]; }
+  }
+  var out = [];
+  for (j = 1; j <= m; j++) if (milik[j]) out[milik[j] - 1] = j - 1;
+  return out;
+}
+
+/**
+ * Bagi ruang untuk jadwal satu masa (jadwal dari file) sehingga setiap kelas berpindah ruang secara merata.
+ * Aturannya, mulai dari yang terpenting:
+ *   1. satu ruang hanya untuk satu kelas pada jam yang sama, dan semua kelas kebagian ruang;
+ *   2. ruang cadangan hanya dipakai bila ruang utama habis pada jam itu (mis. kelas ke-4 dalam semalam);
+ *   3. setiap kelas memakai setiap ruang sama seringnya, dan ruang cadangan tidak jatuh ke kelas yang itu-itu saja
+ *      (termasuk pada masa sebelumnya);
+ *   4. ruangnya tidak sama dua kali berturut-turut, kecuali dua sesi yang menyambung di hari yang sama;
+ *   5. selebihnya mengikuti urutan ruang.
+ * p = {meetings: yang perlu ruang, occupying: pertemuan lain yang ruangnya tetap (termasuk milik kelas yang sama),
+ *      riwayat: pertemuan sebelum masa ini, rooms: terurut, classById: {id: {nama, jumlahSiswa, modeRuang, ruangTetapId}}}
+ * @returns {Map} pertemuan -> ruangId ('' bila tidak ada ruang tersedia)
+ */
+function logicBagiRuang_(p) {
+  var B = { TERPAKAI: 1e15, TANPA: 1e13, BUKAN_TETAP: 1e11, CADANGAN: 1e9, PINDAH: 1e7, SERING: 1e4, PERNAH: 400, BERTURUT: 100 };
+  var hasil = new Map();
+  var ruangDari = function (m) { return hasil.has(m) ? hasil.get(m) : m.ruangId || ''; };
+  var urutWaktu = function (a, b) { return a.tanggal.localeCompare(b.tanggal) || logicTimeToMin_(a.mulai) - logicTimeToMin_(b.mulai); };
+  var menyambung = function (a, b) {
+    return a.tanggal === b.tanggal && Math.max(logicTimeToMin_(a.mulai), logicTimeToMin_(b.mulai)) - Math.min(logicTimeToMin_(a.selesai), logicTimeToMin_(b.selesai)) <= 30;
+  };
+  var utama = {}; // ruang utama → urutannya
+  var nUtama = 0;
+  p.rooms.forEach(function (r) { if (!r.cadangan) utama[r.id] = nUtama++; });
+
+  var kelas = {}; // {deret: pertemuannya berurutan, pakai: {ruang: berapa kali pada masa ini}, pernah: {ruang: … sebelumnya}, …}
+  p.meetings.forEach(function (m) { kelas[m.kelasId] = kelas[m.kelasId] || { deret: [], pakai: {}, pernah: {} }; });
+  Object.keys(kelas).sort(function (a, b) {
+    return String((p.classById[a] || {}).nama || '').localeCompare(String((p.classById[b] || {}).nama || '')) || (a < b ? -1 : 1);
+  }).forEach(function (id, i) {
+    var k = p.classById[id] || {};
+    var muat = p.rooms.filter(function (r) { return !Number(r.kapasitas) || Number(r.kapasitas) >= (Number(k.jumlahSiswa) || 0); });
+    kelas[id].urut = i;
+    kelas[id].boleh = {};
+    (muat.length ? muat : p.rooms).forEach(function (r) { kelas[id].boleh[r.id] = true; });
+    kelas[id].tetap = k.modeRuang === 'TETAP' && p.rooms.some(function (r) { return r.id === k.ruangTetapId; }) ? k.ruangTetapId : '';
+  });
+  var perHari = {}; // pertemuan yang memakai ruang, menurut tanggal
+  var catat = function (m) { (perHari[m.tanggal] = perHari[m.tanggal] || []).push(m); };
+  var terakhir = {};
+  (p.riwayat || []).forEach(function (m) {
+    var k = kelas[m.kelasId];
+    if (!k || !m.ruangId || m.status === 'BATAL') return;
+    k.pernah[m.ruangId] = (k.pernah[m.ruangId] || 0) + 1;
+    if (!terakhir[m.kelasId] || urutWaktu(terakhir[m.kelasId], m) < 0) terakhir[m.kelasId] = m;
+  });
+  p.occupying.forEach(function (m) {
+    if (!m.ruangId || m.status === 'BATAL') return;
+    catat(m);
+    var k = m.jenis === 'PTS' ? null : kelas[m.kelasId];
+    if (!k) return;
+    k.deret.push(m);
+    k.pakai[m.ruangId] = (k.pakai[m.ruangId] || 0) + 1;
+  });
+  p.meetings.forEach(function (m) { catat(m); kelas[m.kelasId].deret.push(m); });
+  var letak = new Map(); // pertemuan → urutannya di deret kelasnya
+  Object.keys(kelas).forEach(function (id) {
+    kelas[id].deret.sort(urutWaktu);
+    if (terakhir[id]) kelas[id].deret.unshift(terakhir[id]);
+    kelas[id].deret.forEach(function (m, i) { letak.set(m, i); });
+  });
+
+  /** Pertemuan lain yang memakai ruang itu pada jam yang sama. */
+  var pemakai = function (m, ruangId) { return perHari[m.tanggal].filter(function (o) { return o !== m && ruangDari(o) === ruangId && logicOverlaps_(o, m); }); };
+  var biaya = function (m, r) {
+    var k = kelas[m.kelasId];
+    if (pemakai(m, r.id).length) return B.TERPAKAI;
+    if (k.tetap === r.id) return 0;
+    if (!k.boleh[r.id]) return B.TERPAKAI;
+    var n = (k.tetap ? B.BUKAN_TETAP : 0) + B.SERING * (2 * (k.pakai[r.id] || 0) + 1);
+    var i = letak.get(m);
+    [k.deret[i - 1], k.deret[i + 1]].forEach(function (x) {
+      var lain = x ? ruangDari(x) : '';
+      if (!lain) return;
+      if (menyambung(x, m)) n += lain === r.id ? 0 : B.PINDAH;
+      else if (lain === r.id) n += B.BERTURUT;
+    });
+    if (r.cadangan) return n + B.CADANGAN + B.PERNAH * Math.min(9, k.pernah[r.id] || 0);
+    // Giliran: ruang utama sesudah yang terakhir dipakai; kelas yang baru mulai berangkat dari ruang yang berbeda-beda.
+    var lalu = k.urut - 1;
+    for (var j = i - 1; j >= 0; j--) {
+      var u = utama[ruangDari(k.deret[j])];
+      if (u !== undefined) { lalu = u; break; }
+    }
+    return n + Math.min(9, (((utama[r.id] - lalu - 1) % nUtama) + nUtama) % nUtama);
+  };
+
+  var bareng = {}; // pertemuan yang mulainya bersamaan
+  p.meetings.forEach(function (m) { var w = m.tanggal + '|' + m.mulai; (bareng[w] = bareng[w] || []).push(m); });
+  var waktu = Object.keys(bareng).sort();
+  waktu.forEach(function (w) { bareng[w].sort(function (a, b) { return kelas[a.kelasId].urut - kelas[b.kelasId].urut; }); });
+  var hitung = function (m, id, n) { if (id) kelas[m.kelasId].pakai[id] = (kelas[m.kelasId].pakai[id] || 0) + n; };
+  /** Bagi ruang untuk satu waktu, dengan ruang di waktu lain seperti adanya. true bila hasilnya lebih baik dari yang sekarang. */
+  var bagi = function (list) {
+    var lama = list.map(function (m) { return hasil.get(m); });
+    list.forEach(function (m, i) { hitung(m, lama[i], -1); hasil.set(m, ''); });
+    var tabel = list.map(function (m) { return p.rooms.map(function (r) { return biaya(m, r); }).concat(list.map(function () { return B.TANPA; })); });
+    var pilih = logicPasangkan_(tabel);
+    var jumlah = function (kolom) { return kolom.reduce(function (a, k, i) { return a + tabel[i][k]; }, 0); };
+    var kolomLama = lama.map(function (id) { var k = p.rooms.map(function (r) { return r.id; }).indexOf(id); return k < 0 ? p.rooms.length : k; });
+    var baik = lama[0] === undefined || jumlah(pilih) < jumlah(kolomLama);
+    list.forEach(function (m, i) {
+      var id = baik ? (p.rooms[pilih[i]] || { id: '' }).id : lama[i];
+      hasil.set(m, id);
+      hitung(m, id, 1);
+    });
+    return baik;
+  };
+
+  var bebas = function (m) { // boleh ditukar sendirian
+    var k = kelas[m.kelasId];
+    var i = letak.get(m);
+    return hasil.has(m) && !k.tetap && [k.deret[i - 1], k.deret[i + 1]].every(function (x) { return !x || !menyambung(x, m); });
+  };
+  /**
+   * Kelas `awal` terlalu sering di ruang a dibanding b: satu pertemuannya pindah ke b. Bila b sedang dipakai kelas lain, kelas itu
+   * ganti ke a, dan bila karena itu ia kelebihan a, giliran pertemuannya yang lain pindah ke b, dan seterusnya. Selisih kelas
+   * lain tidak pernah bertambah. true bila ada rangkaian tukar yang tuntas.
+   */
+  var tukarBerantai = function (awal, a, b) {
+    var tukar = function (m, y) {
+      [[m, a, b], [y, b, a]].forEach(function (x) { if (x[0]) { hitung(x[0], x[1], -1); hasil.set(x[0], x[2]); hitung(x[0], x[2], 1); } });
+    };
+    var asal = {}; // kelas → [pertemuan yang pindah ke b, pertemuan kelas ini yang ganti ke a, kelas sebelumnya]
+    asal[awal] = null;
+    var antre = [awal];
+    for (var q = 0; q < antre.length; q++) {
+      var id = antre[q];
+      var punya = kelas[id].boleh[b] ? kelas[id].deret.filter(function (m) { return hasil.get(m) === a && bebas(m); }) : [];
+      for (var i = 0; i < punya.length; i++) {
+        var lain = pemakai(punya[i], b);
+        var y = lain[0];
+        if (lain.length > 1 || (y && (!bebas(y) || !kelas[y.kelasId].boleh[a] || pemakai(y, a).length > 1 || asal[y.kelasId] !== undefined))) continue;
+        if (y && (kelas[y.kelasId].pakai[b] || 0) <= (kelas[y.kelasId].pakai[a] || 0)) {
+          asal[y.kelasId] = [punya[i], y, id];
+          antre.push(y.kelasId);
+          continue;
+        }
+        tukar(punya[i], y);
+        for (var x = asal[id]; x; x = asal[x[2]]) tukar(x[0], x[1]);
+        return true;
+      }
+    }
+    return false;
+  };
+  var ratakan = function () {
+    var ada = false;
+    Object.keys(kelas).forEach(function (id) {
+      Object.keys(utama).forEach(function (a) {
+        Object.keys(utama).forEach(function (b) { if ((kelas[id].pakai[a] || 0) > (kelas[id].pakai[b] || 0) + 1 && tukarBerantai(id, a, b)) ada = true; });
+      });
+    });
+    return ada;
+  };
+
+  waktu.forEach(function (w) { bagi(bareng[w]); });
+  // Malam-malam awal dibagi tanpa mengetahui malam berikutnya: ulangi sampai tidak ada lagi yang dapat diratakan.
+  for (var ke = 0, lagi = waktu.length > 1; lagi && ke < 24; ke++) lagi = waktu.filter(function (w) { return bagi(bareng[w]); }).length > 0 || ratakan();
+  return hasil;
 }
 
 /**
@@ -2198,12 +2413,12 @@ function authGantiSandi_(ctx) {
   return { user: penggunaPublik_(dbCari_('Pengguna', u.id)) };
 }
 
-/** Buat atau perbarui kredensial pengguna; mengembalikan kata sandi awal bila dibuat otomatis. */
-function aturSandiPengguna_(user, sandi) {
+/** Buat atau perbarui kredensial pengguna; mengembalikan kata sandi awal bila dibuat otomatis. hash (opsional) = pengganti hashSandi_. */
+function aturSandiPengguna_(user, sandi, hash) {
   var s = sandi ? validasiSandi_(sandi) : sandiAcak_(8);
   var garam = Utilities.getUuid();
   user.garam = garam;
-  user.hashSandi = hashSandi_(s, garam);
+  user.hashSandi = (hash || hashSandi_)(s, garam);
   user.wajibGantiSandi = true;
   return s;
 }
@@ -5763,7 +5978,7 @@ function menuWhatsApp() {
  * Versi kode di file ini. Sengaja ditulis terpisah dari APP.VERSI: bila proyek Apps Script masih berisi
  * kode LMS lama di file lain (mis. Code.gs), APP.VERSI ikut tertimpa versi lama, tetapi nilai ini tidak.
  */
-var VERSI_KODE_INI_ = '1.16.0';
+var VERSI_KODE_INI_ = '1.17.0';
 
 /** Alamat server (…/exec) yang dipakai GitHub Pages & aplikasi HP. Diisi tools/build.mjs dari pages/alamat-server.txt. */
 var ALAMAT_SERVER_APLIKASI_ = 'https://script.google.com/macros/s/AKfycbwornzHI-1EanLkQzGuSaDnJfz1t64wJ98fh1HHd7uVCzyWTPNdjCQJ167vpGYmdHpl_w/exec';
@@ -6651,17 +6866,14 @@ function adminPts_() {
   };
 }
 
-/**
- * Ruang untuk beberapa pertemuan: bergiliran seperti jadwal otomatis, tanpa bentrok dengan `lainnya` → Map(pertemuan → id ruang).
- * kelasBaru: kelas yang belum tersimpan (dari file jadwal).
- */
-function pilihRuangBanyak_(target, lainnya, kelasBaru) {
+/** Pilih ruang kosong sesuai prioritas ruang (utama dulu, cadangan bila perlu). */
+function pilihRuangOtomatis_(target, lainnya) {
   var jumlah = jumlahSiswaPerKelas_();
-  var kelas = dbSemua_('Kelas').concat(kelasBaru || []).map(function (k) { return Object.assign(k, { jumlahSiswa: jumlah[k.id] || 0 }); });
+  var kelas = dbSemua_('Kelas').map(function (k) { return Object.assign(k, { jumlahSiswa: jumlah[k.id] || 0 }); });
   var classIndex = {};
   kelas.sort(function (a, b) { return a.nama.localeCompare(b.nama); }).forEach(function (k, i) { classIndex[k.id] = i; });
-  return logicAssignRooms_({
-    meetings: target,
+  var pilih = logicAssignRooms_({
+    meetings: [target],
     occupying: lainnya,
     rooms: dbSemua_('Ruang')
       .filter(function (r) { return r.aktif; })
@@ -6672,11 +6884,7 @@ function pilihRuangBanyak_(target, lainnya, kelasBaru) {
     slotsPerClass: {},
     rotationUnit: 'MINGGUAN',
   });
-}
-
-/** Pilih ruang kosong sesuai prioritas ruang (utama dulu, cadangan bila perlu). */
-function pilihRuangOtomatis_(target, lainnya) {
-  return pilihRuangBanyak_([target], lainnya).get(target) || '';
+  return pilih.get(target) || '';
 }
 
 function adminPtsJadwalkan_(ctx) {
@@ -9647,11 +9855,13 @@ function pushEnkripsi_(teks, p256dh, auth, sementara, garam) {
 
 // ===== 20_JadwalUnggah.js =====
 /**
- * Unggah jadwal: jadwal dari file (mis. ekspor aSc TimeTables) menjadi pertemuan di LMS, lalu siswa tiap kelas langsung
- * menerima pemberitahuannya.
+ * Unggah jadwal: jadwal dari file (Excel satu tabel untuk semua kelas, atau ekspor aSc TimeTables) menjadi pertemuan di
+ * LMS, lalu siswa tiap kelas langsung menerima pemberitahuannya.
  *
  * File dibaca di peramban (web/BacaJadwal.js & web/FileJadwal.js). Yang sampai di sini sudah berupa daftar pertemuan:
- * {kelasId, tanggal, mulai, selesai, trainerId, namaTrainer, mapel, ruangId, catatan}.
+ * {kelasId, tanggal, mulai, selesai, trainerId, namaTrainer, mapel, ruangId, catatan}, dan bila ditulis di file:
+ *   - siswa tiap kelas (unggahSiswa_): yang belum punya akun dibuatkan, yang pindah kelas dipindahkan;
+ *   - ruang prioritas dan ruang cadangan (unggahRuang_). Ruang tiap pertemuan dibagi bergiliran oleh logicBagiRuang_.
  *
  * Masa sebuah file = Senin pekan pertamanya sampai Minggu pekan terakhirnya, untuk kelas-kelas yang ada di dalamnya.
  * Selama masa itu isi file menggantikan pola mingguan dan file sebelumnya:
@@ -9669,6 +9879,10 @@ var UNGGAH = {
   MAKS_NAMA_LAIN: 500, // per jenis nama
   MAKS_PESAN: 1950, // notifikasi paling panjang 2000 huruf
   MAKS_KONFLIK: 40,
+  MAKS_SISWA: 1000,
+  MAKS_RUANG: 50,
+  HARI_RIWAYAT_RUANG: 60, // pemakaian ruang sebelum masa file yang ikut diperhitungkan saat membagi ruang
+  DETIK_AKUN: 3600, // selama ini daftar akun baru dapat diminta lagi, bila jawaban pertamanya tidak sampai
   JAM_UMUM: [['16:00', '17:30'], ['19:00', '20:30']], // dipakai contoh Excel bila LMS belum punya jadwal
 };
 
@@ -9681,26 +9895,34 @@ function unggahCakupan_() {
   return out;
 }
 
-/** Penulisan nama di file yang pernah dipasangkan admin: {kelas: {teks: id}, trainer, ruang, mapel}. trainer '-' = tulis namanya saja. */
+/**
+ * Penulisan nama di file yang pernah dipasangkan admin: {kelas: {teks: id}, trainer, ruang, mapel, siswa: {'idKelas|teks': id}}.
+ * trainer '-' = tulis namanya saja.
+ */
 function unggahNamaLain_() {
   var r = dbCari_('Pengaturan', 'jadwalNamaLain');
   var isi = null;
   try { isi = r && r.nilai ? JSON.parse(r.nilai) : null; } catch (e) { isi = null; }
   var out = {};
-  ['kelas', 'trainer', 'ruang', 'mapel'].forEach(function (j) { out[j] = (isi && isi[j]) || {}; });
+  ['kelas', 'trainer', 'ruang', 'mapel', 'siswa'].forEach(function (j) { out[j] = (isi && isi[j]) || {}; });
   return out;
 }
 
-function unggahSimpanNamaLain_(baru, idKelas) {
+function unggahSimpanNamaLain_(baru, id) {
   if (!baru || typeof baru !== 'object') return;
-  var ada = { kelas: indeksBy_(dbSemua_('Kelas')), trainer: indeksBy_(dbSemua_('Pengguna')), ruang: indeksBy_(dbSemua_('Ruang')) };
+  var pengguna = indeksBy_(dbSemua_('Pengguna'));
+  var ada = { kelas: indeksBy_(dbSemua_('Kelas')), trainer: pengguna, ruang: indeksBy_(dbSemua_('Ruang')), siswa: pengguna };
   var semua = unggahNamaLain_();
   var asal = JSON.stringify(semua);
   Object.keys(semua).forEach(function (j) {
     Object.keys(baru[j] || {}).slice(0, UNGGAH.MAKS_NAMA_LAIN).forEach(function (teks) {
       var v = String(baru[j][teks] || '');
-      if (j === 'kelas' && idKelas[v]) v = idKelas[v];
+      if (id[j] && id[j][v]) v = id[j][v];
       var k = teks.slice(0, 100);
+      if (j === 'siswa') {
+        var kelas = teks.split('|')[0];
+        k = ((id.kelas || {})[kelas] || kelas) + '|' + teks.slice(kelas.length + 1, kelas.length + 100);
+      }
       delete semua[j][k];
       if (j === 'mapel' ? v && v.length <= 80 : ada[j][v] || (j === 'trainer' && v === '-')) semua[j][k] = v;
     });
@@ -9715,14 +9937,171 @@ function unggahSimpanNamaLain_(baru, idKelas) {
 // Membaca kiriman & menyusun rencana
 // ---------------------------------------------------------------------------
 
-/** Periksa kiriman dari tampilan → {sesi, kelas: {id: kelas}, baru: [kelas], idKelas: {kunci sementara: id}, dari, sampai, ganda}. */
+/**
+ * Ruang yang dipakai jadwal ini. Bila file menyebut ruang prioritas & cadangannya (p.ruang = {utama: [id], cadangan: [id]}),
+ * hanya ruang itu yang digilir dan perannya disimpan; selain itu semua ruang aktif di LMS.
+ * → {daftar: ruang terurut, baru: [ruang], ubah: [{id, cadangan}], nonaktif: [nama], dariFile, id: {kunci sementara: id}}
+ */
+function unggahRuang_(p) {
+  var semua = dbSemua_('Ruang').sort(function (a, b) { return (a.urutan || 0) - (b.urutan || 0); });
+  var out = { daftar: [], baru: [], ubah: [], nonaktif: [], dariFile: false, id: {} };
+  var urutan = semua.reduce(function (n, r) { return Math.max(n, Number(r.urutan) || 0); }, 0);
+  (Array.isArray(p.ruangBaru) ? p.ruangBaru : []).slice(0, UNGGAH.MAKS_RUANG).forEach(function (x) {
+    var nama = vTeks_(x && x.nama, 'Nama ruang baru', { wajib: true, maks: 80 }).replace(/\s+/g, ' ');
+    var r = semua.filter(function (y) { return logicNormTeks_(y.nama) === logicNormTeks_(nama); })[0];
+    if (!r) {
+      r = { id: idBaru_('R'), nama: nama, kapasitas: '', lokasi: '', urutan: 0, aktif: true, cadangan: false };
+      semua.push(r);
+      out.baru.push(r);
+    }
+    out.id[String(x.id || '')] = r.id;
+  });
+  var byId = indeksBy_(semua);
+  var baru = indeksBy_(out.baru);
+  var sudah = {};
+  ['utama', 'cadangan'].forEach(function (peran) {
+    var daftar = p.ruang && Array.isArray(p.ruang[peran]) ? p.ruang[peran] : [];
+    daftar.slice(0, UNGGAH.MAKS_RUANG).forEach(function (v) {
+      var r = byId[out.id[v] || v];
+      if (!r || sudah[r.id]) return;
+      sudah[r.id] = true;
+      if (!r.aktif) { out.nonaktif.push(r.nama); return; }
+      if (!baru[r.id] && !!r.cadangan !== (peran === 'cadangan')) out.ubah.push({ id: r.id, nama: r.nama, cadangan: peran === 'cadangan' });
+      r.cadangan = peran === 'cadangan';
+      out.daftar.push(r);
+    });
+  });
+  // Urutan ruang baru mengikuti prioritasnya di file.
+  var letak = function (r) { var i = out.daftar.indexOf(r); return i < 0 ? out.daftar.length : i; };
+  out.baru.sort(function (a, b) { return letak(a) - letak(b); }).forEach(function (r) { r.urutan = ++urutan; });
+  out.dariFile = out.daftar.length > 0;
+  if (!out.dariFile) out.daftar = semua.filter(function (r) { return r.aktif; });
+  return out;
+}
+
+/**
+ * Siswa yang tertulis di file: p.siswa = [{id} atau {nama, username, sandi}, + kelas: [id], lepas: [id]].
+ * Yang dikenal dimasukkan ke kelasnya (dan dikeluarkan dari kelas `lepas`); yang belum punya akun dibuatkan.
+ * ambilKelas(id, keterangan) → id kelas sebenarnya.
+ * → {baru: [pengguna], ubah: [{id, kelasIds, aktif}], masuk: {kelasId: [id siswa]}, semua: siswa aktif sesudahnya,
+ *    jumlah: {baru, pindah, masuk, lepas, tetap: satu siswa dihitung sekali; aktif: yang akunnya diaktifkan lagi}}
+ */
+function unggahSiswa_(p, ambilKelas) {
+  var daftar = Array.isArray(p.siswa) ? p.siswa : [];
+  if (daftar.length > UNGGAH.MAKS_SISWA) gagal_('Paling banyak ' + UNGGAH.MAKS_SISWA + ' siswa sekali unggah. Bagi menjadi beberapa file.');
+  var pengguna = dbSemua_('Pengguna');
+  var byId = indeksBy_(pengguna);
+  var dipakai = indeksBy_(pengguna, 'username');
+  var siswa = pengguna.filter(function (u) { return u.peran === PERAN.SISWA; });
+  var rencana = {}; // id → {u, kelas: kelas semula, aktif: semula}
+  daftar.forEach(function (x, i) {
+    x = x || {};
+    var ke = ' (siswa ke-' + (i + 1) + ')';
+    var kelas = function (v) { return unik_((Array.isArray(v) ? v : []).map(function (id) { return ambilKelas(id, ke); })); };
+    var masuk = kelas(x.kelas);
+    var lepas = kelas(x.lepas);
+    var nama = x.id ? '' : vTeks_(x.nama, 'Nama siswa' + ke, { wajib: true, maks: 100 }).replace(/\s+/g, ' ');
+    var username = !x.id && x.username ? normalisasiUsername_(x.username) : '';
+    var u = x.id ? byId[x.id] : username ? dipakai[username] : null;
+    if (x.id && (!u || u.peran !== PERAN.SISWA)) gagal_('Siswa tidak ditemukan' + ke + '. Muat ulang halaman lalu coba lagi.');
+    var senama = function (s) { return logicNormTeks_(s.nama) === logicNormTeks_(nama); };
+    if (!x.id && u && (u.peran !== PERAN.SISWA || !senama(u))) gagal_('Username "' + username + '" untuk ' + nama + ' sudah dipakai ' + u.nama + '. Ganti username itu di file.');
+    // Nama yang sama di kelas yang sama = orang yang sama (mis. akunnya baru saja dibuat lewat perangkat lain).
+    if (!u && !username) u = siswa.filter(function (s) { return senama(s) && (s.kelasIds || []).some(function (id) { return masuk.indexOf(id) >= 0; }); })[0];
+    if (!u) {
+      u = { id: idBaru_('U'), peran: PERAN.SISWA, nama: nama, username: username, telepon: '', kelasIds: [], aktif: true, loginTerakhir: '', baru: i };
+      byId[u.id] = u;
+      siswa.push(u);
+      if (username) dipakai[username] = u;
+    }
+    if (!rencana[u.id]) rencana[u.id] = { u: u, kelas: (u.kelasIds || []).slice(), aktif: u.aktif };
+    u.kelasIds = unik_((u.kelasIds || []).filter(function (id) { return lepas.indexOf(id) < 0; }).concat(masuk));
+    if (masuk.length) u.aktif = true;
+  });
+  var out = { baru: [], ubah: [], masuk: {}, semua: siswa.filter(function (u) { return u.aktif; }), jumlah: { baru: 0, pindah: 0, masuk: 0, lepas: 0, tetap: 0, aktif: 0 } };
+  Object.keys(rencana).forEach(function (id) {
+    var r = rencana[id];
+    var u = r.u;
+    var diaktifkan = u.aktif && !r.aktif;
+    var masuk = u.kelasIds.filter(function (k) { return diaktifkan || r.kelas.indexOf(k) < 0; });
+    var lepas = r.kelas.filter(function (k) { return u.kelasIds.indexOf(k) < 0; });
+    masuk.forEach(function (k) { (out.masuk[k] = out.masuk[k] || []).push(id); });
+    out.jumlah[u.baru !== undefined ? 'baru' : masuk.length && lepas.length ? 'pindah' : masuk.length ? 'masuk' : lepas.length ? 'lepas' : 'tetap']++;
+    if (u.baru !== undefined) { out.baru.push(u); return; }
+    if (diaktifkan) out.jumlah.aktif++;
+    if (masuk.length || lepas.length || diaktifkan) out.ubah.push({ id: id, kelasIds: u.kelasIds, aktif: u.aktif });
+  });
+  return out;
+}
+
+/** Username dari nama siswa yang belum dipakai: "M. Rizky Pratama" → rizky.pratama, lalu rizky.pratama2, … */
+function unggahUsername_(nama, dipakai) {
+  var kata = String(nama).normalize('NFD').replace(/[\u0300-\u036f'’‘`]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  var utuh = kata.filter(function (k) { return k.length > 1; }); // singkatan satu huruf dilewati bila masih ada dua kata lain
+  var dasar = (utuh.length > 1 ? utuh : kata).slice(0, 2).join('.').slice(0, 50);
+  if (dasar.length < 3) dasar = 'siswa' + (dasar ? '.' + dasar : '');
+  for (var i = 1; ; i++) {
+    var u = dasar + (i > 1 ? i : '');
+    if (!dipakai[u]) return u;
+  }
+}
+
+/**
+ * Kata sandi awal untuk siswa yang belum punya akun, disiapkan sebelum kunci diambil karena perhitungannya banyak.
+ * → {urutan di p.siswa: {garam, hashSandi, wajibGantiSandi, sandi}}
+ */
+function unggahSandiSiswa_(p) {
+  var out = {};
+  var hash = null;
+  (Array.isArray(p.siswa) ? p.siswa : []).slice(0, UNGGAH.MAKS_SISWA).forEach(function (x, i) {
+    if (!x || x.id) return;
+    var u = {};
+    var sandi = x.sandi ? String(x.sandi) : '';
+    try {
+      u.sandi = aturSandiPengguna_(u, sandi, /^[ -~]*$/.test(sandi) ? hash : null);
+    } catch (e) {
+      if (e instanceof AppError_) gagal_(e.message.replace(/\.$/, '') + ' (' + String(x.nama || '').slice(0, 100) + ').');
+      throw e;
+    }
+    // Akun pertama dihitung dengan cara biasa. Bila cara cepat memberi hasil yang sama, sisanya memakai cara cepat.
+    if (!hash) hash = hashSandiCepat_(u.sandi, u.garam) === u.hashSandi ? hashSandiCepat_ : hashSandi_;
+    out[i] = u;
+  });
+  return out;
+}
+
+/** Baris Pengguna untuk siswa baru → {baris: [pengguna], akun: [{nama, kelas, username, sandi}]} (sandi hanya ada di jawaban ini). */
+function unggahAkunBaru_(baru, sandi, peta) {
+  var dipakai = indeksBy_(dbSemua_('Pengguna'), 'username');
+  baru.forEach(function (u) { if (u.username) dipakai[u.username] = u; });
+  // Sedikit lebih awal daripada pemberitahuannya, supaya jadwal pertamanya terhitung pesan baru di akun ini.
+  var dibuat = new Date(Date.now() - 1000).toISOString();
+  var akun = [];
+  var baris = baru.map(function (u) {
+    var s = sandi[u.baru];
+    if (!u.username) { u.username = unggahUsername_(u.nama, dipakai); dipakai[u.username] = u; }
+    akun.push({ nama: u.nama, kelas: u.kelasIds.map(function (id) { return namaDari_(peta.kelas, id); }).join(', '), username: u.username, sandi: s.sandi });
+    var b = Object.assign({}, u, { dibuat: dibuat, garam: s.garam, hashSandi: s.hashSandi, wajibGantiSandi: true });
+    delete b.baru;
+    return b;
+  });
+  akun.sort(function (a, b) { return a.kelas.localeCompare(b.kelas) || a.nama.localeCompare(b.nama); });
+  return { baris: baris, akun: akun };
+}
+function unggahKunciAkun_(kunciKirim) { return 'unggahan:akun:' + kunciKirim; }
+
+/**
+ * Periksa kiriman dari tampilan → {sesi, kelas: {id: kelas yang punya pertemuan}, baru: [kelas], idKelas: {kunci sementara: id}, dari, sampai, ganda,
+ * ruang (unggahRuang_), ruangUlang, siswa (unggahSiswa_)}.
+ */
 function unggahBaca_(p) {
   var daftar = Array.isArray(p.sesi) ? p.sesi : [];
   if (!daftar.length) gagal_('Belum ada pertemuan yang dapat disimpan.');
   if (daftar.length > UNGGAH.MAKS_SESI) gagal_('Paling banyak ' + UNGGAH.MAKS_SESI + ' pertemuan sekali unggah. Bagi menjadi beberapa file.');
   var kelasAda = indeksBy_(dbSemua_('Kelas'));
   var pengguna = indeksBy_(dbSemua_('Pengguna'));
-  var ruang = indeksBy_(dbSemua_('Ruang'));
+  var gilir = unggahRuang_(p);
+  var ruang = indeksBy_(dbSemua_('Ruang').concat(gilir.baru));
   var pengampu = dbSemua_('Pengampu');
 
   // Kelas yang belum ada di LMS dibuat bersama jadwalnya. Bila namanya ternyata sudah ada, kelas itu yang dipakai.
@@ -9763,7 +10142,7 @@ function unggahBaca_(p) {
       trainerId: t ? t.id : '',
       namaTrainer: t ? '' : vTeks_(x.namaTrainer, 'Nama trainer' + ke, { maks: 100 }),
       mapel: vTeks_(x.mapel, 'Mata pelajaran' + ke, { maks: 80 }) || (t ? logicMapelTrainer_(pengampu, t.id, k.jenjang) : ''),
-      ruangId: ruang[x.ruangId] ? x.ruangId : '',
+      ruangId: ruang[gilir.id[x.ruangId] || x.ruangId] ? gilir.id[x.ruangId] || x.ruangId : '',
       catatan: vTeks_(x.catatan, 'Catatan' + ke, { maks: 500 }),
     };
     if (logicTimeToMin_(s.selesai) <= logicTimeToMin_(s.mulai)) gagal_('Jam selesai harus setelah jam mulai' + ke + '.');
@@ -9779,9 +10158,16 @@ function unggahBaca_(p) {
   var dari = logicMondayOf_(tanggal[0]);
   var sampai = logicAddDays_(logicMondayOf_(tanggal[tanggal.length - 1]), 6);
   if (logicAddDays_(dari, UNGGAH.MAKS_HARI) < sampai) gagal_('Rentang tanggal jadwal terlalu panjang (' + logicRentangTanggal_(dari, sampai) + '). Periksa tanggal di file.');
+  var bersiswa = {}; // kelas yang disebut di daftar siswa, walaupun belum punya pertemuan di file ini
+  var siswa = unggahSiswa_(p, function (v, ke) {
+    var id = idKelas[v] || String(v || '');
+    if (!baru[id] && !kelasAda[id]) gagal_('Kelas tidak ditemukan' + ke + '. Muat ulang halaman lalu coba lagi.');
+    bersiswa[id] = true;
+    return id;
+  });
   return {
-    sesi: sesi, kelas: kelas, idKelas: idKelas, dari: dari, sampai: sampai, ganda: ganda,
-    baru: Object.keys(baru).filter(function (id) { return kelas[id]; }).map(function (id) { return baru[id]; }),
+    sesi: sesi, kelas: kelas, idKelas: idKelas, dari: dari, sampai: sampai, ganda: ganda, ruang: gilir, ruangUlang: vBool_(p.ruangUlang), siswa: siswa,
+    baru: Object.keys(baru).filter(function (id) { return kelas[id] || bersiswa[id]; }).map(function (id) { return baru[id]; }),
   };
 }
 
@@ -9790,6 +10176,22 @@ function unggahLewat_(ms) {
   var hari = Utilities.formatDate(new Date(ms), zonaWaktu_(), 'yyyy-MM-dd');
   var jam = Utilities.formatDate(new Date(ms), zonaWaktu_(), 'HH:mm');
   return function (m) { return m.tanggal < hari || (m.tanggal === hari && m.selesai <= jam); };
+}
+
+/** Ruang untuk pertemuan yang ruangnya tidak tertulis di file: bergiliran merata tanpa bentrok dengan `lainnya` → Map(pertemuan → id ruang). */
+function unggahBagiRuang_(butuh, lainnya, k) {
+  var jumlah = {};
+  k.siswa.semua.forEach(function (u) { (u.kelasIds || []).forEach(function (id) { jumlah[id] = (jumlah[id] || 0) + 1; }); });
+  var kelas = {};
+  Object.keys(k.kelas).forEach(function (id) { kelas[id] = Object.assign({}, k.kelas[id], { jumlahSiswa: jumlah[id] || 0 }); });
+  var awal = logicAddDays_(k.dari, -UNGGAH.HARI_RIWAYAT_RUANG);
+  return logicBagiRuang_({
+    meetings: butuh,
+    occupying: lainnya,
+    riwayat: dbFilter_('Pertemuan', function (m) { return m.tanggal < k.dari && m.tanggal >= awal && k.kelas[m.kelasId] && m.jenis !== 'PTS'; }),
+    rooms: k.ruang.daftar,
+    classById: kelas,
+  });
 }
 
 /**
@@ -9801,7 +10203,7 @@ function unggahRencana_(k, id, timpa, now) {
   var lewat = unggahLewat_(now);
   var adaPresensi = {};
   dbSemua_('Presensi').forEach(function (x) { adaPresensi[x.pertemuanId] = true; });
-  var r = { tambah: [], ubah: [], segel: [], hapus: [], terkunci: [], tahan: [], batal: 0, tetap: 0, lewat: 0, akhir: [], perubahan: {}, hasil: [], lain: [] };
+  var r = { tambah: [], ubah: [], segel: [], hapus: [], terkunci: [], tahan: [], batal: 0, tetap: 0, lewat: 0, ruangTetap: 0, akhir: [], perubahan: {}, hasil: [], lain: [] };
   var lama = {}; // 'kelasId|tanggal' → pertemuan yang sudah ada
   dbFilter_('Pertemuan', function (m) { return m.tanggal >= k.dari && m.tanggal <= k.sampai; }).forEach(function (m) {
     var kunci = m.kelasId + '|' + m.tanggal;
@@ -9817,6 +10219,16 @@ function unggahRencana_(k, id, timpa, now) {
   var catat = function (jenis, a, b) { (r.perubahan[(b || a).kelasId] = r.perubahan[(b || a).kelasId] || []).push({ jenis: jenis, lama: a, baru: b }); };
   /** Ada yang berubah bagi siswa? */
   var beda = function (a, b) { return ['mulai', 'selesai', 'trainerId', 'mapel', 'catatan', 'ruangId'].some(function (f) { return (a[f] || '') !== (b[f] || ''); }); };
+  var sudah = unggahSudahDikabari_();
+  var hariIni = Utilities.formatDate(new Date(now), zonaWaktu_(), 'yyyy-MM-dd');
+  /**
+   * Ruang yang sudah dikabarkan ke siswa dipertahankan, kecuali admin meminta ruangnya dibagi ulang; selebihnya ikut dibagi
+   * bersama pertemuan lain agar gilirannya merata. Yang berlangsung hari ini dan yang terkunci tidak berpindah ruang.
+   */
+  var ruangTetap = function (m) {
+    if (m.terkunci || m.tanggal <= hariIni) return true;
+    return !k.ruangUlang && (sudah[m.kelasId] || []).some(function (x) { return m.tanggal >= x[0] && m.tanggal <= x[1]; });
+  };
   /** Pertemuan otomatis atau dari file sebelumnya, yang belum disentuh siapa pun. */
   var bebas = function (m) {
     return !lewat(m) && !m.terkunci && (m.sumber === 'OTOMATIS' || m.sumber === 'UNGGAHAN') && m.status !== 'BATAL' && m.status !== 'SELESAI';
@@ -9825,12 +10237,15 @@ function unggahRencana_(k, id, timpa, now) {
     var tetap = function (status) { r.akhir.push(m); r.hasil[s.urut] = { status: status, m: m }; };
     if (lewat(m)) { r.lewat++; tetap('LEWAT'); return; }
     if (m.status === 'BATAL') { r.batal++; tetap('BATAL'); return; }
-    var jamSama = s.mulai === m.mulai && s.selesai === m.selesai;
+    var ruangLama = s.mulai === m.mulai && s.selesai === m.selesai ? m.ruangId || '' : '';
+    if (!s.ruangId && ruangLama && ruangTetap(m)) {
+      if (!m.terkunci && m.tanggal > hariIni) r.ruangTetap++;
+    } else ruangLama = '';
     var b = Object.assign({}, m, {
       mulai: s.mulai,
       selesai: s.selesai,
       trainerId: s.trainerId || (s.namaTrainer ? '' : m.trainerId || ''),
-      ruangId: s.ruangId || (jamSama ? m.ruangId || '' : ''),
+      ruangId: s.ruangId || ruangLama,
       catatan: m.terkunci ? s.catatan || m.catatan || '' : s.catatan,
     });
     b.mapel = s.mapel || (b.trainerId === (m.trainerId || '') ? m.mapel || '' : '');
@@ -9838,10 +10253,9 @@ function unggahRencana_(k, id, timpa, now) {
     if (m.terkunci && !ganti) { r.tetap++; tetap('TETAP'); return; }
     if (m.terkunci && !timpa) { r.terkunci.push({ lama: m, baru: b }); tetap('TERKUNCI'); return; }
     Object.assign(b, { slotId: '', sumber: 'UNGGAHAN', unggahanId: id, terkunci: false });
-    if (ganti || !b.ruangId) r.ubah.push({ lama: m, baru: b });
-    else { r.tetap++; r.segel.push(b); }
+    r.ubah.push({ lama: m, baru: b, urut: s.urut });
     r.akhir.push(b);
-    r.hasil[s.urut] = { status: ganti ? 'UBAH' : 'TETAP', m: b };
+    r.hasil[s.urut] = { status: 'UBAH', m: b };
   };
 
   Object.keys(Object.assign({}, lama, berkas)).sort().forEach(function (kunci) {
@@ -9897,15 +10311,20 @@ function unggahRencana_(k, id, timpa, now) {
     });
   });
 
-  // Ruang yang tidak disebut di file dipilih bergiliran, tanpa bentrok dengan kelas lain.
   var butuh = r.tambah.concat(r.ubah.map(function (u) { return u.baru; })).filter(function (m) { return !m.ruangId; });
   if (butuh.length) {
-    var ruang = pilihRuangBanyak_(butuh, r.lain.concat(r.akhir.filter(function (m) { return butuh.indexOf(m) < 0; })), k.baru);
+    var ruang = unggahBagiRuang_(butuh, r.lain.concat(r.akhir.filter(function (m) { return butuh.indexOf(m) < 0; })), k);
     butuh.forEach(function (m) { m.ruangId = ruang.get(m) || ''; });
   }
   r.tambah.concat(r.ubah.map(function (u) { return u.baru; })).forEach(function (m) { m.status = lewat(m) ? 'SELESAI' : m.ruangId ? 'TERJADWAL' : 'KONFLIK'; });
   r.tambah.forEach(function (m) { if (!lewat(m)) catat('TAMBAH', null, m); });
-  r.ubah.forEach(function (u) { if (beda(u.lama, u.baru)) catat('UBAH', u.lama, u.baru); });
+  r.ubah = r.ubah.filter(function (u) {
+    if (beda(u.lama, u.baru)) { catat('UBAH', u.lama, u.baru); return true; }
+    r.hasil[u.urut].status = 'TETAP';
+    r.tetap++;
+    r.segel.push(u.baru);
+    return false;
+  });
   r.akhir.sort(urutPertemuan_);
   r.depan = r.akhir.filter(function (m) { return m.status !== 'BATAL' && !lewat(m); });
   return r;
@@ -10006,8 +10425,10 @@ function unggahSudahDikabari_() {
 
 /** Ringkasan per kelas beserta pesannya. BARU: belum pernah dikabarkan; BERUBAH; SAMA: tidak ada yang perlu dikabarkan. */
 function unggahPerKelas_(k, r, peta, waktuKirim, tambahan) {
-  var anggota = {}; // nomor urut siswa tiap kelas: yang ikut dua kelas tetap terhitung satu orang
-  dbFilter_('Pengguna', function (u) { return u.aktif && u.peran === PERAN.SISWA; }).forEach(function (u, i) {
+  var anggota = {}; // nomor urut siswa tiap kelas (sesudah daftar siswa di file diterapkan): yang ikut dua kelas tetap terhitung satu orang
+  var nomor = {};
+  k.siswa.semua.forEach(function (u, i) {
+    nomor[u.id] = i;
     (u.kelasIds || []).forEach(function (id) { (anggota[id] = anggota[id] || []).push(i); });
   });
   var sudah = unggahSudahDikabari_();
@@ -10029,6 +10450,7 @@ function unggahPerKelas_(k, r, peta, waktuKirim, tambahan) {
         tambah: perubahan.filter(function (u) { return u.jenis === 'TAMBAH'; }).length,
         ubah: perubahan.filter(function (u) { return u.jenis === 'UBAH'; }).length,
         hapus: perubahan.filter(function (u) { return u.jenis === 'HAPUS'; }).length,
+        masuk: (k.siswa.masuk[kelas.id] || []).map(function (id) { return nomor[id]; }), // yang baru bergabung lewat file ini, bernomor seperti anggota
       };
     });
 }
@@ -10052,12 +10474,13 @@ function unggahBacaKabar_(x) {
 }
 
 /**
- * Buat pemberitahuan (di dalam kunci). kelas = ringkasan dari unggahPerKelas_ yang akan dikabari; depan = pertemuan mendatang.
- * → {notifIds, waIds, tanpaGrup, penerima, trainer, kelas: [nama]}
+ * Buat pemberitahuan (di dalam kunci). kelas = ringkasan dari unggahPerKelas_ yang akan dikabari; depan = pertemuan mendatang;
+ * susulan = [{kelas: ringkasan, ids: [id siswa]}]: siswa yang baru masuk ke kelas yang jadwalnya tidak berubah.
+ * → {notifIds, waIds, tanpaGrup, penerima, susulan, trainer, kelas: [nama]}
  */
-function unggahKirimKabar_(kabar, kelas, depan, dari, sampai, peta, user) {
+function unggahKirimKabar_(kabar, kelas, depan, dari, sampai, peta, user, susulan) {
   var tampil = kabar.waktu || sekarangIso_();
-  var out = { notifIds: [], waIds: [], tanpaGrup: [], penerima: 0, trainer: 0, kelas: [], terjadwal: kabar.waktu };
+  var out = { notifIds: [], waIds: [], tanpaGrup: [], penerima: 0, susulan: 0, trainer: 0, kelas: [], terjadwal: kabar.waktu };
   kelas = kelas.filter(function (x) { return x.jumlah || (x.status === 'BERUBAH' && x.hapus); });
   if (kabar.siswa && kelas.length) {
     var dituju = {};
@@ -10068,6 +10491,12 @@ function unggahKirimKabar_(kabar, kelas, depan, dari, sampai, peta, user) {
     }), user);
     out.kelas = kelas.map(function (x) { return x.nama; });
     out.penerima = dbFilter_('Pengguna', function (u) { return u.aktif && u.peran === PERAN.SISWA && (u.kelasIds || []).some(function (id) { return dituju[id]; }); }).length;
+  }
+  if (kabar.siswa && susulan && susulan.length) {
+    out.notifIds = out.notifIds.concat(notifBuatBanyak_(susulan.map(function (x) {
+      return { jenis: 'JADWAL', judul: x.kelas.judul, pesan: x.kelas.pesan, sasaran: 'PENGGUNA', sasaranIds: x.ids, tautan: 'jadwal', tampil: tampil };
+    }), user));
+    out.susulan = unik_(susulan.reduce(function (a, x) { return a.concat(x.ids); }, [])).length;
   }
   if (kabar.trainer) {
     var lewat = unggahLewat_(kabar.ms);
@@ -10133,7 +10562,8 @@ function adminUnggahan_() {
     wa: set.wa.aktif,
     kelas: opsi.kelas.map(function (k) { return { id: k.id, nama: k.nama, siswa: siswa[k.id] || 0, waGrup: !!peta.kelas[k.id].waGrup }; }),
     trainer: opsi.trainer, // {id, nama, peran}: contoh Excel hanya menawarkan yang berperan trainer
-    ruang: opsi.ruang.map(function (x) { return { id: x.id, nama: peta.ruang[x.id].nama }; }),
+    ruang: opsi.ruang.map(function (x) { return { id: x.id, nama: peta.ruang[x.id].nama, cadangan: x.cadangan }; }),
+    siswa: pengguna.filter(function (u) { return u.peran === PERAN.SISWA; }).map(function (u) { return { id: u.id, nama: u.nama, username: u.username, kelas: u.kelasIds || [], aktif: !!u.aktif }; }),
     mapel: Object.keys(mapel).map(function (m) { return mapel[m]; }),
     jam: unggahJamBiasa_(),
     namaLain: unggahNamaLain_(),
@@ -10158,14 +10588,21 @@ function adminUnggahan_() {
   };
 }
 
+/** Nama-nama di LMS ditambah kelas dan ruang yang baru akan dibuat dari file. */
+function unggahPeta_(k) {
+  var peta = petaData_();
+  k.baru.forEach(function (x) { peta.kelas[x.id] = x; });
+  k.ruang.baru.forEach(function (x) { peta.ruang[x.id] = x; });
+  return peta;
+}
+
 /** Pratinjau: apa yang akan terjadi bila jadwal ini disimpan, termasuk isi pemberitahuannya. Tidak mengubah apa pun. */
 function adminUnggahanPeriksa_(ctx) {
   var p = ctx.payload;
   var kabar = unggahBacaKabar_(p.kabar);
   var k = unggahBaca_(p);
   var r = unggahRencana_(k, '', vBool_(p.timpa), Date.now());
-  var peta = petaData_();
-  k.baru.forEach(function (x) { peta.kelas[x.id] = x; });
+  var peta = unggahPeta_(k);
   var kunci = {}; // id kelas → id yang dikenal tampilan (kelas yang belum tersimpan)
   Object.keys(k.idKelas).forEach(function (x) { kunci[k.idKelas[x]] = x; });
   var konflik = unggahKonflik_(k, r, peta);
@@ -10187,6 +10624,12 @@ function adminUnggahanPeriksa_(ctx) {
     terkunci: r.terkunci.slice(0, 30).map(function (x) { return ringkas(x.lama) + ' → di file: ' + unggahBaris_(x.baru, peta); }),
     konflik: konflik.slice(0, UNGGAH.MAKS_KONFLIK),
     jumlahKonflik: konflik.length,
+    ruang: k.ruang.daftar.map(function (x) { return { nama: x.nama, cadangan: !!x.cadangan, baru: k.ruang.baru.indexOf(x) >= 0 }; }),
+    ruangDariFile: k.ruang.dariFile,
+    ruangUbah: k.ruang.ubah.map(function (x) { return { nama: x.nama, cadangan: x.cadangan }; }),
+    ruangNonaktif: k.ruang.nonaktif,
+    ruangTetap: r.ruangTetap, // pertemuan yang ruangnya dipertahankan karena sudah dikabarkan
+    siswa: k.siswa.jumlah,
     // Urutannya sama dengan p.sesi: isi akhir tiap pertemuan (mapel dari pengampu, ruang yang dipilihkan, jam yang berlaku bila berbeda).
     sesi: r.hasil.map(function (h, i) {
       var s = k.sesi[i];
@@ -10226,34 +10669,46 @@ function adminUnggahanSimpan_(ctx) {
   var kabar = unggahBacaKabar_(p.kabar);
   var kunciKirim = vTeks_(p.kunciKirim, 'Kunci kirim', { maks: 60 });
   var namaFile = vTeks_(p.namaFile, 'Nama file', { maks: 300 });
+  var sandi = unggahSandiSiswa_(p);
   var hasil = waDalamKunci_(function () {
     // Permintaan yang sama dikirim ulang (mis. sambungan putus sebelum jawabannya sampai): tidak disimpan & dikabarkan dua kali.
     var sudah = kunciKirim ? dbFilter_('UnggahanJadwal', function (u) { return u.kunciKirim === kunciKirim; })[0] : null;
-    if (sudah) return { id: sudah.id, sudah: true, dari: sudah.dari, sampai: sudah.sampai, jumlah: sudah.jumlah };
+    if (sudah) {
+      var tersimpan = null;
+      try { tersimpan = JSON.parse(CacheService.getScriptCache().get(unggahKunciAkun_(kunciKirim))); } catch (e) { tersimpan = null; }
+      return { id: sudah.id, sudah: true, dari: sudah.dari, sampai: sudah.sampai, jumlah: sudah.jumlah, akun: tersimpan || [] };
+    }
     var k = unggahBaca_(p);
     var id = idBaru_('J');
     var r = unggahRencana_(k, id, vBool_(p.timpa), Date.now());
     if (!r.depan.length) gagal_('Semua tanggal pada jadwal ini sudah lewat. Pilih pekan pertama yang benar terlebih dahulu.');
-    var peta = petaData_();
-    k.baru.forEach(function (x) { peta.kelas[x.id] = x; });
+    var peta = unggahPeta_(k);
     var perKelas = unggahPerKelas_(k, r, peta, kabar.ms, kabar.tambahan);
     var konflik = unggahKonflik_(k, r, peta);
     var now = sekarangIso_();
     var cap = function (m) { return Object.assign({}, m, { diubah: now, diubahOleh: user.nama }); };
 
+    var siswa = unggahAkunBaru_(k.siswa.baru, sandi, peta);
+    dbTambahBanyak_('Ruang', k.ruang.baru);
+    dbUbahBanyak_('Ruang', k.ruang.ubah.map(function (x) { return { id: x.id, cadangan: x.cadangan }; }));
     dbTambahBanyak_('Kelas', k.baru);
+    dbTambahBanyak_('Pengguna', siswa.baris);
+    dbUbahBanyak_('Pengguna', k.siswa.ubah);
     dbHapusBanyak_('Pertemuan', r.hapus.map(function (m) { return m.id; }));
-    dbUbahBanyak_('Pertemuan', r.ubah.map(function (u) { return cap(u.baru); }).concat(r.segel.map(function (m) { return { id: m.id, slotId: '', sumber: 'UNGGAHAN', unggahanId: id }; })));
+    dbUbahBanyak_('Pertemuan', r.ubah.map(function (u) { return cap(u.baru); }).concat(r.segel.map(function (m) { return { id: m.id, slotId: '', sumber: 'UNGGAHAN', unggahanId: id, status: m.status }; })));
     dbTambahBanyak_('Pertemuan', r.tambah.map(cap));
     unggahGantikan_(Object.keys(k.kelas), k.dari, k.sampai);
-    unggahSimpanNamaLain_(p.namaLain, k.idKelas);
+    unggahSimpanNamaLain_(p.namaLain, { kelas: k.idKelas, ruang: k.ruang.id });
     lengkapiTrainerKelas_();
 
     var dituju = perKelas.filter(function (x) {
       if (!kabar.kelasIds) return x.status !== 'SAMA';
       return kabar.kelasIds.some(function (y) { return (k.idKelas[y] || y) === x.id; });
     });
-    var kirim = unggahKirimKabar_(kabar, dituju, r.depan, k.dari, k.sampai, peta, user);
+    // Siswa yang baru masuk ke kelas yang jadwalnya tidak berubah tetap menerima jadwal kelas itu.
+    var susulan = perKelas.filter(function (x) { return x.status === 'SAMA' && x.masuk.length && x.jumlah && dituju.indexOf(x) < 0; })
+      .map(function (x) { return { kelas: x, ids: k.siswa.masuk[x.id] }; });
+    var kirim = unggahKirimKabar_(kabar, dituju, r.depan, k.dari, k.sampai, peta, user, susulan);
     var cakupan = {};
     Object.keys(k.kelas).forEach(function (x) { cakupan[x] = [k.dari, k.sampai]; });
     dbTambah_('UnggahanJadwal', {
@@ -10261,10 +10716,15 @@ function adminUnggahanSimpan_(ctx) {
     });
     catatLog_(user, 'JADWAL_UNGGAH', {
       file: namaFile, masa: k.dari + '..' + k.sampai, kelas: perKelas.length, tambah: r.tambah.length, ubah: r.ubah.length, hapus: r.hapus.length, kabar: kirim.kelas.length,
+      siswa: k.siswa.jumlah,
     });
+    if (kunciKirim && siswa.akun.length) {
+      try { CacheService.getScriptCache().put(unggahKunciAkun_(kunciKirim), JSON.stringify(siswa.akun), UNGGAH.DETIK_AKUN); } catch (e) { /* terlalu besar untuk disimpan sementara */ }
+    }
     return {
       id: id, dari: k.dari, sampai: k.sampai, jumlah: k.sesi.length - k.ganda, depan: r.depan.length, tambah: r.tambah.length, ubah: r.ubah.length, hapus: r.hapus.length, tetap: r.tetap,
       jumlahKonflik: konflik.length, konflik: konflik.slice(0, UNGGAH.MAKS_KONFLIK), kelasBaru: k.baru.map(function (x) { return x.nama; }), kabar: kirim,
+      ruangBaru: k.ruang.baru.map(function (x) { return x.nama; }), akun: siswa.akun, siswa: k.siswa.jumlah,
       kelas: perKelas.map(function (x) { return { nama: x.nama, siswa: x.siswa, jumlah: x.jumlah, status: x.status, dikabari: kirim.kelas.indexOf(x.nama) >= 0 }; }),
     };
   });

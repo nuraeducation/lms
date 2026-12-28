@@ -97,12 +97,12 @@ function authGantiSandi_(ctx) {
   return { user: penggunaPublik_(dbCari_('Pengguna', u.id)) };
 }
 
-/** Buat atau perbarui kredensial pengguna; mengembalikan kata sandi awal bila dibuat otomatis. */
-function aturSandiPengguna_(user, sandi) {
+/** Buat atau perbarui kredensial pengguna; mengembalikan kata sandi awal bila dibuat otomatis. hash (opsional) = pengganti hashSandi_. */
+function aturSandiPengguna_(user, sandi, hash) {
   var s = sandi ? validasiSandi_(sandi) : sandiAcak_(8);
   var garam = Utilities.getUuid();
   user.garam = garam;
-  user.hashSandi = hashSandi_(s, garam);
+  user.hashSandi = (hash || hashSandi_)(s, garam);
   user.wajibGantiSandi = true;
   return s;
 }

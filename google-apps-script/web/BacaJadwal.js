@@ -3,9 +3,10 @@
  * Mengubah isi lembar Excel (atau tabel lain, lihat FileJadwal.js) menjadi daftar pertemuan per kelas.
  *
  * Bentuk utamanya jadwal aSc TimeTables: satu kisi per kelas, judulnya nama kelas, barisnya Senin–Minggu, dan kolomnya
- * pekan + jam ("10-16 Agustus 2026 / 19:00 - 20:30") dengan nama trainer di dalam sel. Kisi yang dibalik (hari di atas),
- * beberapa kelas bertumpuk dalam satu lembar, rekap semua kelas, jadwal per trainer, dan daftar biasa
- * (Kelas | Tanggal | Jam | Mapel | Trainer | Ruang) juga dikenali.
+ * pekan + jam ("10-16 Agustus 2026 / 19:00 - 20:30") dengan nama trainer di dalam sel. Bentuk contoh Excel dari LMS: satu
+ * tabel untuk semua kelas (Hari | Tanggal | Waktu | kelas A | kelas B | …). Kisi yang dibalik (hari di atas), beberapa kelas
+ * bertumpuk dalam satu lembar, rekap semua kelas, jadwal per trainer, dan daftar biasa
+ * (Kelas | Tanggal | Jam | Mapel | Trainer | Ruang) juga dikenali. Daftar siswa di file yang sama dibaca BacaSiswa.js.
  *
  * Cara kerjanya: setiap sel diperiksa faktanya (pekan, tanggal, hari, jam, kelas). Sel yang isinya hanya fakta menjadi
  * "kunci" untuk sel di kanan dan di bawahnya; sel lain adalah isi pertemuan. Berkas ini tidak menyentuh halaman maupun
@@ -77,6 +78,8 @@ var RE_JD = {
 };
 /** Tulisan yang bukan isi jadwal: cap aSc, catatan kaki, nomor halaman, tanda sel kosong. */
 var RE_BISING_JD = /^(?:a\s?sc\s*(?:time\s*tables?|edupage).*|(?:menghasilkan|membuat|cetak|dicetak|mencetak)\s*(?:jadwal|pada|tanggal)?\s*:?.*\d.*|(?:jadwal|timetable|schedule)\s*(?:dibuat|dicetak|dihasilkan|generated|printed|created|exported).*|(?:generated|printed|created|exported|updated|diperbarui|dibuat)\s*(?:on|at|by|pada|oleh|tanggal|dengan)?\s*:?.*|(?:halaman|page|hal\.?)\s*\d+.*|(?:petunjuk|cara\s*(?:mengisi|pengisian))\b.*|(?:wali\s*kelas|class\s*teacher|homeroom\s*teacher|home\s*room)\b.*|tidak ada jadwal|kosong|libur|off|istirahat|break|[-–—.·•*_x✓✔\/|\\]+)$/i;
+/** Rumus yang gagal ("#REF!") atau kolom tanggal yang terlalu sempit saat disimpan ke CSV ("########"). */
+var RE_GALAT_JD = /^(?:#(?:REF!|VALUE!|NAME\?|N\/A|DIV\/0!|NUM!|NULL!|SPILL!|CALC!|ERROR!|BELUM DIHITUNG)|Err:\d+|#{3,})$/i;
 /** Judul kolom yang bukan nama kelas maupun isi pertemuan. */
 var RE_LABEL_JD = /^(?:no\.?|nomor|#|hari|day|tanggal|tgl\.?|date|jam|waktu|pukul|time|sesi|pekan|week|hari\s*[\/&,-]\s*(?:tanggal|tgl\.?|jam|waktu|sesi)|(?:jam|waktu|sesi|tanggal|tgl\.?|kelas)\s*[\/&,-]\s*(?:hari|kelas|tanggal|jam)|kelas|class|catatan|keterangan|ket\.?|note|notes|paraf|ttd|tanda\s*tangan|total|jumlah)$/i;
 
@@ -236,7 +239,7 @@ function intiMapelJd(t) {
   for (var i = 0; i < SINONIM_MAPEL_JD.length; i++) if (SINONIM_MAPEL_JD[i][0].test(t)) return SINONIM_MAPEL_JD[i][1];
   return t;
 }
-function intiRuangJd(t) { return polosJd(t).replace(/^(?:ruangan|ruang|room|rg|r)(?= |\d)\s*/, 'r '); }
+function intiRuangJd(t) { return polosJd(String(t).replace(/[\u00e8-\u00eb]/g, 'e')).replace(/^(?:ruangan|ruang|room|rg|r)(?= |\d)\s*/, 'r '); }
 var INTI_JD = { trainer: intiOrangJd, kelas: intiKelasJd, mapel: intiMapelJd, ruang: intiRuangJd };
 
 /** Jarak ketik (sisip, hapus, ganti, tukar) dua kata; berhenti di atas batas. */
@@ -304,7 +307,7 @@ function kisiJadwal(L, acuan) {
     t = rapiSelJd(t);
     if (!t) return null;
     var s = { t: t, r0: r0, k0: k0, r1: r0, k1: k0, f: faktaJadwal(t, acuan), jenis: 'isi' };
-    if (RE_BISING_JD.test(t.replace(/\n/g, ' '))) s.jenis = 'bising';
+    if (RE_BISING_JD.test(t.replace(/\n/g, ' ')) || RE_GALAT_JD.test(t)) s.jenis = 'bising';
     else if (s.f.murni) s.jenis = 'kunci';
     else if (RE_LABEL_JD.test(t.replace(/\n/g, ' '))) s.jenis = 'label';
     return s;
@@ -321,6 +324,13 @@ function kisiJadwal(L, acuan) {
     for (var a = s.r0; a <= s.r1; a++) for (var b = s.k0; b <= s.k1; b++) if (!sel[a][b]) sel[a][b] = s;
   });
   return { sel: sel, R: R, K: K, acuan: acuan };
+}
+/** Kolom ke-k (mulai 0) → huruf kolom Excel. */
+function hurufKolomJd(k) { var s = ''; for (k++; k > 0; k = Math.floor((k - 1) / 26)) s = String.fromCharCode(65 + (k - 1) % 26) + s; return s; }
+/** Sel yang rumusnya gagal → 'Jadwal!B12 (#REF!)'; selain itu ''. Sel seperti itu tidak boleh dianggap kosong: pertemuannya akan hilang tanpa disadari. */
+function galatSelJd(G, L, r, k) {
+  var s = k === undefined ? null : G.sel[r][k];
+  return s && s.r0 === r && RE_GALAT_JD.test(s.t) ? (L.nama ? L.nama + '!' : '') + hurufKolomJd(s.k0) + (r + 1) + ' (' + s.t + ')' : '';
 }
 /** Sel yang mulai di baris r (sel gabungan dihitung sekali), dari kiri ke kanan. */
 function selBarisJd(G, r) {
@@ -343,18 +353,19 @@ var KOLOM_DAFTAR_JD = [
   ['ruang', /^(?:ruang(?:an|\s*kelas|\s*belajar)?|room|tempat|lokasi)$/],
   ['catatan', /^(?:catatan|keterangan|ket\.?|notes?)$/],
 ];
+/** Isi kolom menurut judulnya: 'kelas', 'tanggal', 'jam', …; bukan judul kolom yang dikenal → ''. */
+function jenisKolomJd(t) {
+  t = t.toLowerCase().replace(/\n/g, ' ').replace(/\s*[:*]$/, '');
+  for (var i = 0; i < KOLOM_DAFTAR_JD.length; i++) if (KOLOM_DAFTAR_JD[i][1].test(t)) return KOLOM_DAFTAR_JD[i][0];
+  return '';
+}
 function kepalaDaftarJd(G, r) {
   var kol = {};
   var n = 0;
   var lain = 0;
   selBarisJd(G, r).forEach(function (s) {
-    var t = s.t.toLowerCase().replace(/\n/g, ' ').replace(/\s*[:*]$/, '');
-    for (var i = 0; i < KOLOM_DAFTAR_JD.length; i++) {
-      if (KOLOM_DAFTAR_JD[i][1].test(t)) {
-        if (kol[KOLOM_DAFTAR_JD[i][0]] === undefined) { kol[KOLOM_DAFTAR_JD[i][0]] = s.k0; n++; }
-        return;
-      }
-    }
+    var j = jenisKolomJd(s.t);
+    if (j) { if (kol[j] === undefined) { kol[j] = s.k0; n++; } return; }
     if (s.jenis === 'kunci') lain += 5;
     else if (s.jenis === 'isi') lain++;
   });
@@ -526,23 +537,26 @@ function tandaiKelasJd(G, opsi) {
 }
 
 /* ---------------------------------------------------------------- Kisi → potongan pertemuan */
+/** Nama berkas dan nama lembar dapat menyebut waktunya: "10-16 Agustus 2026", "Minggu 2", "Senin" → [fakta berkas, fakta lembar]. */
+function faktaNamaJd(G, L) {
+  return [L.berkas, L.nama].map(function (n) { return faktaJadwal(String(n || '').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/_/g, ' '), G.acuan); });
+}
 /**
  * Baca satu lembar. Hasilnya potongan {kelas, trainer, ruang, tanggal, pekan, ke, hari, mulai, selesai, kolom, teks: [baris], sel}
- * dimasukkan ke keluar; teks yang tidak terpakai ke abai.
+ * dimasukkan ke keluar; teks yang tidak terpakai ke abai; sel yang rumusnya gagal ke rusak.
  */
-function uraiKisiJd(G, L, opsi, keluar, abai) {
+function uraiKisiJd(G, L, opsi, keluar, abai, rusak) {
   tandaiJudulJd(G, L, opsi);
   tandaiKelasJd(G, opsi);
   var JENIS = ['pekan', 'tanggal', 'hari', 'jam', 'ke', 'sesi', 'kelas', 'pengajar'];
   var ctx = {};
   JENIS.forEach(function (j) { ctx[j] = []; });
   var asalHari = '';
-  // Nama lembar atau nama berkas dapat menyebut waktunya: "10-16 Agustus 2026", "Minggu 2", "Senin".
-  [L.berkas, L.nama].forEach(function (n) {
-    var f = faktaJadwal(String(n || '').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/_/g, ' '), G.acuan);
+  faktaNamaJd(G, L).forEach(function (f) {
     ['pekan', 'tanggal', 'hari', 'ke'].forEach(function (j) { if (f[j]) for (var k = 0; k < G.K; k++) ctx[j][k] = f[j]; });
   });
   var judul = [];
+  var awal = keluar.length;
   var kosongkan = function (j) { ctx[j] = []; };
   /** Sebarkan nilai kunci di baris ini ke kolom-kolomnya: kolom sendiri, lalu kunci terdekat di kirinya. */
   var sebar = function (jenis, kunci, sendirian, sekat) {
@@ -651,12 +665,37 @@ function uraiKisiJd(G, L, opsi, keluar, abai) {
   }
   // Yang dilaporkan tidak terpakai: isi tanpa hari, dan kepala baris yang tidak dikenal serta tidak punya pertemuan.
   for (r = 0; r < G.R; r++) selBarisJd(G, r).forEach(function (x) {
+    if (keluar.length > awal && galatSelJd(G, L, r, x.k0)) rusak.push(galatSelJd(G, L, r, x.k0));
     if (x.jenis === 'isi' ? x.sisa && !x.pakai : x.kepalaBaris && x.f.kelas && !x.f.kelas.id && !keluar.some(function (p) { return p.kelas === x.f.kelas; })) abai.push(x.t);
   });
 }
 
+/**
+ * Waktu yang tertulis di kolom-kolom waktu baris r. Tanggal dan jam yang dikosongkan mengikuti baris sebelumnya (`lalu` diperbarui).
+ * → {baru: baris ini menyebut hari/tanggalnya sendiri, jam: menyebut jamnya sendiri, sesi: nomor sesi, rusak: lihat galatSelJd()}
+ */
+function waktuBarisJd(G, L, r, kol, lalu) {
+  var ambil = function (n) { var s = kol[n] === undefined ? null : G.sel[r][kol[n]]; return s && s.jenis !== 'bising' ? s : null; };
+  var ft = (ambil('tanggal') || {}).f || {};
+  var fh = (ambil('hari') || {}).f || {};
+  var fp = (ambil('pekan') || {}).f || {};
+  var sJam = ambil('jam');
+  var sMulai = ambil('mulai');
+  var sSelesai = ambil('selesai');
+  var h = { baru: !!(ft.tanggal || ft.hari || ft.pekan || fh.hari || fh.tanggal), jam: false, sesi: sJam && sJam.f.sesi ? sJam.f.sesi : 0, rusak: '' };
+  if (h.baru) lalu.waktu = { tanggal: ft.tanggal || fh.tanggal || '', hari: ft.hari || fh.hari || 0, pekan: ft.pekan || null };
+  if (fp.pekan || fp.ke || fp.sesi) lalu.pekan = { pekan: fp.pekan, ke: fp.ke || fp.sesi || 0 };
+  var fj = null;
+  if (sJam && sJam.f.jam) fj = sJam.f.jam;
+  if (sMulai && sMulai.f.jam) fj = { mulai: sMulai.f.jam.mulai, selesai: sMulai.f.jam.selesai || (sSelesai && sSelesai.f.jam ? sSelesai.f.jam.mulai : '') };
+  if (fj) { lalu.jam = fj; h.jam = true; }
+  ['tanggal', 'pekan', 'jam', 'mulai', 'selesai'].forEach(function (n) { h.rusak = h.rusak || galatSelJd(G, L, r, kol[n]); });
+  if (!h.rusak && kol.tanggal === undefined) h.rusak = galatSelJd(G, L, r, kol.hari);
+  return h;
+}
+
 /** Lembar berbentuk daftar → potongan pertemuan. Mengembalikan false bila tidak ada kepala daftar di lembar ini. */
-function uraiDaftarJd(G, L, opsi, keluar, abai) {
+function uraiDaftarJd(G, L, opsi, keluar, abai, rusak) {
   var kol = null;
   var lalu = {};
   var ada = false;
@@ -670,7 +709,7 @@ function uraiDaftarJd(G, L, opsi, keluar, abai) {
       // "Jam" bergabung di atas "Mulai | Selesai" pada baris berikutnya.
       if (kol.mulai === undefined && r + 1 < G.R) {
         var anak = {};
-        var semuaLabel = selBarisJd(G, r + 1).every(function (s) { for (var i = 0; i < KOLOM_DAFTAR_JD.length; i++) if (KOLOM_DAFTAR_JD[i][1].test(s.t.toLowerCase())) { anak[KOLOM_DAFTAR_JD[i][0]] = s.k0; return true; } return false; });
+        var semuaLabel = selBarisJd(G, r + 1).every(function (s) { var j = jenisKolomJd(s.t); if (j) anak[j] = s.k0; return !!j; });
         if (semuaLabel && anak.mulai !== undefined) { kol.mulai = anak.mulai; if (anak.selesai !== undefined) kol.selesai = anak.selesai; r++; }
       }
       continue;
@@ -686,25 +725,13 @@ function uraiDaftarJd(G, L, opsi, keluar, abai) {
       continue;
     }
     var ambil = function (n) { var s = kol[n] === undefined ? null : G.sel[r][kol[n]]; return s && s.jenis !== 'bising' ? s : null; };
-    var sTgl = ambil('tanggal');
-    var sHari = ambil('hari');
-    var sJam = ambil('jam');
-    var sMulai = ambil('mulai');
-    var sSelesai = ambil('selesai');
-    var sPekan = ambil('pekan');
-    var ft = sTgl ? sTgl.f : {};
-    var fh = sHari ? sHari.f : {};
-    var baru = !!(ft.tanggal || ft.hari || ft.pekan || fh.hari || fh.tanggal);
-    if (baru) lalu.waktu = { tanggal: ft.tanggal || fh.tanggal || '', hari: ft.hari || fh.hari || 0, pekan: ft.pekan || null };
-    if (sPekan && (sPekan.f.pekan || sPekan.f.ke || sPekan.f.sesi)) lalu.pekan = { pekan: sPekan.f.pekan, ke: sPekan.f.ke || sPekan.f.sesi || 0 };
-    var fj = null;
-    if (sJam && sJam.f.jam) fj = sJam.f.jam;
-    if (sMulai && sMulai.f.jam) fj = { mulai: sMulai.f.jam.mulai, selesai: sMulai.f.jam.selesai || (sSelesai && sSelesai.f.jam ? sSelesai.f.jam.mulai : '') };
-    if (fj) lalu.jam = fj;
+    var wb = waktuBarisJd(G, L, r, kol, lalu);
     var sk = ambil('kelas');
     if (sk) lalu.kelas = sk.t;
     var isi = ['trainer', 'mapel', 'ruang'].map(ambil);
-    if (!isi[0] && !isi[1] && !(sk && (baru || fj)) && !(isi[2] && (baru || fj))) continue;
+    var galat = ['kelas', 'trainer', 'mapel', 'ruang'].map(function (n) { return galatSelJd(G, L, r, kol[n]); }).filter(Boolean);
+    if (!galat.length && !isi[0] && !isi[1] && !(sk && (wb.baru || wb.jam)) && !(isi[2] && (wb.baru || wb.jam))) continue;
+    if (wb.rusak || galat.length) { rusak.push(wb.rusak || galat[0]); continue; }
     var w = lalu.waktu;
     if (!w || (!w.tanggal && !w.hari)) { abai.push(baris.map(function (s) { return s.t; }).join(' | ')); continue; }
     var kls = null;
@@ -712,9 +739,113 @@ function uraiDaftarJd(G, L, opsi, keluar, abai) {
     keluar.push({
       lembar: L, sel: { r0: r }, kelas: kls, trainer: null, ruang: null, r: r, k: 0,
       tanggal: w.tanggal, pekan: w.pekan || (lalu.pekan && lalu.pekan.pekan) || null, ke: (lalu.pekan && lalu.pekan.ke) || 0, hari: w.hari,
-      mulai: lalu.jam ? lalu.jam.mulai : '', selesai: lalu.jam ? lalu.jam.selesai : '', sesi: sJam && sJam.f.sesi ? sJam.f.sesi : 0, teks: '',
+      mulai: lalu.jam ? lalu.jam.mulai : '', selesai: lalu.jam ? lalu.jam.selesai : '', sesi: wb.sesi, teks: '',
       kolom: { trainer: isi[0] ? isi[0].t : '', mapel: isi[1] ? isi[1].t : '', ruang: isi[2] ? isi[2].t : '', catatan: ambil('catatan') ? ambil('catatan').t : '' },
     });
+  }
+  return ada;
+}
+
+/* ---------------------------------------------------------------- Satu tabel untuk semua kelas: Hari | Tanggal | Waktu | kelas A | kelas B | … */
+/** Judul baris atau kolom hitungan pada tabel: "Jumlah pertemuan", "Total", "Pemakaian ruang". */
+var RE_HITUNG_JD = /^(?:jumlah|total|banyak(?:nya)?|rekap(?:itulasi)?|pemakaian|sisa)(?![a-z])/i;
+/** Kelas belajar pada jam itu tetapi trainernya belum ditentukan. */
+var RE_TANDA_ADA_JD = /^(?:v|ya|ada|masuk|[\u221a\u2713\u2714\u2611\u2705]\ufe0f?)$/i;
+var RE_NAMA_RUANG_JD = /^(?:ruang(?:an)?|room|r\.?\s?\d|lab|aula|teras)(?![a-z])/i;
+
+/** Nama kelas seperti tertulis di judul kolom → {teks: nama di LMS bila dikenal, id}. */
+function kelasTertulisJd(t, opsi) {
+  t = rapiSelJd(t).replace(/\n/g, ' ');
+  var x = cariNamaJd('kelas', opsi.kelas, t, opsi.alias, true);
+  return { teks: x ? x.nama : namaDariJudulJd(t, opsi) || t, id: x ? x.id : '' };
+}
+/**
+ * Kepala tabel yang barisnya tanggal + jam dan kolomnya kelas (boleh juga trainer, atau ruang) → {kol: {tanggal, hari, pekan, jam, mulai, selesai:
+ * nomor kolom}, isi: [{k0, k1, kelas|trainer|ruang: {teks, id}}], diam: [nomor kolom hitungan], r1: baris kepala terakhir}; selain itu null.
+ */
+function kepalaTabelJd(G, r, opsi) {
+  var h = { kol: {}, isi: [], diam: [], r1: r };
+  var calon = [];
+  var sel = selBarisJd(G, r).filter(function (s) { return s.jenis !== 'bising'; });
+  for (var i = 0; i < sel.length; i++) {
+    var s = sel[i];
+    var j = jenisKolomJd(s.t);
+    if (/^(?:tanggal|hari|pekan|jam|mulai|selesai)$/.test(j)) { if (h.kol[j] === undefined) h.kol[j] = s.k0; continue; }
+    if (RE_HITUNG_JD.test(s.t)) { for (var d = s.k0; d <= s.k1; d++) h.diam.push(d); continue; }
+    if (j === 'catatan' || (s.jenis === 'label' && j !== 'kelas')) continue;
+    if (s.jenis === 'kunci' || (j && (j !== 'kelas' || s.k1 === s.k0))) return null; // kisi, atau daftar berkolom Kelas/Trainer/Mapel/Ruang
+    calon.push(s);
+  }
+  if ((h.kol.tanggal === undefined && h.kol.hari === undefined) || (h.kol.jam === undefined && h.kol.mulai === undefined) || !calon.length) return null;
+  // Kepala dua baris: nama-nama kelas di bawah "Kelas", atau "Trainer | Ruang" di bawah nama kelas.
+  var bawah = r + 1 < G.R ? selBarisJd(G, r + 1).filter(function (x) { return x.jenis !== 'bising'; }) : [];
+  if (bawah.some(function (x) { return x.jenis === 'kunci'; })) bawah = [];
+  var kolom = function (s) {
+    var t = s.t.replace(/\n/g, ' ');
+    var x = { k0: s.k0, k1: s.k1 };
+    var kelas = kelasTertulisJd(t, opsi);
+    var o = kelas.id ? null : cariNamaJd('trainer', opsi.trainer, t, opsi.alias, true);
+    if (o || (!kelas.id && RE_ADA_GELAR_JD.test(t))) { x.trainer = { teks: t, id: o ? o.id : '' }; return x; }
+    o = kelas.id ? null : cariNamaJd('ruang', opsi.ruang, t, opsi.alias, true);
+    if (o || (!kelas.id && RE_NAMA_RUANG_JD.test(t))) x.ruang = { teks: t, id: o ? o.id : '' };
+    else x.kelas = kelas;
+    return x;
+  };
+  for (i = 0; i < calon.length; i++) {
+    var c = calon[i];
+    var anak = c.k1 > c.k0 ? bawah.filter(function (x) { return x.k0 >= c.k0 && x.k1 <= c.k1; }) : [];
+    var bagian = anak.filter(function (x) { return !!jenisKolomJd(x.t); }).length;
+    if (anak.length > 1 || (anak.length && jenisKolomJd(c.t))) h.r1 = r + 1;
+    else if (jenisKolomJd(c.t)) return null;
+    h.isi = h.isi.concat(h.r1 > r && anak.length && !bagian ? anak.map(kolom) : [kolom(c)]);
+  }
+  return h;
+}
+/** Tabel semua kelas → potongan pertemuan. Mengembalikan false bila tidak ada kepala tabel seperti itu di lembar ini. */
+function uraiTabelJd(G, L, opsi, keluar, abai, rusak) {
+  var kp = null;
+  var ada = false;
+  var lalu = {};
+  var luar = {}; // pekan yang tertulis di atas tabel, untuk tabel yang barisnya hanya menyebut hari
+  var catatPekan = function (f) { if (f.pekan) luar = { pekan: f.pekan, ke: 0 }; else if (f.ke) luar = { pekan: null, ke: f.ke }; };
+  faktaNamaJd(G, L).forEach(catatPekan);
+  for (var r = 0; r < G.R; r++) {
+    var baru = kepalaTabelJd(G, r, opsi);
+    if (baru) { kp = baru; ada = true; lalu = {}; r = kp.r1; continue; }
+    var baris = selBarisJd(G, r);
+    if (!baris.length || RE_HITUNG_JD.test(baris[0].t)) continue;
+    if (!kp || baris.length === 1) baris.forEach(function (s) { catatPekan(s.f); });
+    if (!kp) continue;
+    var wb = waktuBarisJd(G, L, r, kp.kol, lalu);
+    var w = lalu.waktu;
+    var milik = {}; // kolom kelas
+    var isi = [];
+    kp.isi.forEach(function (x) {
+      var pernah = [];
+      for (var k = x.k0; k <= x.k1; k++) {
+        milik[k] = true;
+        var c = G.sel[r][k];
+        // Sel yang melebar ke bawah berlaku untuk baris berikutnya hanya bila baris itu punya waktunya sendiri.
+        if (!c || pernah.indexOf(c) >= 0 || (c.r0 < r && !wb.baru && !wb.jam)) continue;
+        pernah.push(c);
+        if (galatSelJd(G, L, r, k)) rusak.push(galatSelJd(G, L, r, k));
+        var tanda = RE_TANDA_ADA_JD.test(c.t);
+        if (!tanda && (c.jenis === 'bising' || /^[\d.,\s]+$/.test(c.t))) continue;
+        var berjam = c.f.jam && !c.f.hari && !c.f.tanggal && !c.f.pekan;
+        if (c.jenis === 'kunci' && !berjam && !tanda) { if (c.r0 === r) abai.push(c.t); continue; }
+        isi.push({ x: x, k: k, c: c, jam: berjam ? c.f.jam : lalu.jam || null, teks: tanda ? '' : berjam ? (c.f.murni ? '' : c.f.sisa || c.t) : c.t });
+      }
+    });
+    if (isi.length && wb.rusak) { rusak.push(wb.rusak); continue; }
+    if (isi.length && (!w || (!w.tanggal && !w.hari))) { abai.push(baris.map(function (s) { return s.t.replace(/\n/g, ' '); }).join(' | ')); continue; }
+    isi.forEach(function (y) {
+      keluar.push({
+        lembar: L, sel: y.c, kelas: y.x.kelas || null, trainer: y.x.trainer || null, ruang: y.x.ruang || null, r: r, k: y.k,
+        tanggal: w.tanggal, pekan: w.pekan || (lalu.pekan || luar).pekan || null, ke: (lalu.pekan || luar).ke || 0, hari: w.hari,
+        mulai: y.jam ? y.jam.mulai : '', selesai: y.jam ? y.jam.selesai : '', sesi: wb.sesi, teks: y.teks,
+      });
+    });
+    baris.forEach(function (s) { if (s.jenis === 'isi' && !milik[s.k0] && kp.diam.indexOf(s.k0) < 0) abai.push(s.t.replace(/\n/g, ' ')); });
   }
   return ada;
 }
@@ -757,7 +888,7 @@ function kenaliIsiJd(teks, opsi, kolom) {
   sisa.forEach(function (t) {
     var x;
     if (RE_MAPEL_JD.test(t) && !h.mapel && !RE_ADA_GELAR_JD.test(t)) return pasang('mapel', t, cari('mapel', t));
-    if (/^(?:ruang(?:an)?|room|r\.?\s?\d|lab|aula|teras)\b/i.test(t) && !h.ruang) return pasang('ruang', t, cari('ruang', t));
+    if (RE_NAMA_RUANG_JD.test(t) && !h.ruang) return pasang('ruang', t, cari('ruang', t));
     if (!h.trainer && (x = cari('trainer', t))) return pasang('trainer', t, x);
     if (!h.trainer && RE_ADA_GELAR_JD.test(t)) return pasang('trainer', t, null);
     h.lain.push(t);
@@ -786,7 +917,7 @@ function tahunDokumenJd(lembar) {
 /**
  * lembar = [{nama, berkas, baris, gabung}], opsi = {kelas, trainer, mapel, ruang: [{id, nama}], alias, lembaga, hariIni, durasi (menit bila jam selesai tidak ditulis)}.
  * → {sesi: [{kelas: {teks, id}, tanggal, ke, hari, mulai, selesai, kolom, trainer, mapel, ruang, catatan, dobel, lembar}], dari, sampai,
- *    tanpaTanggal, kolomTanpaJam: [label], abai: [teks], bedaHari: [teks], tebakSelesai}
+ *    tanpaTanggal, kolomTanpaJam: [label], abai: [teks], bedaHari: [teks], tebakSelesai, rusak: [sel yang rumusnya gagal, lihat galatSelJd()]}
  * Pertemuan tanpa tanggal memakai ke (pekan ke-1, 2, …) + hari; tanggalnya ditentukan jadwalkanJd().
  */
 function uraiJadwal(lembar, opsi) {
@@ -794,10 +925,12 @@ function uraiJadwal(lembar, opsi) {
   var acuan = { hariIni: opsi.hariIni, tahun: tahunDokumenJd(lembar) };
   var potong = [];
   var abai = [];
+  var rusak = [];
   lembar.forEach(function (L) {
     var G = kisiJadwal(L, acuan);
     var mulai = potong.length;
-    if (!uraiDaftarJd(G, L, opsi, potong, abai)) uraiKisiJd(G, L, opsi, potong, abai);
+    if (uraiTabelJd(G, L, opsi, potong, abai, rusak)) return; // kelasnya tertulis di setiap kolom
+    if (!uraiDaftarJd(G, L, opsi, potong, abai, rusak)) uraiKisiJd(G, L, opsi, potong, abai, rusak);
     // Kelas dari nama lembar atau nama berkas bila tidak tertulis di dalam lembarnya.
     var milik = potong.slice(mulai);
     var tanpa = milik.filter(function (p) { return !p.kelas; });
@@ -850,7 +983,8 @@ function uraiJadwal(lembar, opsi) {
       if (x && x.kelas && x.kelas.id) s.kelas = { teks: x.kelas.nama, id: x.kelas.id };
       else if (!s.kelas && (p.trainer || p.ruang) && nk) s.kelas = { teks: p.teks.split('\n')[0], id: '' };
       if (s.sel.indexOf(p.sel) < 0) { s.sel.push(p.sel); if (p.teks) s.bagian.push(p.teks); }
-      if (isi && s.jadi !== isi) s.dobel = true;
+      // Baris yang isinya sama persis (mis. satu baris per siswa) tetap satu pertemuan biasa.
+      if (isi && s.jadi !== isi && JSON.stringify(isi) !== JSON.stringify(s.jadi)) s.dobel = true;
     });
   });
   var tebak = 0;
@@ -884,7 +1018,7 @@ function uraiJadwal(lembar, opsi) {
   sesi.forEach(function (s) { if (s.kolom && kolom.indexOf(s.kolom) < 0) kolom.push(s.kolom); delete s.sel; });
   return {
     sesi: sesi, dari: bertanggal[0] || '', sampai: bertanggal[bertanggal.length - 1] || '', tanpaTanggal: sesi.some(function (s) { return !s.tanggal; }),
-    kolomTanpaJam: kolom.sort(), abai: abai.filter(function (t, i) { return abai.indexOf(t) === i; }).slice(0, 30), bedaHari: bedaHari, tebakSelesai: tebak,
+    kolomTanpaJam: kolom.sort(), abai: abai.filter(function (t, i) { return abai.indexOf(t) === i; }).slice(0, 30), bedaHari: bedaHari, tebakSelesai: tebak, rusak: rusak,
   };
 }
 /** Satu sel yang melebar ke jam berikutnya (jarak ≤ 15 menit) adalah satu pertemuan panjang. */

@@ -307,3 +307,124 @@ test("rotasi mapel 3× sepekan bergantian & trainer otomatis dari pengampu", () 
   assert.deepEqual(J(p2.create).map((m) => m.mapel + ":" + m.trainerId).sort(), ["Fisika:miswar", "Matematika:asmar", "Tryout:admin", "Tryout:admin"].sort());
   assert.deepEqual(JSON.parse(JSON.stringify(L.logicPratinjauRotasi_(reguler, 3, 3))), [reguler.slice(0, 3), reguler.slice(3), reguler.slice(0, 3)]);
 });
+
+// ---------------------------------------------------------------------------
+// Jadwal dari file: ruang bergiliran merata, ruang cadangan hanya untuk kelas ke-4
+// ---------------------------------------------------------------------------
+
+const RUANG = [["r1", "Ruang 1"], ["r4", "Ruang 4"], ["tc", "Teras Cafe"], ["r2", "Ruang 2", true]].map(([id, nama, cadangan]) => ({ id, nama, kapasitas: "", cadangan: !!cadangan }));
+/** Enam kelas, tiga malam sepekan; Selasa dan Jumat empat kelas belajar bersamaan (3, 4, 3, 2, 4, 2 kelas dari Senin sampai Sabtu). */
+const MALAM = { Anggrek: [1, 3, 5], Cempaka: [1, 2, 4], Dahlia: [2, 3, 6], Kenanga: [2, 5, 6], Mawar: [1, 3, 5], Melati: [2, 4, 5] };
+const jadwalMalam = (pekan, ubah = (x) => x) =>
+  Object.entries(MALAM).flatMap(([kelas, hari]) =>
+    Array.from({ length: pekan }, (_, p) => hari.map((h) => ubah({ id: `${kelas}-${p}-${h}`, kelasId: kelas, tanggal: L.logicAddDays_("2027-02-01", p * 7 + h - 1), mulai: "19:00", selesai: "20:30", ruangId: "", status: "TERJADWAL" }))).flat());
+const kelasMalam = (ubah = {}) => Object.fromEntries(Object.keys(MALAM).map((k) => [k, { id: k, nama: k, jumlahSiswa: 10, modeRuang: "ROTASI", ruangTetapId: "", ...ubah[k] }]));
+const bagiRuang = (meetings, lain = {}) => {
+  const hasil = L.logicBagiRuang_({ meetings, occupying: [], riwayat: [], rooms: RUANG, classById: kelasMalam(), ...lain });
+  return meetings.map((m) => ({ ...m, ruangId: hasil.get(m) }));
+};
+const kelompok = (list, kunci) => { const out = {}; for (const x of list) (out[kunci(x)] ||= []).push(x); return out; };
+const pakai = (list) => { const n = { r1: 0, r4: 0, tc: 0, r2: 0 }; for (const m of list) n[m.ruangId]++; return n; };
+
+test("ruang jadwal dari file: merata per kelas, cadangan hanya pada malam dengan empat kelas", () => {
+  for (const pekan of [1, 2, 3, 8]) {
+    const m = bagiRuang(jadwalMalam(pekan));
+    for (const [tanggal, list] of Object.entries(kelompok(m, (x) => x.tanggal))) {
+      const ruang = list.map((x) => x.ruangId);
+      assert.ok(ruang.every(Boolean), "semua kelas kebagian ruang");
+      assert.equal(new Set(ruang).size, ruang.length, tanggal + ": satu ruang untuk satu kelas");
+      assert.equal(ruang.includes("r2"), list.length === 4, tanggal + ": Ruang 2 hanya bila empat kelas semalam");
+    }
+    const perKelas = kelompok(m, (x) => x.kelasId);
+    for (const [kelas, list] of Object.entries(perKelas)) {
+      const n = pakai(list);
+      assert.ok(Math.max(n.r1, n.r4, n.tc) - Math.min(n.r1, n.r4, n.tc) <= 1, `${kelas}, ${pekan} pekan: ${JSON.stringify(n)}`);
+    }
+    // Tidak di ruang yang sama dua kali berturut-turut; pada masa yang panjang sesekali tidak terhindarkan demi pembagian yang merata.
+    const berturut = Object.values(perKelas).flatMap((list) => list.filter((x, i) => i && list[i - 1].ruangId === x.ruangId));
+    assert.ok(berturut.length <= (pekan > 3 ? m.length * 0.03 : 0), `${pekan} pekan: ${berturut.length} kali berturut-turut`);
+    const cadangan = Object.values(perKelas).map((l) => pakai(l).r2);
+    assert.ok(Math.max(...cadangan) - Math.min(...cadangan) <= 1, `${pekan} pekan: ruang cadangan bergiliran ${cadangan}`);
+  }
+});
+
+test("ruang jadwal dari file: selisihnya paling banyak satu pada susunan kelas apa pun", () => {
+  let benih = 9;
+  const acak = (n) => (benih = (benih * 48271) % 2147483647) % n;
+  for (let i = 0; i < 120; i++) {
+    const pekan = 1 + (i % 4);
+    const isi = Array(6).fill(0);
+    const kelas = Array.from({ length: 4 + acak(5) }, (_, k) => "Kelas " + "ABCDEFGH"[k]);
+    const m = bagiRuang(kelas.flatMap((k) => {
+      const hari = [0, 1, 2, 3, 4, 5].map((h) => [acak(100), h]).sort((a, b) => a[0] - b[0]).map((x) => x[1]).filter((h) => isi[h] < 4).slice(0, 3);
+      hari.forEach((h) => isi[h]++);
+      return Array.from({ length: pekan }, (_, p) => hari.map((h) => ({ kelasId: k, tanggal: L.logicAddDays_("2027-02-01", p * 7 + h), mulai: "19:00", selesai: "20:30", ruangId: "", status: "TERJADWAL" }))).flat();
+    }), { classById: Object.fromEntries(kelas.map((k) => [k, { nama: k, jumlahSiswa: 10 }])) });
+    for (const l of Object.values(kelompok(m, (x) => x.tanggal))) {
+      assert.equal(new Set(l.map((x) => x.ruangId)).size, l.length);
+      assert.equal(l.some((x) => x.ruangId === "r2"), l.length === 4);
+    }
+    for (const [k, l] of Object.entries(kelompok(m, (x) => x.kelasId))) {
+      const n = pakai(l);
+      assert.ok(Math.max(n.r1, n.r4, n.tc) - Math.min(n.r1, n.r4, n.tc) <= 1, `susunan ${i}, ${pekan} pekan, ${k}: ${JSON.stringify(n)}`);
+    }
+  }
+});
+
+test("ruang jadwal dari file: melanjutkan masa sebelumnya dan menghormati yang sudah tetap", () => {
+  // Kelas yang sering kebagian ruang cadangan pada masa lalu tidak mendapatkannya lagi lebih dulu.
+  const selasa = jadwalMalam(1).filter((m) => m.tanggal === "2027-02-02");
+  const lalu = (kelasId, ruangId, hari) => ({ kelasId, ruangId, tanggal: L.logicAddDays_("2027-01-25", hari), mulai: "19:00", selesai: "20:30", status: "SELESAI" });
+  for (const korban of ["Cempaka", "Dahlia", "Kenanga"]) {
+    const riwayat = selasa.flatMap((m) => (m.kelasId === korban ? [] : [lalu(m.kelasId, "r2", 0), lalu(m.kelasId, "r1", 3)]));
+    assert.equal(bagiRuang(selasa, { riwayat }).find((m) => m.ruangId === "r2").kelasId, korban);
+  }
+  // Giliran berlanjut: terakhir di Ruang 4, jadi berikutnya Teras Cafe.
+  const [satu] = jadwalMalam(1).filter((m) => m.kelasId === "Melati");
+  assert.equal(bagiRuang([satu], { riwayat: [lalu("Melati", "r4", 4)] })[0].ruangId, "tc");
+  // Pertemuan yang ruangnya sudah ditentukan (di file atau dikunci admin) tidak ditabrak dan ikut dihitung.
+  const semua = jadwalMalam(2);
+  const tetap = semua.filter((m) => m.kelasId === "Anggrek").map((m) => ({ ...m, ruangId: "r1" }));
+  const lain = bagiRuang(semua.filter((m) => m.kelasId !== "Anggrek"), { occupying: tetap });
+  for (const m of lain) assert.ok(!tetap.some((t) => t.tanggal === m.tanggal && t.ruangId === m.ruangId));
+  // Yang dibatalkan tidak menahan ruang.
+  assert.equal(bagiRuang([satu], { occupying: [{ ...satu, id: "x", kelasId: "Mawar", ruangId: "tc", status: "BATAL" }], riwayat: [lalu("Melati", "r4", 4)] })[0].ruangId, "tc");
+});
+
+test("ruang jadwal dari file: ruang tetap kelas, kapasitas, sesi menyambung, dan ruang yang tidak cukup", () => {
+  const dua = jadwalMalam(2);
+  const m = bagiRuang(dua, { classById: kelasMalam({ Mawar: { modeRuang: "TETAP", ruangTetapId: "r4" } }) });
+  assert.ok(m.filter((x) => x.kelasId === "Mawar").every((x) => x.ruangId === "r4"), "kelas beruang tetap tidak digilir");
+  assert.ok(Object.values(kelompok(m, (x) => x.tanggal)).every((l) => new Set(l.map((x) => x.ruangId)).size === l.length));
+
+  const kecil = RUANG.map((r) => (r.id === "tc" ? { ...r, kapasitas: 8 } : r));
+  const besar = bagiRuang(dua, { rooms: kecil, classById: kelasMalam({ Dahlia: { jumlahSiswa: 8 }, Melati: { jumlahSiswa: 6 } }) });
+  assert.ok(besar.every((x) => x.ruangId !== "tc" || ["Dahlia", "Melati"].includes(x.kelasId)), "kelas 10 siswa tidak ditempatkan di ruang untuk 8 orang");
+
+  const sesi = (id, mulai, selesai, tanggal = "2027-02-06") => ({ id, kelasId: "Melati", tanggal, mulai, selesai, ruangId: "", status: "TERJADWAL" });
+  const [a, b, c] = bagiRuang([sesi("a", "15:30", "17:00"), sesi("b", "17:15", "18:45"), sesi("c", "15:30", "17:00", "2027-02-08")]);
+  assert.equal(a.ruangId, b.ruangId, "dua sesi menyambung: tetap di ruang yang sama");
+  assert.notEqual(b.ruangId, c.ruangId);
+
+  const tanpa = bagiRuang(["Anggrek", "Cempaka", "Dahlia", "Kenanga", "Mawar"].map((k) => ({ id: k, kelasId: k, tanggal: "2027-02-02", mulai: "19:00", selesai: "20:30", ruangId: "", status: "TERJADWAL" })));
+  assert.equal(tanpa.filter((x) => !x.ruangId).length, 1, "lima kelas untuk empat ruang: satu dibiarkan tanpa ruang agar terlihat admin");
+  assert.equal(new Set(tanpa.map((x) => x.ruangId)).size, 5);
+  assert.equal(bagiRuang(dua, { rooms: [] }).filter((x) => x.ruangId).length, 0);
+});
+
+test("pasangan berbiaya terkecil", () => {
+  assert.deepEqual([...L.logicPasangkan_([[4, 1, 3], [2, 0, 5], [3, 2, 2]])], [1, 0, 2]);
+  assert.deepEqual([...L.logicPasangkan_([[1, 9, 9, 9], [1, 5, 9, 2]])], [0, 3]);
+  assert.deepEqual([...L.logicPasangkan_([])], []);
+  // Dibandingkan dengan mencoba semua kemungkinan.
+  let benih = 5;
+  const acak = () => (benih = (benih * 48271) % 2147483647) % 20;
+  const terkecil = (biaya, baris, sisa) => (baris === biaya.length ? 0 : Math.min(...sisa.map((k) => biaya[baris][k] + terkecil(biaya, baris + 1, sisa.filter((x) => x !== k)))));
+  for (let i = 0; i < 200; i++) {
+    const n = 1 + (acak() % 4);
+    const biaya = Array.from({ length: n }, () => Array.from({ length: n + (i % 3) }, acak));
+    const pilih = [...L.logicPasangkan_(biaya)];
+    assert.equal(new Set(pilih).size, n);
+    assert.equal(pilih.reduce((a, k, b) => a + biaya[b][k], 0), terkecil(biaya, 0, biaya[0].map((_, k) => k)));
+  }
+});

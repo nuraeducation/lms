@@ -1105,7 +1105,7 @@ function gambarWhatsApp(el, d) {
         isi: '<p class="small" style="margin-bottom:8px">' + badgeStatus(r.status) + ' · ' + (r.kelasNama && r.kelasNama !== '-' ? esc(r.kelasNama) + ' · ' : '') + '<code>' + esc(r.tujuan) + '</code></p>' + waBubble(r.pesan) +
           '<p class="muted small" style="margin-top:10px">Dibuat ' + fmtWaktu(r.dibuat) + ' oleh ' + esc(r.oleh || 'Otomasi') + (r.dikirim ? ' · dikirim ' + fmtWaktu(r.dikirim) : '') + (r.percobaan ? ' · percobaan ' + r.percobaan : '') + '</p>' +
           (r.respons ? '<p class="small" style="margin-top:6px">Respons layanan:</p><code class="copy">' + esc(r.respons) + '</code>' : ''),
-        tombol: [{ teks: 'Salin teks', kelas: 'out', aksi: function () { salinTeks(r.pesan); toast('Teks disalin.', 'ok'); return false; } }, { teks: 'Tutup' }],
+        tombol: [{ teks: 'Salin teks', kelas: 'out', aksi: function () { salinTeks(r.pesan); return false; } }, { teks: 'Tutup' }],
       });
     };
   });

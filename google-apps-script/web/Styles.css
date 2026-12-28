@@ -645,7 +645,24 @@
   .kisi-daftar > .card { margin-top: 0; }
   @media (min-width: 1200px) { .kisi-daftar { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .kisi-daftar .linkbtn { margin-top: 10px; min-height: 32px; }
-  #uj-nama:empty, #uj-dampak:empty { display: none; }
+  #uj-nama:empty, #uj-siswa:empty, #uj-dampak:empty, #uj-ruang:empty { display: none; }
+  .zona-impor .actions + p { margin-top: 10px; }
+  .kisi-ruang thead th { min-width: 96px; }
+  .kisi-ruang tbody th, .kisi-ruang thead th:first-child { width: 96px; min-width: 96px; line-height: 1.35; }
+  .kisi-ruang tbody th .muted, .kisi-ruang thead .muted { font-size: 11px; font-weight: 400; }
+  .kisi-ruang tbody td { height: 40px; }
+  .kisi-ruang .kisi-sel { text-align: left; }
+  .kisi-ruang .kisi-sel b { font-size: 12px; }
+  .kisi-ruang.hitung { margin-top: 8px; }
+  .kisi-ruang.hitung td { height: 32px; vertical-align: middle; }
+  #uj-ruang .nama-kenal { margin-top: 12px; }
+  #uj-siswa .card-head { flex-wrap: wrap; }
+  #uj-siswa .card-head h2 { white-space: nowrap; }
+  #uj-akun .alert { margin-top: 0; }
+  #uj-akun .nama-kenal { margin-top: 14px; }
+  .siswa-kelas { margin-top: 10px; }
+  .nama-siswa { display: inline-block; margin: 2px 14px 2px 0; }
+  .nama-siswa em { padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--warn); font-size: 11px; font-style: normal; font-weight: 600; }
   .nama-berkas { overflow-wrap: anywhere; }
   #uj-berkas .card-head > .grow { flex: 1; min-width: 0; }
   #uj-berkas .card-head > .btn { flex-shrink: 0; }
@@ -658,6 +675,7 @@
   .nama-kenal summary, .contoh-pesan summary { cursor: pointer; min-height: 32px; font-weight: 600; }
   .pasang-nama + .nama-kenal { padding-top: 10px; border-top: 1px solid var(--line); }
   .catatan-unggah > div + div { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .card-body > * + .catatan-unggah, .catatan-unggah + .nama-kenal { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
   .catatan-unggah summary { cursor: pointer; min-height: 28px; color: var(--brand); }
   .contoh-pesan { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
   .contoh-pesan .input { max-width: 320px; margin: 4px 0 10px; }
@@ -671,6 +689,12 @@
   .aksi-lengket .grow { flex: 1; min-width: 0; font-weight: 600; }
   .aksi-lengket .spinner { display: inline-block; width: 14px; height: 14px; margin-right: 8px; border-width: 2px; vertical-align: -2px; }
   @media (max-width: 560px) {
+    .kisi-ruang thead th { min-width: 66px; padding: 5px 2px; font-size: 11px; }
+    .kisi-ruang tbody th, .kisi-ruang thead th:first-child { width: 72px; min-width: 72px; font-size: 11px; letter-spacing: -.2px; }
+    .kisi-ruang tbody th .muted, .kisi-ruang thead .muted { font-size: 10px; }
+    .kisi-ruang th, .kisi-ruang td { padding: 2px; }
+    .kisi-ruang .kisi-sel { padding: 4px 3px 4px 5px; border-left-width: 3px; }
+    .kisi-ruang .kisi-sel b { font-size: 11px; }
     .pasang-nama { grid-template-columns: minmax(0, 1fr); }
     .baris-unggahan { flex-wrap: wrap; }
     .baris-unggahan .grow { flex: 1 1 100%; }

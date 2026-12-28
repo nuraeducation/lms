@@ -20,7 +20,7 @@ try { S.token = localStorage.getItem(KUNCI_TOKEN) || ''; } catch (e) { S.token =
  * Apps Script baru ikut berubah setelah admin menempel kode baru DAN menerapkan versi baru.
  * Nilai ini harus sama dengan package.json & APP.VERSI (diperiksa tes bundel).
  */
-var VERSI_TAMPILAN = '1.16.0';
+var VERSI_TAMPILAN = '1.17.0';
 
 /** Bandingkan dua versi "1.8.0": hasil -1, 0, atau 1. */
 function bandingVersi(a, b) {
@@ -55,6 +55,7 @@ var FITUR_TAMBAHAN = [
   ['1.14.0', 'soal pernyataan dengan pilihan selain Benar/Salah (mis. Ya/Tidak atau Sesuai/Tidak sesuai)'],
   ['1.15.0', 'membuka, menyimpan, dan berpindah menu dengan satu permintaan ke server (lebih cepat)'],
   ['1.16.0', 'unggah jadwal dari Excel aSc TimeTables dengan pemberitahuan otomatis ke siswa'],
+  ['1.17.0', 'satu file Excel untuk jadwal semua kelas beserta siswanya, dengan ruang yang digilir otomatis'],
 ];
 /** Versi server terendah agar LMS berjalan normal dengan tampilan ini (perubahan tampilan saja tidak menuntut server baru). */
 var SERVER_MINIMAL = FITUR_VERSI[FITUR_VERSI.length - 1][0];
@@ -265,13 +266,21 @@ if (window.MutationObserver) {
   }).observe(document.body, { childList: true, subtree: true });
 }
 
+/** Salin teks ke papan klip → Promise<boolean>: peramban HP dapat menolak tanpa galat, jadi hasilnya selalu diperiksa. */
 function salinTeks(teks) {
   var ta = document.createElement('textarea');
   ta.value = teks;
   document.body.appendChild(ta);
   ta.select();
-  try { document.execCommand('copy'); toast('Disalin ke papan klip.', 'ok'); } catch (e) { toast('Salin manual teks di atas.', 'err'); }
+  ta.setSelectionRange(0, teks.length); // iPhone lama
+  var berhasil = false;
+  try { berhasil = document.execCommand('copy'); } catch (e) { /* dicoba cara di bawah */ }
   ta.remove();
+  var lain = !berhasil && navigator.clipboard && navigator.clipboard.writeText;
+  return (lain ? navigator.clipboard.writeText(teks).then(function () { return true; }, function () { return false; }) : Promise.resolve(berhasil)).then(function (ya) {
+    toast(ya ? 'Disalin ke papan klip.' : 'Belum dapat disalin. Pilih teksnya di layar, lalu salin sendiri.', ya ? 'ok' : 'err');
+    return ya;
+  });
 }
 
 /** Baca isian form menjadi objek. Checkbox → boolean; name berulang → array (bila data-array). */
@@ -754,7 +763,8 @@ function jagaRiwayat(tujuan, dorong, ganti) {
   return true;
 }
 window.addEventListener('beforeunload', function (e) {
-  if (S.jaga && S.jaga() && !S.mengunduh) { e.preventDefault(); e.returnValue = ''; }
+  var akun = S.akunBaru && !S.akunBaru.disimpan; // kata sandi awal yang belum disimpan admin (ViewsUnggah.js)
+  if ((akun || (S.jaga && S.jaga())) && !S.mengunduh) { e.preventDefault(); e.returnValue = ''; }
 });
 
 function go(name, params, gantiRiwayat) {
@@ -832,6 +842,7 @@ function keluarAkun() {
   if (berlangganan) lepas.then(akhiri);
   else akhiri();
   simpanToken('');
+  S.akunBaru = null;
   S.user = null;
   renderLogin();
 }
@@ -1104,7 +1115,7 @@ function rilisTiba(rilis) {
 }
 /** Muat ulang ke rilis baru bila aman. pindah = pengguna memang sedang berpindah halaman. Paling banyak sekali per rilis. */
 function muatRilisBaru(pindah) {
-  if (!RILIS.baru || DATA.tulis || S.fileImpor || (S.jaga && S.jaga()) || document.body.classList.contains('mode-ujian')) return false;
+  if (!RILIS.baru || DATA.tulis || S.fileImpor || S.akunBaru || (S.jaga && S.jaga()) || document.body.classList.contains('mode-ujian')) return false;
   if (!pindah && (JARI.diisi || $('.modal-wrap'))) return false;
   try {
     if (sessionStorage.getItem('nura_rilis') === RILIS.baru) return false;

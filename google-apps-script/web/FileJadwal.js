@@ -3,12 +3,9 @@
  * Membuka file jadwal di peramban dan mengubahnya menjadi lembar {nama, berkas, baris: [[teks]], gabung} untuk
  * uraiJadwal() (BacaJadwal.js): Excel .xlsx/.xlsm, Excel lama .xls (Excel 95–2003, dan .xls dari aSc TimeTables yang
  * isinya sebenarnya tabel HTML atau XML), OpenDocument .ods, HTML, CSV, serta cetakan PDF dari aSc.
- * Juga membuat contoh Excel bersusunan sama dengan jadwal aSc. Pembuka ZIP, OLE, dan PDF memakai ImporSoal.js,
- * BacaDoc.js, dan BacaPdf.js.
+ * Pembuka ZIP, OLE, dan PDF memakai ImporSoal.js, BacaDoc.js, dan BacaPdf.js. File contohnya dibuat ExcelJadwal.js.
  * ========================================================================== */
 var TERIMA_JADWAL = '.xlsx,.xlsm,.xls,.ods,.csv,.htm,.html,.xml,.pdf';
-/** Tertulis di bawah setiap lembar contoh; awalan "Petunjuk" membuatnya dilewati saat file dibaca (RE_BISING_JD). */
-var PETUNJUK_CONTOH_JADWAL = 'Petunjuk: satu lembar untuk satu kelas, nama kelas di baris paling atas. Isi nama trainer pada hari dan jamnya; mata pelajaran dan ruang boleh ditulis di bawah nama trainer (Alt+Enter). Pekan dan jam di kepala kolom boleh diubah atau ditambah. Sel yang kosong berarti tidak ada kelas.';
 var PESAN_FORMAT_JADWAL = 'Gunakan file Excel (.xlsx atau .xls) dari aSc TimeTables, atau PDF cetakannya.';
 
 /* ---------------------------------------------------------------- Tanggal & jam bertipe angka di Excel */
@@ -91,7 +88,9 @@ function isiLembarXlsxJd(dok, nama, ss, gaya, d1904) {
       if (t === 's') isi = ss[+isi] || '';
       else if (t === 'inlineStr') isi = teksSiXlsx(xSatu(c, 's:is') || c);
       else if (t === 'd') isi = isi.replace(/T(\d\d:\d\d).*$/, ' $1');
-      else if (t === 'b' || t === 'e') isi = '';
+      else if (t === 'b') isi = isi === '1' ? '\u2713' : ''; // kotak centang
+      else if (t === 'e') isi = isi || '#N/A';
+      else if (!isi && t !== 'str' && xSatu(c, 's:f')) isi = '#BELUM DIHITUNG'; // rumus yang hasilnya tidak ikut tersimpan
       else if (!t || t === 'n') isi = isi === '' ? '' : angkaExcelJd(isi, gaya[+c.getAttribute('s') || 0], d1904);
       out[k] = isi;
     });
@@ -203,7 +202,7 @@ function lembarXlsJd(ole) {
       else if (j === 0x27E) taruh(r, k, angkaExcelJd(rk(a + 6), g, d1904));
       else if (j === 0xBD) for (var n = 0; a + 4 + 6 * n + 6 <= z - 2; n++) taruh(r, k + n, angkaExcelJd(rk(a + 4 + 6 * n + 2), gaya[u16(a + 4 + 6 * n)], d1904));
       else if (j === 0x06) {
-        if (u16(a + 12) === 0xFFFF) rumus = u8[a + 6] === 0 ? [r, k] : null;
+        if (u16(a + 12) === 0xFFFF) { rumus = u8[a + 6] === 0 ? [r, k] : null; if (u8[a + 6] === 2) taruh(r, k, '#N/A'); }
         else taruh(r, k, angkaExcelJd(dv.getFloat64(a + 6, true), g, d1904));
       } else if (j === 0x207 && rumus) { taruh(rumus[0], rumus[1], teks(a, z, false)); rumus = null; }
       else if (j === 0xE5) for (var m = 0; m < r; m++) { var q = a + 2 + 8 * m; L.gabung.push([u16(q), u16(q + 4), u16(q + 2), u16(q + 6)]); }
@@ -515,62 +514,4 @@ function lembarBanyakFileJadwal(daftar, kabar) {
       });
     });
   }, Promise.resolve()).then(function () { return out; });
-}
-
-/* ---------------------------------------------------------------- Membuat file Excel bersusunan jadwal aSc */
-function hurufKolomJd(k) { var s = ''; for (k++; k > 0; k = Math.floor((k - 1) / 26)) s = String.fromCharCode(65 + (k - 1) % 26) + s; return s; }
-/** Nama lembar Excel: paling panjang 31 huruf, tanpa []:*?/\ dan tidak kembar. */
-function namaLembarJd(nama, pernah) {
-  var n = String(nama || 'Kelas').replace(/[\[\]:*?\/\\]/g, ' ').replace(/\s+/g, ' ').replace(/^'+|'+$/g, '').trim().slice(0, 31) || 'Kelas';
-  for (var i = 2, dasar = n; pernah[n.toLowerCase()]; i++) n = dasar.slice(0, 31 - String(i).length - 1) + ' ' + i;
-  pernah[n.toLowerCase()] = true;
-  return n;
-}
-/**
- * Berkas .xlsx bersusunan jadwal aSc: satu lembar per kelas, baris Senin–Minggu, kolom pekan + jam.
- * d = {lembaga, kelas: [{nama, isi: {'hari|kolom': teks}}], kolom: [{judul, jam}], trainer: [nama], petunjuk}. → Blob
- */
-function xlsxJadwal(d) {
-  var x = xmlAman;
-  var pernah = { daftar: true };
-  var lembar = d.kelas.map(function (k) { return namaLembarJd(k.nama, pernah); });
-  var nK = d.kolom.length;
-  var akhir = hurufKolomJd(nK);
-  var NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
-  var REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-  var sel = function (r, k, gaya, isi) { return '<c r="' + hurufKolomJd(k) + r + '" s="' + gaya + '"' + (isi ? ' t="inlineStr"><is><t xml:space="preserve">' + x(isi) + '</t></is></c>' : '/>'); };
-  var isiLembar = function (k) {
-    var baris = '<row r="1" ht="36" customHeight="1">' + sel(1, 0, 1, k.nama) + '</row><row r="2" ht="18" customHeight="1">' + sel(2, 0, 2, d.lembaga || '') + '</row>' +
-      '<row r="3" ht="54" customHeight="1">' + sel(3, 0, 3, '') + d.kolom.map(function (c, i) { return sel(3, i + 1, 3, c.judul + '\n' + c.jam); }).join('') + '</row>' +
-      [1, 2, 3, 4, 5, 6, 7].map(function (h) {
-        return '<row r="' + (h + 3) + '" ht="44" customHeight="1">' + sel(h + 3, 0, 4, NAMA_HARI_JD[h]) + d.kolom.map(function (c, i) { return sel(h + 3, i + 1, 5, (k.isi && k.isi[h + '|' + i]) || ''); }).join('') + '</row>';
-      }).join('') + (d.petunjuk ? '<row r="12" ht="48" customHeight="1">' + sel(12, 0, 6, d.petunjuk) + '</row>' : '');
-    return XML_AWAL + '<worksheet ' + NS + '><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/>' +
-      '<cols><col min="1" max="1" width="13" customWidth="1"/><col min="2" max="' + (nK + 1) + '" width="25" customWidth="1"/></cols><sheetData>' + baris + '</sheetData>' +
-      '<mergeCells count="' + (d.petunjuk ? 3 : 2) + '"><mergeCell ref="A1:' + akhir + '1"/><mergeCell ref="A2:' + akhir + '2"/>' + (d.petunjuk ? '<mergeCell ref="A12:' + akhir + '12"/>' : '') + '</mergeCells>' +
-      '<conditionalFormatting sqref="B4:' + akhir + '10"><cfRule type="expression" dxfId="0" priority="1"><formula>LEN(B4)&gt;0</formula></cfRule></conditionalFormatting>' +
-      (d.trainer && d.trainer.length ? '<dataValidations count="1"><dataValidation type="list" allowBlank="1" showErrorMessage="0" sqref="B4:' + akhir + '10"><formula1>Daftar!$A$1:$A$' + d.trainer.length + '</formula1></dataValidation></dataValidations>' : '') +
-      '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="1"/></worksheet>';
-  };
-  var garis = '<border><left style="thin"><color rgb="FF444444"/></left><right style="thin"><color rgb="FF444444"/></right><top style="thin"><color rgb="FF444444"/></top><bottom style="thin"><color rgb="FF444444"/></bottom><diagonal/></border>';
-  var rata = function (h, v) { return '<alignment horizontal="' + h + '" vertical="' + v + '" wrapText="1"/>'; };
-  var gaya = XML_AWAL + '<styleSheet ' + NS + '><fonts count="7"><font><sz val="11"/><name val="Calibri"/></font><font><b/><i/><sz val="24"/><name val="Calibri"/></font><font><sz val="11"/><name val="Calibri"/></font>' +
-    '<font><b/><sz val="12"/><name val="Calibri"/></font><font><b/><sz val="13"/><name val="Calibri"/></font><font><sz val="12"/><name val="Calibri"/></font><font><i/><sz val="10"/><color rgb="FF667085"/><name val="Calibri"/></font></fonts>' +
-    '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>' + garis + '</borders>' +
-    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="7"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
-    [[1, 0, 'center', 'center'], [2, 0, 'center', 'center'], [3, 1, 'center', 'center'], [4, 1, 'center', 'center'], [5, 1, 'right', 'top'], [6, 0, 'left', 'top']].map(function (g) {
-      return '<xf numFmtId="49" fontId="' + g[0] + '" fillId="0" borderId="' + g[1] + '" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1">' + rata(g[2], g[3]) + '</xf>';
-    }).join('') + '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><dxfs count="1"><dxf><fill><patternFill patternType="solid"><fgColor rgb="FFE3F4EE"/><bgColor rgb="FFE3F4EE"/></patternFill></fill></dxf></dxfs></styleSheet>';
-  var berkas = [];
-  var daftar = d.trainer && d.trainer.length;
-  var n = lembar.length + (daftar ? 1 : 0);
-  berkas.push({ nama: '[Content_Types].xml', isi: XML_AWAL + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
-    Array.apply(null, Array(n)).map(function (_, i) { return '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'; }).join('') + '</Types>' });
-  berkas.push({ nama: '_rels/.rels', isi: XML_AWAL + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="' + REL + '/officeDocument" Target="xl/workbook.xml"/></Relationships>' });
-  berkas.push({ nama: 'xl/workbook.xml', isi: XML_AWAL + '<workbook ' + NS + ' xmlns:r="' + REL + '"><sheets>' + lembar.map(function (l, i) { return '<sheet name="' + x(l) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>'; }).join('') + (daftar ? '<sheet name="Daftar" sheetId="' + n + '" state="hidden" r:id="rId' + n + '"/>' : '') + '</sheets></workbook>' });
-  berkas.push({ nama: 'xl/_rels/workbook.xml.rels', isi: XML_AWAL + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + Array.apply(null, Array(n)).map(function (_, i) { return '<Relationship Id="rId' + (i + 1) + '" Type="' + REL + '/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>'; }).join('') + '<Relationship Id="rId' + (n + 1) + '" Type="' + REL + '/styles" Target="styles.xml"/></Relationships>' });
-  berkas.push({ nama: 'xl/styles.xml', isi: gaya });
-  d.kelas.forEach(function (k, i) { berkas.push({ nama: 'xl/worksheets/sheet' + (i + 1) + '.xml', isi: isiLembar(k) }); });
-  if (daftar) berkas.push({ nama: 'xl/worksheets/sheet' + n + '.xml', isi: XML_AWAL + '<worksheet ' + NS + '><sheetData>' + d.trainer.map(function (t, i) { return '<row r="' + (i + 1) + '">' + sel(i + 1, 0, 0, t) + '</row>'; }).join('') + '</sheetData></worksheet>' });
-  return zipSimpanImpor(berkas, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }

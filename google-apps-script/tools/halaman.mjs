@@ -19,7 +19,7 @@ export const BAGIAN = {
   trainer: ["JenisFile", "ViewsTrainer"],
   admin: ["ViewsAdmin"],
   soal: ["ImporSoal", "BacaPdf", "BacaDoc", "EditorSoal"],
-  jadwal: ["BacaJadwal", "FileJadwal", "ViewsUnggah"],
+  jadwal: ["BacaJadwal", "BacaSiswa", "FileJadwal", "ExcelJadwal", "ViewsUnggah"],
 };
 
 export const bacaWeb = (nama) => fs.readFileSync(path.join(root, "web", nama), "utf8");
@@ -61,17 +61,18 @@ export function ringkasJs(kode, nama = "") {
 
 /**
  * File contoh sebagai berkas biasa di situs, untuk aplikasi Android (lihat unduhDariSitus di web/App.js). Dibuat dengan kode
- * tampilan yang sama; jadwalnya tanpa tanggal karena berkas ini dipakai kapan saja.
+ * tampilan yang sama. Isinya umum: nama kelas, trainer, dan tanggal mulainya ditulis sendiri oleh admin.
  */
 export async function berkasContoh() {
   const ctx = vm.createContext({ Blob, TextEncoder });
-  for (const n of ["ImporSoal", "BacaDoc", "BacaJadwal", "FileJadwal"]) vm.runInContext(bacaWeb(n + ".js"), ctx, { filename: n + ".js" });
+  for (const n of ["ImporSoal", "BacaDoc", "BacaJadwal", "FileJadwal", "ExcelJadwal"]) vm.runInContext(bacaWeb(n + ".js"), ctx, { filename: n + ".js" });
   const jadwal = vm.runInContext(
     `xlsxJadwal({
       lembaga: 'Nura Education',
       kelas: [1, 2, 3, 4, 5, 6].map(function (n) { return { nama: 'Nama Kelas ' + n }; }),
-      kolom: [1, 2].reduce(function (a, p) { return a.concat(['16:00 - 17:30', '19:00 - 20:30'].map(function (j) { return { judul: 'Pekan ' + p, jam: j }; })); }, []),
-      petunjuk: PETUNJUK_CONTOH_JADWAL,
+      trainer: [],
+      ruang: { utama: ['Ruang 1', 'Ruang 4', 'Teras Cafe'], cadangan: ['Ruang 2'] },
+      mulai: '2027-01-04', hari: 14, jam: ['19:00 - 20:30'],
     })`,
     ctx,
   );

@@ -37,6 +37,11 @@ export const SEMUA = SESI.map((s) => kunci(s.kelas, s.tanggal, "19:00", "20:30",
 export const satuSel = [["", ...PEKAN.flatMap((p) => JAM.map((j) => p + "\n" + j))]];
 export const duaBaris = [["", PEKAN[0], PEKAN[0], PEKAN[1], PEKAN[1]], ["", ...JAM, ...JAM]];
 export const kisi = (k, kepala) => [...kepala, ...HARI.map((h) => [h, isi(k, 0, h, 0), isi(k, 0, h), isi(k, 1, h, 0), isi(k, 1, h)])];
+/** Satu tabel untuk semua kelas seperti contoh Excel dari LMS: baris = tanggal dan jam, kolom = kelas. */
+export const tabel = (tulis = (t) => t.split("-").reverse().join("/")) => [
+  ["Hari", "Tanggal", "Waktu", ...KELAS],
+  ...[...new Set(SESI.map((s) => s.tanggal))].sort().map((t) => [SESI.find((s) => s.tanggal === t).hari, tulis(t), "19.00 - 20.30", ...KELAS.map((k) => SESI.find((s) => s.kelas === k && s.tanggal === t)?.trainer || "")]),
+];
 export const KAKI = ["Menghasilkan jadwal:8/9/2026", "", "", "", "aSc Timetables"];
 /** Satu lembar per kelas, seperti halaman-halaman cetakannya. */
 export const lembarPerKelas = () => KELAS.map((k) => ({ nama: k, baris: [[k], ["NURA EDUCATION"], ...kisi(k, satuSel), KAKI] }));

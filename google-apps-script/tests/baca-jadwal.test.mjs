@@ -1,6 +1,7 @@
 /**
- * Tes pembaca jadwal (web/BacaJadwal.js & web/FileJadwal.js): file Excel bersusunan cetakan aSc TimeTables, dan berbagai
- * bentuk lain yang mungkin dihasilkan atau diketik sendiri, harus menghasilkan pertemuan yang sama persis.
+ * Tes pembaca jadwal (web/BacaJadwal.js, BacaSiswa.js, FileJadwal.js) dan pembuat contoh Excel (ExcelJadwal.js): file bersusunan
+ * cetakan aSc TimeTables, satu tabel semua kelas beserta daftar siswanya, dan berbagai bentuk lain yang mungkin dihasilkan atau
+ * diketik sendiri, harus menghasilkan pertemuan dan siswa yang sama persis.
  * Bagian pertama tanpa peramban; bagian kedua membuka berkas sungguhan di Chromium.
  */
 import { describe, it, before, after } from "node:test";
@@ -10,7 +11,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import vm from "node:vm";
-import { HARI, ID_TRAINER, JAM, KAKI, KELAS, LMS, PEKAN, SEMUA, SESI, csv, duaBaris, isi, kisi, kunci, lembarPerKelas, satuSel, xlsHtml, xlsXml } from "./contoh-jadwal.mjs";
+import { HARI, ID_TRAINER, JAM, KAKI, KELAS, LMS, PEKAN, SEMUA, SESI, csv, duaBaris, isi, kisi, kunci, lembarPerKelas, satuSel, tabel, xlsHtml, xlsXml } from "./contoh-jadwal.mjs";
 import { buatXlsx } from "./docx-tulis.mjs";
 
 /** Tidak ada di alur kerja penerbitan (tanpa npm install): bagian yang membuka browser dilewati dengan keterangan. */
@@ -18,9 +19,9 @@ const chromium = (() => { try { return createRequire(import.meta.url)("playwrigh
 const ROOT = new URL("..", import.meta.url).pathname;
 const web = (f) => fs.readFileSync(path.join(ROOT, "web", f), "utf8");
 const ctx = vm.createContext({ console });
-vm.runInContext(web("BacaJadwal.js"), ctx);
+for (const f of ["BacaJadwal.js", "BacaSiswa.js"]) vm.runInContext(web(f), ctx, { filename: f });
 const polos = (x) => JSON.parse(JSON.stringify(x)); // objek dari konteks lain → objek biasa agar dapat dibandingkan
-const urai = (lembar, opsi) => polos(ctx.uraiJadwal(lembar, { ...LMS, ...opsi }));
+const urai = (lembar, opsi) => polos(ctx.uraiBerkasJadwal(lembar, { ...LMS, ...opsi }));
 const jadwalkan = (h, atur) => polos(ctx.jadwalkanJd(h, atur));
 const fakta = (t, acuan = { hariIni: "2026-08-09" }) => Object.fromEntries(Object.entries(polos(ctx.faktaJadwal(t, acuan))).filter(([k, v]) => v && k !== "ada"));
 const namaKelas = (x) => LMS.kelas.find((k) => k.id === x.id)?.nama || "?" + x.teks;
@@ -80,7 +81,15 @@ describe("Baca jadwal: susunan tabel", () => {
   const [P1, P2] = PEKAN;
   const [J1, J2] = JAM;
   const minggu = (k, w) => HARI.map((h) => [h, isi(k, w, h, 0), isi(k, w, h)]);
+  const T = tabel();
   const susunan = {
+    "satu tabel untuk semua kelas (contoh Excel dari LMS)": [{ nama: "Jadwal", baris: [["Jadwal Kelas Nura Education"], ["Petunjuk: isi sel kuning. Ubah tanggal mulai."], ["Tanggal mulai", "2026-08-10"], ["Jumlah pertemuan", "", "", ...KELAS.map(() => "6"), "36"], [...T[0], "Jumlah kelas", "Pemakaian ruang"], ...T.slice(1).map((b) => [...b, String(b.slice(3).filter(Boolean).length), "Ruang prioritas"])] }],
+    "satu tabel, dua jam sehari, tanggal hanya di baris pertamanya": [{ nama: "Jadwal", baris: [["Tanggal", "Jam", ...KELAS], ...T.slice(1).flatMap((b) => [[b[1], "16.00 - 17.30", ...KELAS.map(() => "")], ["", b[2], ...b.slice(3)]])] }],
+    "satu tabel, tanggal dalam sel gabungan": [{ nama: "Jadwal", baris: [["Tanggal", "Jam", ...KELAS], ...T.slice(1).flatMap((b) => [[b[1], "16.00 - 17.30"], ["", b[2], ...b.slice(3)]])], gabung: T.slice(1).map((_, i) => [1 + 2 * i, 0, 2 + 2 * i, 0]) }],
+    "satu tabel, \"Kelas\" di atas nama-nama kelasnya": [{ nama: "Jadwal", baris: [["No", "Hari/Tanggal", "Waktu", "Kelas"], ["", "", "", ...KELAS], ...T.slice(1).map((b, i) => [String(i + 1), `${b[0]}, ${b[1]}`, ...b.slice(2)])], gabung: [[0, 3, 0, 2 + KELAS.length]] }],
+    "satu tabel, jam mulai dan selesai terpisah": [{ nama: "Jadwal", baris: [["Hari", "Tanggal", "Mulai", "Selesai", ...KELAS, "Keterangan"], ...T.slice(1).map((b) => [b[0], b[1], "19:00", "20:30", ...b.slice(3), ""])] }],
+    "satu tabel per pekan, barisnya hanya nama hari": [0, 1].map((w) => ({ nama: "Pekan " + (w + 1), baris: [[PEKAN[w]], ["Hari", "Waktu", ...KELAS], ...HARI.map((h) => [h, J2, ...KELAS.map((k) => isi(k, w, h))])] })),
+    "satu tabel, kolomnya trainer": [{ nama: "Jadwal", baris: [["Hari", "Tanggal", "Waktu", ...LMS.trainer.map((t) => t.nama)], ...T.slice(1).map((b) => [...b.slice(0, 3), ...LMS.trainer.map((t) => KELAS.filter((_, i) => ID_TRAINER[b[3 + i]] === t.id).join("\n"))])] }],
     "satu lembar per kelas (cetakan aSc)": lembarPerKelas(),
     "nama lembar umum, judul di tengah": KELAS.map((k, i) => ({ nama: "Sheet" + (i + 1), baris: [["", "", k], ["", "", "NURA EDUCATION"], ...kisi(k, satuSel), KAKI] })),
     "nama kelas hanya di nama lembar": KELAS.map((k) => ({ nama: k, baris: kisi(k, duaBaris) })),
@@ -113,6 +122,41 @@ describe("Baca jadwal: susunan tabel", () => {
       assert.deepEqual([h.dari, h.sampai], ["2026-08-11", "2026-08-23"]);
     });
   }
+
+  it("satu tabel: kelas baru, tanda centang, sel yang melebar ke beberapa kelas, dan jam sendiri di dalam sel", () => {
+    const h = urai([{ nama: "Jadwal", baris: [
+      ["Hari", "Tanggal", "Waktu", "Nura Melati", "Nura Flamboyan", "Nama Kelas 3"],
+      ["Senin", "10/08/2026", "19.00-20.30", "✓", "Mr. Baru", ""],
+      ["Selasa", "11/08/2026", "19.00-20.30", "Sinta\nTry out", "", ""],
+      ["Rabu", "12/08/2026", "", "16.00-17.30 Mr. Arif", "LIBUR", "-"],
+      ["Kamis", "13/08/2026", "19.00-20.30", "", "", ""],
+      ["Jumlah", "", "", "3", "2", "0"],
+    ], gabung: [[2, 3, 2, 4]] }]);
+    assert.deepEqual(h.sesi.map((s) => [s.kelas.teks, s.kelas.id, s.tanggal, s.mulai, s.trainer?.teks || "", s.catatan]).sort(), [
+      ["Nura Flamboyan", "", "2026-08-10", "19:00", "Mr. Baru", ""],
+      ["Nura Flamboyan", "", "2026-08-11", "19:00", "Sinta", "Try out"],
+      ["Nura Melati", "k1", "2026-08-10", "19:00", "", ""],
+      ["Nura Melati", "k1", "2026-08-11", "19:00", "Sinta", "Try out"],
+      ["Nura Melati", "k1", "2026-08-12", "16:00", "Mr. Arif", ""],
+    ]);
+    assert.deepEqual(h.abai, []);
+  });
+  it("satu tabel: kolomnya ruang, isinya kelas dan trainer", () => {
+    const h = urai([{ nama: "Jadwal", baris: [["Tanggal", "Waktu", "Ruang 1", "Ruang 4"], ["11/08/2026", "19.00-20.30", "Nura Melati\nMs. Dewi", "Nura Mawar (Mr. Arif)"]] }]);
+    assert.deepEqual(h.sesi.map((s) => [s.kelas.id, s.trainer.id, s.ruang.teks, s.ruang.id]).sort(), [["k1", "t3", "Ruang 1", "r1"], ["k2", "t2", "Ruang 4", ""]]);
+  });
+  it("rumus yang gagal dilaporkan letaknya, tidak dianggap sel kosong", () => {
+    const rusak = (ubah) => { const b = tabel(); ubah(b); const h = urai([{ nama: "Jadwal", baris: b }]); return [h.rusak, h.sesi.length]; };
+    assert.deepEqual(rusak(() => {}), [[], 36]);
+    assert.deepEqual(rusak((b) => { b[2][1] = "#REF!"; }), [["Jadwal!B3 (#REF!)"], 36 - tabel()[2].slice(3).filter(Boolean).length]);
+    assert.deepEqual(rusak((b) => { b[2][2] = "########"; })[0], ["Jadwal!C3 (########)"]);
+    assert.deepEqual(rusak((b) => { b[1][3] = "#N/A"; })[0], ["Jadwal!D2 (#N/A)"]);
+    assert.deepEqual(rusak((b) => { b.push(["", "#VALUE!", "19.00 - 20.30"]); }), [[], 36], "baris tanpa kelas tidak perlu diperbaiki");
+    assert.deepEqual(urai([{ nama: "Data", baris: [["Kelas", "Tanggal", "Jam", "Trainer"], ["Nura Melati", "11/08/2026", "19.00-20.30", "#N/A"]] }]).rusak, ["Data!D2 (#N/A)"]);
+    const l = lembarPerKelas()[0];
+    l.baris[4][2] = "#NAME?";
+    assert.deepEqual(urai([l]).rusak, ["Nura Melati!C5 (#NAME?)"]);
+  });
 
   it("mapel dan ruang di bawah nama trainer ikut terbaca", () => {
     const tiga = (k, w, h) => (isi(k, w, h) ? isi(k, w, h) + "\nB. Inggris\nR. 2" : "");
@@ -170,6 +214,139 @@ describe("Baca jadwal: susunan tabel", () => {
   });
 });
 
+describe("Baca jadwal: daftar siswa dan ruang di file yang sama", () => {
+  const J = { nama: "Jadwal", baris: tabel() };
+  const siswa = (h) => h.siswa.map((x) => namaKelas(x.kelas) + ": " + x.nama).sort();
+  const HARAP = ["Nura Mawar: Budi", "Nura Mawar: Rara Sekar", "Nura Melati: Andi Pratama", "Nura Melati: Siti Aminah"];
+  const susunan = {
+    "satu kolom satu kelas (contoh Excel dari LMS)": [J, { nama: "Siswa", baris: [["Daftar Siswa"], ["Petunjuk: tulis nama lengkap siswa di bawah nama kelasnya."], ["Jumlah", "2", "2"], ["No", "Nura Melati", "Nura Mawar"], ["1", "Andi Pratama", "Budi"], ["2", "Siti Aminah", "Rara Sekar"], ["3", "", "Contoh: Orang Lain"], ["4"]] }],
+    "satu kolom satu kelas, tanpa nomor, di lembar bernama lain": [J, { nama: "Sheet2", baris: [["Nura Melati (2 siswa)", "Nura Mawar (2 siswa)"], ["1. Andi Pratama", "1. Budi"], ["2. Siti Aminah", "2. Rara Sekar"]] }],
+    "daftar biasa, kelas hanya di baris pertamanya": [J, { nama: "Data Siswa", baris: [["No", "Nama Lengkap", "Kelas", "No HP"], ["1", "Andi Pratama", "Nura Melati", "0812-3456"], ["2", "Siti Aminah", "", "0813"], ["3", "Budi", "Nura Mawar", ""], ["4", "Rara Sekar", "", ""], ["", "Jumlah siswa", "4"]] }],
+    "satu lembar satu kelas": [J, { nama: "Siswa Nura Melati", baris: [["No", "Nama", "Asal Sekolah"], ["1", "Andi Pratama", "SMA 1"], ["2", "Siti Aminah", "SMA 2"]] }, { nama: "Nura Mawar", baris: [["No", "Nama"], ["1", "Budi"], ["2", "Rara Sekar"]] }],
+    "judul kelas di atas daftarnya": [J, { nama: "Siswa", baris: [["DAFTAR SISWA"], ["Kelas: Nura Melati"], ["No", "Nama"], ["1", "Andi Pratama"], ["2", "Siti Aminah"], [], ["Kelas: Nura Mawar"], ["No", "Nama"], ["1", "Budi"], ["2", "Rara Sekar"]] }],
+    "dua daftar berdampingan": [J, { nama: "Siswa", baris: [["Nura Melati", "", "", "Nura Mawar"], ["No", "Nama", "", "No", "Nama"], ["1", "Andi Pratama", "", "1", "Budi"], ["2", "Siti Aminah", "", "2", "Rara Sekar"]] }],
+    "satu sel berisi beberapa nama": [J, { nama: "Peserta", baris: [["Kelas", "Nama Siswa"], ["Nura Melati", "Andi Pratama, Siti Aminah"], ["Nura Mawar", "Budi\nRara Sekar"]] }],
+    "di bawah jadwalnya": [{ nama: "Sheet1", baris: [...tabel(), [], ["Daftar siswa"], ["No", ...KELAS], ["1", "Andi Pratama", "Budi"], ["2", "Siti Aminah", "Rara Sekar"]] }],
+    "file terpisah (CSV)": [J, { nama: "", berkas: "daftar siswa.csv", baris: [["Nama", "Kelas"], ["Andi Pratama", "Melati"], ["Siti Aminah", "Melati"], ["Budi", "NURA MAWAR"], ["Rara Sekar", "Mawar"]] }],
+    "bersama cetakan aSc": [...lembarPerKelas(), { nama: "Siswa", baris: [["Nura Melati", "Nura Mawar"], ["Andi Pratama", "Budi"], ["Siti Aminah", "Rara Sekar"]] }],
+  };
+  for (const [nama, lembar] of Object.entries(susunan)) {
+    it(nama, () => {
+      const h = urai(lembar);
+      assert.deepEqual(siswa(h), HARAP);
+      assert.deepEqual(ringkas(h.sesi), SEMUA, "jadwalnya tetap utuh");
+      assert.deepEqual([h.abai, h.tanpaKelas, h.ruang, h.rusak], [[], [], null, []]);
+    });
+  }
+  it("username dan kata sandi ikut terbaca; siswa di dua kelas tercatat di keduanya", () => {
+    const h = urai([J, { nama: "Siswa", baris: [["Nama", "Kelas", "Username", "Kata Sandi"], ["Andi Pratama", "Nura Melati, Nura Mawar", "andi", "rahasia1"], ["Budi", "Nura Dahlia", "", ""]] }]);
+    assert.deepEqual(h.siswa.map((x) => [x.nama, x.kelas.id, x.username, x.sandi]), [["Andi Pratama", "k1", "andi", "rahasia1"], ["Andi Pratama", "k2", "andi", "rahasia1"], ["Budi", "k6", "", ""]]);
+  });
+  it("kelas yang belum ada di LMS: lembar Siswa mengikuti penulisan di jadwalnya, kelas yang mirip tidak digabung", () => {
+    const baris = [["Hari", "Tanggal", "Waktu", "Nura Flamboyan", "XI IPA 1"], ["Senin", "10/08/2026", "19.00-20.30", "Sinta", "Sinta"]];
+    const h = urai([{ nama: "Jadwal", baris }, { nama: "Siswa", baris: [["No", "Flamboyan", "XI IPA1", "XII IPA 1"], ["1", "Andi", "Budi", "Cici"]] }]);
+    assert.deepEqual(h.siswa.map((x) => [x.nama, x.kelas.teks]), [["Andi", "Nura Flamboyan"], ["Budi", "XI IPA 1"], ["Cici", "XII IPA 1"]]);
+  });
+  it("lembar siswa yang kosong, dan lembar lain yang bukan daftar siswa, tidak menambah siswa maupun kelas", () => {
+    for (const lain of [
+      { nama: "Siswa", baris: [["No", ...KELAS], ["1", "Contoh: Andi Pratama"], ["2"]] },
+      { nama: "Daftar", baris: [["Mr. Bagas", "", "3"], ["Mr. Arif", "", "1"], ["Ms. Dewi"]] },
+      { nama: "Biaya", baris: [["Uraian", "Jumlah"], ["Sewa ruang", "100000"]] },
+    ]) {
+      const h = urai([J, lain]);
+      assert.deepEqual([h.siswa, ringkas(h.sesi)], [[], SEMUA], lain.nama);
+    }
+    assert.deepEqual(urai([J, { nama: "Siswa", baris: [["Nama"], ["Andi Pratama"]] }]).tanpaKelas, ["Andi Pratama"], "nama tanpa kelas dilaporkan");
+  });
+  it("jadwal yang ditulis per siswa: siswanya terbaca, pertemuannya tetap satu", () => {
+    const b = ["Nura Melati", "Selasa", "11/08/2026", "19.00 - 20.30", "Sinta"];
+    const h = urai([{ nama: "Data", baris: [["Nama Siswa", "Kelas", "Hari", "Tanggal", "Waktu", "Trainer"], ["Andi", ...b], ["Budi", ...b]] }]);
+    assert.deepEqual([siswa(h), h.sesi.length, h.sesi[0].dobel], [["Nura Melati: Andi", "Nura Melati: Budi"], 1, false]);
+  });
+  it("ruang prioritas dan ruang cadangan", () => {
+    const bentuk = [
+      [["Ruang prioritas", "Ruang 1, Ruang 4, Teras Cafe"], ["Ruang cadangan", "Ruang 2"]],
+      [["Tanggal mulai", "2026-08-10", "", "Ruang prioritas", "Ruang 1, Ruang 4, Teras Cafe", "", "Ruang cadangan", "Ruang 2"]],
+      [["Prioritas ruang", "Ruang 1", "Ruang 4", "Teras Cafe"], ["Ruang cadangan (jika 4 kelas semalam)", "Ruang 2"]],
+      [["RUANGAN PRIORITAS:", "Ruang 1\nRuang 4\nTeras Cafe"], ["RUANGAN CADANGAN:", "Ruang 2"]],
+      [["Ruang prioritas: Ruang 1, 4 dan Teras Café; Ruang cadangan: Ruang 2"]],
+      [["Ruang utama: Ruang 1, Ruang 4 & Teras Cafe. Cadangan: Ruang 2"]],
+    ];
+    for (const b of bentuk) {
+      const h = urai([{ nama: "Jadwal", baris: [["Jadwal semua kelas"], ...b, ...tabel()] }]);
+      const id = (r) => r.map((x) => x.id || "?" + x.teks);
+      assert.deepEqual([id(h.ruang.utama), id(h.ruang.cadangan), ringkas(h.sesi), h.abai], [["r1", "?Ruang 4", "r3"], ["r2"], SEMUA, []], JSON.stringify(b));
+    }
+    for (const t of ["Ruang 2 adalah ruang cadangan", "Jadwal kelas utama"]) assert.equal(urai([{ nama: "Jadwal", baris: [[t], ...tabel()] }]).ruang, null, t);
+    const h = urai([{ nama: "Data", baris: [["Kelas", "Tanggal", "Jam", "Ruang", "Trainer"], ["Nura Melati", "11/08/2026", "19.00-20.30", "Ruang Utama", "Sinta"], ["Nura Mawar", "", "", "Ruang Cadangan", "Mr. Arif"]] }]);
+    assert.deepEqual([h.ruang, h.sesi.map((s) => s.ruang.teks)], [null, ["Ruang Utama", "Ruang Cadangan"]], "di kolom Ruang, itu nama ruangnya");
+  });
+});
+
+describe("Mencocokkan siswa di file dengan akun LMS", () => {
+  const A = (id, nama, kelas, aktif = true) => ({ id, nama, username: id, kelas, aktif });
+  const akun = [
+    A("andi", "Andi Pratama", ["k1"]), A("siti", "Siti Aminah", ["k1"]), A("fajar", "Muhammad Fajar", ["k1"]), A("rizky", "Rizky", ["k1"]),
+    A("budi", "Budi Santoso", ["k2"]), A("dewi", "Dewi", ["k2"]), A("citra", "Citra Lestari", []), A("eka", "Eka Putra", ["k3"], false),
+  ];
+  const cocok = (siswa, lain) => {
+    const r = polos(ctx.cocokkanSiswaJd({ siswa: siswa.map(([kelas, nama, username = "", sandi = ""]) => ({ kelas, nama, username, sandi })), akun, ...lain }));
+    return {
+      orang: r.orang.map((o) => [o.nama, o.akun?.id || "baru", o.masuk.join("+"), o.lepas.join("+"), (o.ragu ? "ragu:" + o.calon.map((a) => a.id).join("+") : "") + (o.dua ? "dua" : "")]),
+      hilang: r.hilang.map((h) => h.akun.id + ":" + h.kelas.join("+")),
+      asli: r.orang,
+    };
+  };
+  it("nama yang sama di kelas yang sama langsung cocok, termasuk singkatan Muhammad", () => {
+    const r = cocok([["k1", "ANDI PRATAMA"], ["k1", "Siti  Aminah"], ["k1", "Muh. Fajar"], ["k1", "Rizky"], ["k3", "Eka Putra"]]);
+    assert.deepEqual(r.orang.map((o) => o.slice(1)), [["andi", "", "", ""], ["siti", "", "", ""], ["fajar", "", "", ""], ["rizky", "", "", ""], ["eka", "", "", ""]]);
+    assert.deepEqual(r.hilang, []);
+  });
+  it("yang hanya mirip ditandai untuk dilihat admin; yang tidak dikenal menjadi akun baru", () => {
+    const r = cocok([["k1", "Andi Pratma"], ["k1", "Siti A."], ["k1", "Rizky Ramadhan"], ["k1", "Orang Baru"], ["k3", "Budi Santosa"]]);
+    assert.deepEqual(r.orang.map((o) => o.slice(1)), [["andi", "", "", "ragu:andi"], ["siti", "", "", "ragu:siti"], ["rizky", "", "", "ragu:rizky"], ["baru", "k1", "", ""], ["baru", "k3", "", "ragu:budi"]]);
+    assert.deepEqual(r.hilang, ["fajar:k1"]);
+  });
+  it("pilihan admin berlaku, dan nama yang pernah dipasangkan langsung cocok", () => {
+    const r = cocok([["k1", "Andi Pratma"], ["k3", "Budi Santosa"]], { pilih: { "k1|andi pratma": "baru", "k3|budi santosa": "budi" } });
+    assert.deepEqual(r.orang.map((o) => o.slice(1)), [["baru", "k1", "", "ragu:andi"], ["budi", "k3", "", "ragu:budi"]]);
+    assert.deepEqual(cocok([["k1", "Kiki"]], { alias: { "k1|kiki": "rizky" } }).orang, [["Kiki", "rizky", "", "", ""]]);
+  });
+  it("pindah kelas hanya bila daftar kelas lamanya juga ada di file; siswa tanpa kelas masuk ke kelasnya", () => {
+    assert.deepEqual(cocok([["k2", "Andi Pratama"], ["k1", "Siti Aminah"]]).orang[0], ["Andi Pratama", "andi", "k2", "k1", ""]);
+    assert.deepEqual(cocok([["k2", "Andi Pratama"]]).orang[0], ["Andi Pratama", "andi", "k2", "", ""], "daftar kelas lamanya tidak ada di file: tetap di kedua kelas");
+    assert.deepEqual(cocok([["k3", "Citra Lestari"]]).orang[0], ["Citra Lestari", "citra", "k3", "", ""]);
+    assert.deepEqual(cocok([["k3", "Dewi"]]).orang[0], ["Dewi", "dewi", "k3", "", "ragu:dewi"], "nama satu kata di kelas lain belum tentu orang yang sama");
+  });
+  it("nama yang sama di dua kelas adalah satu siswa, kecuali admin menyatakan lain", () => {
+    assert.deepEqual(cocok([["k1", "Orang Baru"], ["k2", "Orang Baru"]]).orang, [["Orang Baru", "baru", "k1+k2", "", "dua"]]);
+    assert.equal(cocok([["k1", "Orang Baru"], ["k2", "Orang Baru"]], { pilih: { "dua|k1|orang baru": true } }).orang.length, 2);
+    assert.equal(cocok([["k1", "Putri"], ["k2", "Putri"]]).orang.length, 2, "nama satu kata: dua siswa");
+    assert.deepEqual(cocok([["k1", "Andi Pratama"], ["k3", "Andi Pratama"]]).orang, [["Andi Pratama", "andi", "k3", "", "ragu:andi"]]);
+  });
+  it("siswa yang memang ikut dua kelas di LMS tidak ditanyakan lagi; yang senama di kelas masing-masing tetap dua orang", () => {
+    const dua = { akun: [A("gita", "Gita Savitri", ["k1", "k2"]), A("tono", "Tono", ["k1", "k2"])] };
+    assert.deepEqual(cocok([["k1", "Gita Savitri"], ["k1", "Tono"], ["k2", "Tono"], ["k2", "Gita Savitri"]], dua).orang, [["Gita Savitri", "gita", "", "", ""], ["Tono", "tono", "", "", ""]]);
+    assert.deepEqual(cocok([["k1", "Gita Savitri"], ["k2", "Tono"]], dua).hilang, ["gita:k2", "tono:k1"]);
+    const senama = { akun: [A("andi1", "Andi Pratama", ["k1"]), A("andi2", "Andi Pratama", ["k2"])] };
+    assert.deepEqual(cocok([["k2", "Andi Pratama"], ["k1", "Andi Pratama"]], senama).orang, [["Andi Pratama", "andi2", "", "", ""], ["Andi Pratama", "andi1", "", "", ""]]);
+  });
+  it("username di file menentukan orangnya", () => {
+    assert.deepEqual(cocok([["k3", "Andi Pratama", "ANDI"]]).orang[0].slice(0, 3), ["Andi Pratama", "andi", "k3"]);
+    const r = cocok([["k3", "Orang Lain", "budi"], ["k3", "Baru Sekali", "baru1", "sandi123"]]);
+    assert.deepEqual(r.asli.map((o) => [o.akun, o.username, o.sandi]), [[null, "budi", ""], [null, "baru1", "sandi123"]], "username milik orang lain ditolak server beserta nama pemiliknya");
+  });
+  it("kemiripan nama", () => {
+    const mirip = (a, b) => ctx.miripSiswaJd(ctx.kataNamaJd(a), ctx.kataNamaJd(b));
+    const harap = [
+      ["Moch Rizal", "Mohammad Rizal", 3], ["Sitti Nur Aisyah", "Siti Nur Aisyah", 3], ["Ma'ruf", "Maruf", 3], ["José", "Jose", 3],
+      ["Nur Aisyah", "Siti Nur Aisyah", 2], ["Ahmad F.", "Ahmad Fauzi", 2], ["Nur Fadilah", "Nur Fadhilah", 2], ["Zahra", "Zahrah", 2],
+      ["Rizky", "Rizky Pratama", 1], ["Muhammad Ali", "Muhammad Akbar", 0], ["Muhammad", "Muhammad Akbar", 0], ["Andi A", "Andi B", 0], ["Ana", "Ani", 0], ["Andi Pratama", "Budi Pratama", 0],
+    ];
+    for (const [a, b, n] of harap) assert.deepEqual([mirip(a, b), mirip(b, a)], [n, n], a + " / " + b);
+  });
+});
+
 describe("Baca jadwal: jenis file (di peramban)", { skip: !chromium && "Playwright tidak terpasang" }, () => {
   let srv;
   let browser;
@@ -189,7 +366,7 @@ describe("Baca jadwal: jenis file (di peramban)", { skip: !chromium && "Playwrig
     page = await browser.newPage();
     await page.goto(`http://127.0.0.1:${srv.address().port}/`);
     await page.evaluate(() => { window.NURA_PUSTAKA = "pustaka/"; });
-    for (const f of ["TeksKaya.js", "JenisFile.js", "ImporSoal.js", "BacaPdf.js", "BacaDoc.js", "BacaJadwal.js", "FileJadwal.js"]) await page.addScriptTag({ content: web(f) });
+    for (const f of ["TeksKaya.js", "JenisFile.js", "ImporSoal.js", "BacaPdf.js", "BacaDoc.js", "BacaJadwal.js", "BacaSiswa.js", "ExcelJadwal.js", "FileJadwal.js"]) await page.addScriptTag({ content: web(f) });
   });
   after(async () => {
     await browser?.close();
@@ -200,7 +377,7 @@ describe("Baca jadwal: jenis file (di peramban)", { skip: !chromium && "Playwrig
       async ([daftar, lms]) => {
         const files = daftar.map((b) => new File([Uint8Array.from(atob(b.isi), (c) => c.charCodeAt(0))], b.nama));
         try {
-          const h = uraiJadwal(await lembarBanyakFileJadwal(files), lms);
+          const h = uraiBerkasJadwal(await lembarBanyakFileJadwal(files), lms);
           return { h, sesi: jadwalkanJd(h, {}) };
         } catch (e) {
           return { galat: e.message };
@@ -242,27 +419,52 @@ describe("Baca jadwal: jenis file (di peramban)", { skip: !chromium && "Playwrig
     assert.ok((await baca([["rusak.xlsx", "bukan zip"]])).galat);
   });
 
-  it("contoh Excel dari LMS: kosong saat baru diunduh, terbaca setelah diisi, dan petunjuknya diabaikan", async () => {
-    const isiContoh = (kosong) => [
-      { nama: "Nura Melati", isi: kosong ? {} : { "2|1": "Sinta", "3|1": "Mr. Arif\nFisika\nRuang 1" } },
-      { nama: "Unggulan & <Baru>: 1/2", isi: kosong ? {} : { "7|3": "Ms. Dewi" } },
-    ];
-    const buat = (kosong) =>
-      page.evaluate(async ([kelas, lms, pekan, jam]) => {
-        const f = new File([xlsxJadwal({ lembaga: lms.lembaga, kelas, kolom: pekan.flatMap((p) => jam.map((j) => ({ judul: p, jam: j }))), trainer: lms.trainer.map((t) => t.nama), petunjuk: PETUNJUK_CONTOH_JADWAL })], "contoh.xlsx");
-        const h = uraiJadwal(await lembarBanyakFileJadwal([f]), lms);
-        return h.sesi.length ? { sesi: jadwalkanJd(h, {}), abai: h.abai } : { sesi: [], abai: h.abai };
-      }, [isiContoh(kosong), LMS, PEKAN, JAM]);
-    assert.deepEqual(await buat(true), { sesi: [], abai: [] });
-    const r = await buat(false);
-    assert.deepEqual(r.abai, []);
-    assert.deepEqual(
-      r.sesi.map((s) => [s.kelas.teks, s.tanggal, s.mulai, s.trainer.id, s.mapel?.id || "", s.ruang?.id || ""]),
-      [
-        ["Nura Melati", "2026-08-11", "19:00", "t5", "", ""],
-        ["Nura Melati", "2026-08-12", "19:00", "t2", "Fisika", "r1"],
-        ["Unggulan & <Baru>: 1/2", "2026-08-23", "19:00", "t3", "", ""],
-      ],
-    );
+  describe("Excel satu file dari LMS", () => {
+    const RUANG = { utama: ["Ruang 1", "Ruang 4", "Teras Cafe"], cadangan: ["Ruang 2"] };
+    /** Buat filenya di peramban, lalu baca kembali. ubah = perubahan pada isi XML-nya, seperti setelah disimpan di Excel. */
+    const bolakBalik = (d, ubah = []) =>
+      page.evaluate(async ([d, lms, ubah]) => {
+        const blob = xlsxJadwal(d);
+        const zip = bacaZip(await blob.arrayBuffer());
+        const isi = async (n) => new TextDecoder().decode(await bukaEntriZip(entriZip(zip, n)));
+        const nama = Object.keys(zip);
+        const berkas = [];
+        for (const n of nama) { let x = await isi(n); for (const [b, dari, ke] of ubah) if (b === n) { if (!x.includes(dari)) throw new Error("tidak ada: " + dari); x = x.split(dari).join(ke); } berkas.push({ nama: n, isi: x }); }
+        const f = new File([zipSimpanImpor(berkas, MIME_XLSX)], "Jadwal.xlsx");
+        const h = uraiBerkasJadwal(await lembarBanyakFileJadwal([f]), lms);
+        return { h, sesi: jadwalkanJd(h, {}), nama };
+      }, [d, LMS, ubah]).then(polos);
+    const isiJadwal = Object.fromEntries(SESI.map((s) => [`${(Date.parse(s.tanggal) - Date.parse("2026-08-10")) / 864e5}|0|${KELAS.indexOf(s.kelas)}`, LMS.trainer.find((t) => t.id === ID_TRAINER[s.trainer]).nama]));
+    const d = { lembaga: LMS.lembaga, kelas: KELAS.map((nama, i) => ({ nama, siswa: i < 2 ? ["Siswa " + nama, "Rara & <Sekar>"] : [] })), trainer: LMS.trainer.map((t) => ({ nama: t.nama })), ruang: RUANG, mulai: "2026-08-10", hari: 14, jam: ["19:00 - 20:30"], isi: isiJadwal };
+
+    it("jadwal, siswa, dan ruangnya terbaca utuh", async () => {
+      const r = await bolakBalik(d);
+      assert.deepEqual(ringkas(r.sesi), SEMUA);
+      assert.deepEqual(r.h.siswa.map((x) => [x.kelas.id, x.nama]).sort(), [["k1", "Rara & <Sekar>"], ["k1", "Siswa Nura Melati"], ["k2", "Rara & <Sekar>"], ["k2", "Siswa Nura Mawar"]]);
+      assert.deepEqual([r.h.ruang.utama.map((x) => x.teks), r.h.ruang.cadangan.map((x) => x.teks), r.h.abai, r.h.rusak, r.h.bedaHari], [RUANG.utama, RUANG.cadangan, [], [], []]);
+    });
+    it("yang baru diunduh: belum ada pertemuan, contoh nama siswa tidak ikut", async () => {
+      const r = await bolakBalik({ ...d, kelas: [1, 2].map((n) => ({ nama: "Nama Kelas " + n })), trainer: [], isi: {}, jam: JAM });
+      assert.deepEqual([r.h.sesi, r.h.siswa, r.h.tanpaKelas, r.h.abai, r.h.rusak], [[], [], [], [], []]);
+    });
+    it("nama kelas dengan tanda baca, dan tanggal mulai yang dihapus atau salah", async () => {
+      const satu = { ...d, kelas: [{ nama: "Unggulan & <Baru>: 1/2", siswa: ["Andi"] }], isi: { "0|0|0": "Ms. Dewi" } };
+      const r = await bolakBalik(satu);
+      assert.deepEqual([r.sesi.map((s) => [s.kelas.teks, s.tanggal, s.trainer.id]), r.h.siswa.map((x) => x.kelas.teks)], [[["Unggulan & <Baru>: 1/2", "2026-08-10", "t3"]], ["Unggulan & <Baru>: 1/2"]]);
+      // Excel menyimpan hasil rumus yang gagal sebagai sel bertipe "e", dan rumus yang belum dihitung tanpa hasil.
+      const n = Date.parse("2026-08-10") / 864e5 + 25569;
+      const lembar = "xl/worksheets/sheet1.xml";
+      const rumus = "<f>IF($B$3=&quot;&quot;,&quot;&quot;,$B$3+0)</f>";
+      const sel = `${rumus}<v>${n}</v>`;
+      assert.deepEqual((await bolakBalik(satu, [[lembar, sel, rumus]])).h.rusak, ["Jadwal!B6 (#BELUM DIHITUNG)"]);
+      assert.deepEqual((await bolakBalik(satu, [[lembar, sel, "<v>46000</v>"]])).sesi[0].tanggal, "2025-12-09");
+    });
+    it("daftar akun baru menjadi berkas Excel yang terbaca kembali", async () => {
+      const r = await page.evaluate(async () => {
+        const f = new File([xlsxTabel("Akun", "Akun siswa baru", [{ judul: "Nama", lebar: 30 }, { judul: "Username", lebar: 20 }], [["Andi & Budi", "andi"], ["Siti", "siti"]])], "akun.xlsx");
+        return (await lembarBanyakFileJadwal([f])).map((l) => [l.nama, l.baris]);
+      });
+      assert.deepEqual(r, [["Akun", [["Akun siswa baru"], ["Nama", "Username"], ["Andi & Budi", "andi"], ["Siti", "siti"]]]]);
+    });
   });
 });
